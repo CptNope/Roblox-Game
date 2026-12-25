@@ -4,6 +4,7 @@
 -- through attributes and sends requests over the Net remote.
 
 local CollectionService = game:GetService("CollectionService")
+local ContentProvider = game:GetService("ContentProvider")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -26,6 +27,57 @@ local GOOD = Color3.fromRGB(120, 255, 150)
 local BAD = Color3.fromRGB(255, 96, 96)
 local GOLD = Color3.fromRGB(255, 214, 70)
 local PALE = Color3.fromRGB(200, 220, 255)
+
+-------------------------------------------------------------------------------
+-- Built-in sound effects
+-- Roblox ships a few sounds inside the client (rbxasset://sounds/...). Their
+-- file extension has changed over the years, so each one is tried as .mp3,
+-- .wav and .ogg and the first that loads is used. If none load, the effect is
+-- simply silent.
+-------------------------------------------------------------------------------
+local BUILT_IN: { [string]: { string } } = {
+	Click = { "switch", "clickfast", "button" },
+	Chime = { "electronicpingshort" },
+	Thump = { "bass" },
+	Rumble = { "collide", "hit" },
+	Take = { "snap", "Kerplunk" },
+	Wake = { "victory" },
+}
+local sfx: { [string]: Sound } = {}
+for effect, stems in BUILT_IN do
+	task.spawn(function()
+		for _, stem in stems do
+			for _, extension in { ".mp3", ".wav", ".ogg" } do
+				local sound = Instance.new("Sound")
+				sound.Name = effect
+				sound.SoundId = "rbxasset://sounds/" .. stem .. extension
+				local loaded = false
+				pcall(function()
+					ContentProvider:PreloadAsync({ sound }, function(_: string, status: Enum.AssetFetchStatus)
+						if status == Enum.AssetFetchStatus.Success then
+							loaded = true
+						end
+					end)
+				end)
+				if loaded then
+					sound.Parent = SoundService
+					sfx[effect] = sound
+					return
+				end
+				sound:Destroy()
+			end
+		end
+	end)
+end
+
+local function play(effect: string, speed: number?, volume: number?)
+	local sound = sfx[effect]
+	if sound then
+		sound.PlaybackSpeed = speed or 1
+		sound.Volume = volume or 0.6
+		sound:Play()
+	end
+end
 
 -------------------------------------------------------------------------------
 -- UI building blocks
@@ -92,6 +144,9 @@ local function button(parent: Instance, size: UDim2, pos: UDim2, str: string, bg
 	b.Font = Enum.Font.GothamBold
 	b.AutoButtonColor = true
 	round(b, 6)
+	b.MouseButton1Click:Connect(function()
+		play("Click", 1.3, 0.3)
+	end)
 	b.Parent = parent
 	return b
 end
@@ -616,12 +671,74 @@ for name, id in Config.Sounds do
 		sounds[name] = s
 	end
 end
+-- Custom audio from Config.Sounds wins; otherwise the nearest built-in effect.
 local function playSound(name: string)
 	local s = sounds[name]
 	if s then
 		s:Play()
+	elseif name == "Shift" then
+		play("Rumble", 0.5, 0.8)
+		task.delay(0.5, play, "Rumble", 0.4, 0.6)
+	elseif name == "Stamp" then
+		play("Chime", 1, 0.6)
+		task.delay(0.16, play, "Chime", 1.34, 0.6)
+	elseif name == "Caught" then
+		play("Thump", 0.45, 1)
 	end
 end
+
+-- A pay phone rings from where it stands, so it can be found by ear.
+local nextRing = 0
+local function ringAt(lamp: BasePart)
+	local chime = sfx.Chime
+	if not chime then
+		return
+	end
+	local existing = lamp:FindFirstChild("Bell")
+	local bell: Sound
+	if existing and existing:IsA("Sound") then
+		bell = existing
+	else
+		bell = Instance.new("Sound")
+		bell.Name = "Bell"
+		bell.SoundId = chime.SoundId
+		bell.PlaybackSpeed = 1.5
+		bell.Volume = 1
+		bell.RollOffMode = Enum.RollOffMode.Linear
+		bell.RollOffMinDistance = 12
+		bell.RollOffMaxDistance = 150
+		bell.Parent = lamp
+	end
+	bell:Play()
+	task.delay(0.28, function()
+		if bell.Parent then
+			bell:Play()
+		end
+	end)
+end
+
+-- Small confirmations for things that happen to this player.
+local lastBattery = 100
+player:GetAttributeChangedSignal("Battery"):Connect(function()
+	local level = player:GetAttribute("Battery")
+	if type(level) == "number" then
+		if level > lastBattery + 10 then
+			play("Take", 1, 0.6)
+		end
+		lastBattery = level
+	end
+end)
+player:GetAttributeChangedSignal("Carrying"):Connect(function()
+	local carrying = player:GetAttribute("Carrying")
+	if type(carrying) == "string" and carrying ~= "" then
+		play("Take", 1, 0.6)
+	end
+end)
+player:GetAttributeChangedSignal("Status"):Connect(function()
+	if player:GetAttribute("Status") == "Escaped" then
+		play("Wake", 1, 0.7)
+	end
+end)
 
 -------------------------------------------------------------------------------
 -- The mall shifting: every tagged light stutters, the camera shakes
@@ -846,6 +963,7 @@ for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleep
 end
 
 local elapsed = 0
+local nextThump = 0
 local ambienceOn = false
 RunService.RenderStepped:Connect(function(dt: number)
 	-- Fear: the screen reddens and pulses as the Night Manager gets close.
@@ -873,6 +991,10 @@ RunService.RenderStepped:Connect(function(dt: number)
 		elseif strength <= 0.05 and heartbeat.IsPlaying then
 			heartbeat:Stop()
 		end
+	elseif strength > 0.08 and os.clock() >= nextThump then
+		-- No heartbeat audio set: thump the built-in bass note, faster as it gets closer.
+		nextThump = os.clock() + 1.2 - 0.8 * strength
+		play("Thump", 0.7, 0.2 + 0.6 * strength)
 	end
 
 	elapsed += dt
@@ -880,6 +1002,14 @@ RunService.RenderStepped:Connect(function(dt: number)
 		elapsed = 0
 		refresh()
 		rescale()
+		if os.clock() >= nextRing then
+			for _, lamp in CollectionService:GetTagged("PayPhone") do
+				if lamp:IsA("BasePart") and lamp:GetAttribute("Ringing") == true then
+					nextRing = os.clock() + 2.4
+					ringAt(lamp)
+				end
+			end
+		end
 		local ambience = sounds.Ambience
 		local want = status == "Active" or status == "Lost"
 		if ambience and want ~= ambienceOn then

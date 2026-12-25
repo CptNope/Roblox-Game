@@ -1,0 +1,9 @@
+[package]
+name = "rbxcheck"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+rbx_xml = "*"
+rbx_binary = "*"
+rbx_dom_weak = "*"

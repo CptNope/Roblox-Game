@@ -1,2 +1,3 @@
 tests/_bundle.luau
 sourcemap.json
+tools/rbxcheck/target/

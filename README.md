@@ -60,7 +60,8 @@ Wake-Up Token.
 
 ## Open it
 
-1. Roblox Studio > File > Open from File > `Evermall.rbxlx`.
+1. Roblox Studio > File > Open from File > `build/Evermall.rbxl` (Studio's own
+   binary format) or `build/Evermall.rbxlx` (the same place as XML).
 2. Press Play. The whole world is built by script when the server starts, so
    the Explorer looks empty until then.
 3. File > Publish to Roblox when you are ready. Then in Game Settings >
@@ -107,8 +108,13 @@ from is more floors or chapters to come back for.
 
 ## What still needs you
 
-- **Sound.** There is none. `Config.Sounds` has five slots (ambience, shift,
-  stamp, caught, heartbeat); paste audio asset IDs you have rights to.
+- **Sound.** Placeholder only. With no audio IDs set, the client uses the few
+  sounds that ship inside Roblox (clicks, a ping, a bass note) for button and
+  flashlight clicks, a stamp chime, a heartbeat as the Night Manager closes in,
+  and pay phones that ring from where they stand. Those file names were not
+  checked against a live Roblox client; any that are missing are just silent.
+  There is no ambience or music. `Config.Sounds` has five slots (ambience,
+  shift, stamp, caught, heartbeat) for audio asset IDs you have rights to.
 - **A playtest in Studio.** See "How this was tested". Roblox Studio was not
   installed on the machine this was built from.
 - **Art pass.** The mall is built from plain parts. Meshes, textures and a
@@ -130,6 +136,9 @@ Not in Roblox Studio. It was checked two ways without it:
    on the client the HUD, shop purchases, promo codes, the keypad and the
    Lost & Found panel). About 21,600 checks.
    `python3 tools/run_tests.py /path/to/luau` runs it.
+
+3. The place file is opened with rbx-dom, the Roblox file library Rojo is built
+   on (`tools/rbxcheck`), which also writes the binary `Evermall.rbxl`.
 
 What that cannot tell you: how it looks and sounds, how the character physics
 feel, whether the Night Manager is too fast or too slow for real players, and

@@ -376,6 +376,17 @@ expect(string.match(ui("Top/Clock").Text, "^%d+:%d%d$") ~= nil, "HUD clock count
 expect(string.find(ui("Top/Phase").Text, "PARKING LOT", 1, true) ~= nil, "HUD shows the lobby phase")
 expect(ui("Side/Card").Visible == false, "loyalty card is hidden in the lobby")
 expect(ui("Side/Wallet/Tokens").Text == string.format("%d Mall Tokens", alice:GetAttribute("Tokens")), "HUD shows the token balance")
+
+-- Built-in sounds: the client finds whichever file extension actually loads.
+local SoundService = game:GetService("SoundService")
+local function plays(name)
+	local sound = SoundService:FindFirstChild(name)
+	return sound and (sound.plays or 0) or -1
+end
+for _, name in { "Click", "Chime", "Thump", "Rumble", "Take", "Wake" } do
+	local sound = SoundService:FindFirstChild(name)
+	expect(sound ~= nil and string.sub(sound.SoundId, -4) == ".mp3", "the " .. name .. " effect resolves to a file that loads")
+end
 expect(status(alice) == "Lobby", "new players start in the lobby")
 expect(alice:GetAttribute("Tokens") ~= nil and alice:GetAttribute("Tokens") > 0, "daily reward granted on first join")
 expect(alice:GetAttribute("Revives") == Config.STARTING_REVIVES, "starting wake-up tokens")
@@ -398,6 +409,7 @@ expect(string.find(ui("Side/Card/StampText1").Text, "Cart: empty", 1, true) ~= n
 expect(string.find(ui("Top/Phase").Text, "CLOSES IN", 1, true) ~= nil, "HUD shows the closing countdown")
 click("Power/FlashButton")
 expect(alice:GetAttribute("FlashOn") == true, "the HUD light button switches the flashlight on")
+expect(plays("Click") >= 1, "buttons click")
 game:GetService("UserInputService").InputBegan:Fire({ KeyCode = Enum.KeyCode.F }, false)
 Mock.advance(0.25)
 expect(alice:GetAttribute("FlashOn") == false, "the F key switches it off")
@@ -437,6 +449,8 @@ end
 local tokensBefore = alice:GetAttribute("Tokens")
 promptOf(register).Triggered:Fire(alice)
 expect(state:GetAttribute("Stamp1") == true, "stamp 1 from a correct cart")
+Mock.advance(0.3)
+expect(plays("Chime") >= 2, "a stamp plays the two-note chime")
 expect(alice:GetAttribute("Tokens") == tokensBefore + Config.REWARD.stamp, "stamp pays Mall Tokens")
 
 -- Stamp 2: read the directory order and the sale tags.
@@ -607,6 +621,7 @@ local exitLight = named("ExitLight")[1]
 tokensBefore = alice:GetAttribute("Tokens")
 exitLight.Touched:Fire(rootOf(alice))
 expect(status(alice) == "Escaped", "touching the exit light wakes the player")
+expect(plays("Wake") == 1 and plays("Rumble") >= 1 and plays("Take") >= 2, "escape, shift and pick-up sounds have played")
 expect(alice:GetAttribute("Escapes") == 1 and alice:GetAttribute("Tokens") == tokensBefore + Config.REWARD.escape, "escape is recorded and paid")
 exitLight.Touched:Fire(rootOf(bob))
 expect(waitFor(30, function()
@@ -713,6 +728,7 @@ expect(waitFor(400, function()
 	return status(alice) == "Lost" and status(bob) == "Lost"
 end) ~= nil, "two players standing still in the atrium are both caught")
 expect(strongestFear < 0.9, "the screen reddens as the Night Manager closes in")
+expect(plays("Thump") >= 3, "the heartbeat thumps as it closes in, " .. plays("Thump") .. " thumps")
 Mock.advance(1) -- let the server notice nobody is left and the HUD refresh
 expect(ui("Lost").Visible == true, "the Lost & Found panel appears")
 expect(toasted("Tonight: Power Saving", mark), "the modifier is announced")
@@ -826,6 +842,16 @@ for answer = 1, Config.PHONES_TO_ANSWER do
 		end
 	end
 	expect(ringing ~= nil, "exactly the ringing phone is lit")
+	if answer == 1 then
+		Mock.advance(3)
+		local bell
+		for _, lampPart in named("PhoneLight") do
+			if lampPart:GetAttribute("Ringing") == true then
+				bell = lampPart:FindFirstChild("Bell")
+			end
+		end
+		expect(bell ~= nil and (bell.plays or 0) >= 2, "the ringing phone can be heard from where it stands")
+	end
 	if answer == 1 then
 		expect(string.find(ui("Side/Card/StampText2").Text, "Ringing near", 1, true) ~= nil, "the HUD says where it is ringing")
 		promptOf(silent).Triggered:Fire(bob)

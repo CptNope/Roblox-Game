@@ -2,6 +2,7 @@
 -- Builds one dream's mall out of parts, from a Layout. Everything is generated,
 -- so each dream has different stores, doors, puzzle locations and codes.
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -154,7 +155,8 @@ local function pickup(parent: Instance, pos: Vector3, object: string, color: Col
 	Build.block(parent, "Pedestal", Vector3.new(3, 3, 3), CFrame.new(pos + Vector3.new(0, 1.5, 0)), Color3.fromRGB(70, 70, 76))
 	local item = Build.neon(parent, object, Vector3.new(0.8, 1.6, 0.8), CFrame.new(pos + Vector3.new(0, 3.8, 0)), color)
 	Build.light(item, color, 0.7, 8, false)
-	return Build.prompt(item, "Take", object, 0, 8)
+	-- 6.5 studs: far enough to reach across the pedestal, too short to reach through the wall behind it.
+	return Build.prompt(item, "Take", object, 0, 6.5)
 end
 
 local DOOR_SIZE: { [string]: { number } } = {
@@ -432,7 +434,9 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 					end
 				end
 				local corner = CORNERS[rng:NextInteger(1, #CORNERS)]
-				table.insert(phones, station("Phone", originOf(c) + corner * (9 / 13), Color3.fromRGB(70, 60, 30), "Answer", "Pay phone", near))
+				local phone = station("Phone", originOf(c) + corner * (9 / 13), Color3.fromRGB(70, 60, 30), "Answer", "Pay phone", near)
+				CollectionService:AddTag(phone.light, "PayPhone") -- clients ring the one whose Ringing attribute is set
+				table.insert(phones, phone)
 			end
 		end
 

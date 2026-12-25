@@ -722,6 +722,7 @@ local function startRound(): Round
 			end
 			r.ringing = nil
 			setLamp(phone, nil)
+			phone.light:SetAttribute("Ringing", false)
 			r.phonesAnswered += 1
 			state:SetAttribute("Phones", r.phonesAnswered)
 			state:SetAttribute("PhoneHint", "")
@@ -966,6 +967,7 @@ local function update(r: Round, dt: number): string?
 		if ringing and now >= r.ringEnds then
 			r.ringing = nil
 			setLamp(ringing, nil)
+			ringing.light:SetAttribute("Ringing", false)
 			r.nextRing = now + 8
 			state:SetAttribute("PhoneHint", "")
 			toast(nil, "The phone stopped ringing. Another will.", "pa")
@@ -974,6 +976,7 @@ local function update(r: Round, dt: number): string?
 			r.ringing = phone
 			r.ringEnds = now + Config.PHONE_RING_SECONDS
 			setLamp(phone, Color3.fromRGB(255, 205, 70))
+			phone.light:SetAttribute("Ringing", true)
 			state:SetAttribute("PhoneHint", phone.hint)
 			for _, manager in r.managers do
 				manager.alert(phone.part.Position)

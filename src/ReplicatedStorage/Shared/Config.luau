@@ -171,7 +171,11 @@ Config.Titles = {
 	{ id = "title_member", name = "Lifetime Member", cost = -1, need = 0 },
 }
 
--- Sounds are optional. Put audio asset IDs you own (or free Creator Store audio) here.
+-- SOUND. With nothing filled in, the client makes do with the handful of
+-- sounds that ship inside Roblox itself (clicks, a ping, a bass note), which
+-- gives flashlight and keypad clicks, a stamp chime, a heartbeat as the Night
+-- Manager closes in, and pay phones you can find by ear. Put audio asset IDs
+-- you have rights to here to replace them; Ambience has no built-in at all.
 local sounds: { [string]: number } = {
 	Ambience = 0, -- looping mall hum / muzak
 	Shift = 0, -- lights flicker, shutters move

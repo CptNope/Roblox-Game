@@ -549,6 +549,10 @@ function methods.PivotTo(self, target)
 end
 function methods.RequestStreamAroundAsync() end
 function methods.Play(self)
+	if self.ClassName == "Sound" then
+		local props = rawget(self, "_props")
+		props.plays = (props.plays or 0) + 1
+	end
 	if self.ClassName == "Tween" then
 		for k, v in self._goal do
 			self._target[k] = v
@@ -722,6 +726,14 @@ end
 function methods.PromptProductPurchase() end
 function methods.PromptGamePassPurchase() end
 service("RunService")
+-- Pretend only the .mp3 copies of the built-in sounds exist.
+service("ContentProvider")
+function methods.PreloadAsync(self, list, callback)
+	for _, inst in list do
+		local ok = string.sub(inst.SoundId, -4) == ".mp3"
+		callback(inst.SoundId, ok and Enum.AssetFetchStatus.Success or Enum.AssetFetchStatus.Failure)
+	end
+end
 service("UserInputService")
 service("SoundService")
 service("StarterGui")
