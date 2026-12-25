@@ -39,6 +39,7 @@ for _, name in { "Build", "Data", "Lobby", "Mall", "Manager" } do
 	child("ModuleScript", name, evermall)
 end
 local mainScript = child("Script", "Main", evermall)
+local clientScript = child("LocalScript", "Client", game:GetService("StarterPlayer"))
 
 local Config = require(shared.Config)
 local Layout = require(shared.Layout)
@@ -141,6 +142,7 @@ for seed = 1, SEEDS do
 	expect(#built.registers == 2, tag .. "two registers")
 	expect(#built.fuses == 3, tag .. "three fuses, got " .. #built.fuses)
 	expect(#built.batteries == 5, tag .. "five batteries, got " .. #built.batteries)
+	expect(#built.lostItems == #Config.LostItems, tag .. "all lost property is placed")
 	expect(#built.booths >= 5, tag .. "at least five hiding booths, got " .. #built.booths)
 	expect(#layout.gates == 12, tag .. "twelve shutters")
 	expect(#layout.stores == 17, tag .. "seventeen themed stores, got " .. #layout.stores)
@@ -341,8 +343,37 @@ local function cellCenter(key)
 	return Vector3.new(wx, 0, wz)
 end
 
+Config.Badges.FirstEscape = 777
+Config.Badges.Rescuer = 778
 local alice, respawnAlice = addBot("Alice")
 local bob = addBot("Bob")
+
+-- Alice also runs the real client script, so the HUD, shop and keypad are exercised.
+Players.LocalPlayer = alice
+child("PlayerGui", "PlayerGui", alice)
+task.spawn(modules.Client, clientScript)
+local hud = alice.PlayerGui:FindFirstChild("EvermallHUD")
+expect(hud ~= nil, "client builds its HUD")
+local function ui(path)
+	local node = hud
+	for _, name in string.split(path, "/") do
+		node = node and node:FindFirstChild(name)
+	end
+	return node
+end
+local function click(path)
+	local node = ui(path)
+	expect(node ~= nil, "HUD has " .. path)
+	if node then
+		node.MouseButton1Click:Fire()
+		Mock.advance(0.25)
+	end
+end
+Mock.advance(0.5)
+expect(string.match(ui("Top/Clock").Text, "^%d+:%d%d$") ~= nil, "HUD clock counts down, shows '" .. tostring(ui("Top/Clock").Text) .. "'")
+expect(string.find(ui("Top/Phase").Text, "PARKING LOT", 1, true) ~= nil, "HUD shows the lobby phase")
+expect(ui("Side/Card").Visible == false, "loyalty card is hidden in the lobby")
+expect(ui("Side/Wallet/Tokens").Text == string.format("%d Mall Tokens", alice:GetAttribute("Tokens")), "HUD shows the token balance")
 expect(status(alice) == "Lobby", "new players start in the lobby")
 expect(alice:GetAttribute("Tokens") ~= nil and alice:GetAttribute("Tokens") > 0, "daily reward granted on first join")
 expect(alice:GetAttribute("Revives") == Config.STARTING_REVIVES, "starting wake-up tokens")
@@ -357,10 +388,20 @@ Mock.advance(1.5)
 expect(status(alice) == "Active" and status(bob) == "Active", "both bots are in the dream")
 expect(cellOf(alice) == "4,4" and cellOf(bob) == "4,4", "bots were moved to the atrium, got " .. cellOf(alice))
 expect(#named("Shutter") == 12, "shutters built")
+expect(#named("NightManager") == 1, "one Night Manager for a small group")
+expect(ui("Side/Card").Visible == true, "loyalty card shows inside the dream")
+expect(string.find(ui("Side/Card/StampText1").Text, "Cart: empty", 1, true) ~= nil, "HUD shows the empty cart")
+expect(string.find(ui("Top/Phase").Text, "CLOSES IN", 1, true) ~= nil, "HUD shows the closing countdown")
+click("Power/FlashButton")
+expect(alice:GetAttribute("FlashOn") == true, "the HUD light button switches the flashlight on")
+game:GetService("UserInputService").InputBegan:Fire({ KeyCode = Enum.KeyCode.F }, false)
+Mock.advance(0.25)
+expect(alice:GetAttribute("FlashOn") == false, "the F key switches it off")
 
 -- Stamp 1: map the riddles on the HUD back to product names, like a player would.
 local riddles = string.split(state:GetAttribute("List"), "\n")
 expect(#riddles == 3, "three riddles on the shopping list")
+expect(ui("Side/Card/List").Text == state:GetAttribute("List"), "HUD shows the riddles")
 local wanted, unwanted = {}, nil
 for _, item in Config.Groceries do
 	if table.find(riddles, item.riddle) then
@@ -418,6 +459,7 @@ local door = named("SecurityDoor")[1]
 mark = #Mock.sent
 promptOf(keypadPart).Triggered:Fire(alice)
 expect(sawMessage("Keypad", mark), "keypad opens for the player")
+expect(ui("Keypad").Visible == true, "keypad panel appears on screen")
 local wrong = if code == "0000" then "1111" else "0000"
 place(alice, cellCenter("4,4"))
 send(alice, "Code", code)
@@ -430,8 +472,13 @@ send(alice, "Code", code)
 expect(door.CanCollide == true, "code entry has a cooldown")
 Mock.advance(3)
 send(alice, "Code", "12")
-send(alice, "Code", code)
-expect(door.CanCollide == false, "right code opens the security office")
+for digit in string.gmatch(code, "%d") do
+	click("Keypad/Key" .. digit)
+end
+expect(string.gsub(ui("Keypad/Entry").Text, " ", "") == code, "keypad shows the typed digits")
+click("Keypad/KeyOK")
+expect(door.CanCollide == false, "right code typed on the keypad opens the security office")
+expect(ui("Keypad").Visible == false, "keypad closes after entering a code")
 local machine = named("StampMachine")[1]
 promptOf(machine).Triggered:Fire(alice)
 expect(state:GetAttribute("Stamp2") == true, "stamp 2 from the security desk")
@@ -450,6 +497,40 @@ expect(state:GetAttribute("Stamp3") == true, "stamp 3 from the breaker")
 expect(state:GetAttribute("ExitOpen") == true, "exit opens with three stamps")
 expect(named("ExitDoor")[1].CanCollide == false, "exit door lets players through")
 
+-- Bonus job: the HUD hint leads to one of the lost items.
+local hint = state:GetAttribute("Wanted")
+expect(string.find(ui("Side/Card/Bonus").Text, hint, 1, true) ~= nil, "HUD shows the bonus job")
+local wantedName, otherName
+for _, item in Config.LostItems do
+	if item.hint == hint then
+		wantedName = item.name
+	elseif not otherName then
+		otherName = item.name
+	end
+end
+local property = {}
+for _, part in named("LostItem") do
+	property[promptOf(part).ObjectText] = part
+end
+local claim = promptOf(named("ClaimDesk")[1])
+mark = #Mock.sent
+promptOf(property[otherName]).Triggered:Fire(alice)
+expect(alice:GetAttribute("Carrying") == otherName and property[otherName].Transparency == 1, "a lost item can be carried")
+promptOf(property[wantedName]).Triggered:Fire(alice)
+expect(alice:GetAttribute("Carrying") == otherName, "only one item can be carried")
+Mock.advance(0.3)
+expect(string.find(ui("Side/Card/Bonus").Text, "Carrying: " .. otherName, 1, true) ~= nil, "HUD shows what is being carried")
+claim.Triggered:Fire(alice)
+expect(alice:GetAttribute("Carrying") == "" and property[otherName].Transparency == 0, "the wrong item goes back where it was")
+expect(toasted("did not want", mark), "handing in the wrong item is announced")
+local bobBefore = bob:GetAttribute("Tokens")
+promptOf(property[wantedName]).Triggered:Fire(alice)
+claim.Triggered:Fire(alice)
+expect(bob:GetAttribute("Tokens") == bobBefore + Config.REWARD.lostItem, "returning the right item pays the whole team")
+expect(state:GetAttribute("Wanted") == "", "the bonus job is marked done")
+promptOf(property[otherName]).Triggered:Fire(bob)
+expect(bob:GetAttribute("Carrying") == otherName, "Bob picks something up before being caught")
+
 -- Battery pickup and flashlight.
 bob:SetAttribute("Battery", 20)
 promptOf(named("Battery")[1]).Triggered:Fire(bob)
@@ -466,6 +547,7 @@ end)
 expect(caughtAfter ~= nil, "the Night Manager finds a lit player standing in a corridor")
 Mock.advance(0.5)
 expect(cellOf(bob) == "7,4", "caught players go to Lost & Found, got " .. cellOf(bob))
+expect(bob:GetAttribute("Carrying") == "" and property[otherName].Transparency == 0, "a caught player drops what they carried")
 expect(status(alice) == "Active" and cellOf(alice) == "1,4", "a player in the locked office is left alone")
 expect(bob:GetAttribute("Battery") < 70, "battery drains while the light is on")
 print(string.format("  Night Manager caught Bob after %.0f s", caughtAfter or -1))
@@ -521,15 +603,56 @@ Mock.advance(1)
 expect(workspace:FindFirstChild("Mall") == nil, "the old mall is removed")
 expect(status(alice) == "Lobby" and status(bob) == "Lobby", "everyone is back in the lobby")
 expect(rootOf(alice).Position.Z < -1000, "escaped players are back in the parking lot")
+local function hasBadge(p, id)
+	for _, b in Mock.badges do
+		if b.userId == p.UserId and b.badgeId == id then
+			return true
+		end
+	end
+	return false
+end
+expect(hasBadge(alice, 777) and hasBadge(bob, 777), "escaping awards the badge when its ID is set")
+expect(hasBadge(alice, 778) and not hasBadge(bob, 778), "the rescuer badge goes to the rescuer only")
+expect(#Mock.badges == 3, "badges with no ID are not awarded, got " .. #Mock.badges)
 local owned = alice:GetAttribute("Owned")
 expect(string.find(owned, "title_woke", 1, true) ~= nil, "first escape unlocks its title")
 
--- Shop: cosmetics with Mall Tokens.
+-- Shop: cosmetics with Mall Tokens, through the real shop panel.
 local balance = alice:GetAttribute("Tokens")
-send(alice, "Buy", "beam_ice")
+click("Side/Wallet/ShopButton")
+expect(ui("Shop").Visible == true, "shop opens from the HUD")
+local rows = 0
+for _, row in ui("Shop/Items"):GetChildren() do
+	if row.ClassName == "Frame" then
+		rows += 1
+	end
+end
+expect(rows >= 20, "shop lists products, passes, beams and titles, got " .. rows)
+expect(ui("Shop/Items/Ice/Action").Text == "BUY", "an affordable beam can be bought")
+expect(ui("Shop/Items/Lifetime Member/Action").Text == "SOON", "passes without an ID show as coming soon")
+expect(ui("Shop/Items/Woke Up Once/Action").Text == "EQUIP", "the earned title is ready to equip")
+click("Shop/Items/Ice/Action")
 expect(alice:GetAttribute("Tokens") == balance - 100, "buying a beam spends Mall Tokens")
-send(alice, "Equip", "beam_ice")
+expect(ui("Shop/Items/Ice/Action").Text == "EQUIP", "the shop refreshes after a purchase")
+click("Shop/Items/Ice/Action")
 expect(alice:GetAttribute("Beam") == "beam_ice", "beam can be equipped")
+expect(ui("Shop/Items/Ice/Action").Text == "EQUIPPED", "the shop shows what is equipped")
+expect(alice.Character:FindFirstChild("Flashlight", true).Color == Color3.fromRGB(170, 215, 255), "the flashlight takes the beam colour")
+click("Shop/Items/1 Wake-Up Token/Action")
+
+-- Promo codes, typed into the shop.
+local beforeCode, revivesBeforeCode = alice:GetAttribute("Tokens"), alice:GetAttribute("Revives")
+ui("Shop/Code").Text = " welcome "
+click("Shop/Redeem")
+expect(alice:GetAttribute("Tokens") == beforeCode + 100 and alice:GetAttribute("Revives") == revivesBeforeCode + 1, "a promo code pays out")
+ui("Shop/Code").Text = "WELCOME"
+click("Shop/Redeem")
+ui("Shop/Code").Text = "NOTACODE"
+click("Shop/Redeem")
+expect(alice:GetAttribute("Tokens") == beforeCode + 100, "a code works once and unknown codes do nothing")
+game:GetService("UserInputService").InputBegan:Fire({ KeyCode = Enum.KeyCode.B }, false)
+Mock.advance(0.25)
+expect(ui("Shop").Visible == false, "B closes the shop")
 send(alice, "Buy", "beam_rose")
 send(alice, "Equip", "beam_rose")
 expect(alice:GetAttribute("Beam") == "beam_ice", "pass-only cosmetics cannot be bought with tokens")
@@ -546,9 +669,15 @@ expect(state:GetAttribute("Stamp1") == false and state:GetAttribute("ExitOpen") 
 send(alice, "Flash")
 send(bob, "Flash")
 mark = #Mock.sent
+local strongestFear = 1
 expect(waitFor(400, function()
+	strongestFear = math.min(strongestFear, ui("Fear").BackgroundTransparency)
 	return status(alice) == "Lost" and status(bob) == "Lost"
 end) ~= nil, "two players standing still in the atrium are both caught")
+expect(strongestFear < 0.9, "the screen reddens as the Night Manager closes in")
+Mock.advance(1) -- let the server notice nobody is left and the HUD refresh
+expect(ui("Lost").Visible == true, "the Lost & Found panel appears")
+expect(string.find(ui("Lost/LostText").Text, "dream ends in", 1, true) ~= nil, "the panel counts down when nobody is left")
 expect(waitFor(Config.EMPTY_GRACE + 10, function()
 	return state:GetAttribute("Phase") ~= "Dream"
 end) ~= nil, "the dream ends when nobody is left to help")
@@ -559,11 +688,21 @@ end) ~= nil, "back to intermission after a lost round")
 
 ------------------------------ Round 3: closing time, late join, death --------
 Config.ROUND_LENGTH = 200
+Config.GROUP_ID = 4242
+local dave = addBot("Dave")
+Mock.groups[nextId + 1] = 4242
+local erin = addBot("Erin")
+expect(dave:GetAttribute("Revives") == Config.STARTING_REVIVES, "no group bonus for non-members")
+expect(erin:GetAttribute("Revives") == Config.STARTING_REVIVES + 1 and erin:GetAttribute("Member") == true, "group members get a bonus Wake-Up Token")
 expect(waitFor(60, function()
 	return state:GetAttribute("Phase") == "Dream"
 end) ~= nil, "round 3 starts")
 Mock.advance(1.5)
 place(bob, cellCenter("4,7")) -- the exit vestibule is out of the Night Manager's reach
+place(dave, cellCenter("4,7"))
+place(erin, cellCenter("4,7"))
+expect(#named("NightManager") == 2, "a second Night Manager joins a four-player dream")
+expect(typeof(state:GetAttribute("ManagerPos2")) == "Vector3" or Mock.advance(0.5) == nil and typeof(state:GetAttribute("ManagerPos2")) == "Vector3", "both positions are published")
 
 local carol = addBot("Carol")
 expect(status(carol) == "Lobby", "a late player waits in the lobby")
@@ -580,6 +719,19 @@ expect(status(alice) == "Lost", "dying in the dream counts as being caught")
 respawnAlice()
 Mock.advance(1)
 expect(cellOf(alice) == "7,4", "a respawned lost player goes to Lost & Found, got " .. cellOf(alice))
+local hadRevives = alice:GetAttribute("Revives")
+click("Lost/ReviveButton")
+Mock.advance(0.3)
+expect(status(alice) == "Active" and alice:GetAttribute("Revives") == hadRevives - 1, "the panel's button spends a Wake-Up Token")
+expect(ui("Lost").Visible == false, "the Lost & Found panel goes away")
+place(alice, cellCenter("4,7"))
+local showing = 0
+for _, t in ui("Toasts"):GetChildren() do
+	if t.ClassName == "TextLabel" then
+		showing += 1
+	end
+end
+expect(showing >= 1 and showing <= 4, "between one and four toasts are on screen, got " .. showing)
 
 -- Carol leaves the game.
 Players.PlayerRemoving:Fire(carol)
@@ -596,9 +748,13 @@ expect(waitFor(20, function()
 end) ~= nil, "back to intermission after closing time")
 expect(status(bob) == "Lobby" and rootOf(bob).Position.Z < -1000, "players still inside are sent back to the lot")
 
+-- The global board has caught up with round 1.
+local boardLabel = workspace.ParkingLot:FindFirstChild("TopShoppers"):FindFirstChild("Text", true)
+expect(string.find(boardLabel.Text, "Alice", 1, true) ~= nil, "leaderboard lists players who escaped, shows: " .. boardLabel.Text)
+
 -- Progress was written to the data store.
 local saved = Mock.stores[Config.DATASTORE].data["u_" .. alice.UserId]
-expect(saved ~= nil and saved.escapes == 1 and saved.owned.beam_ice == true, "progress is saved")
+expect(saved ~= nil and saved.escapes == 1 and saved.owned.beam_ice == true and saved.codes.WELCOME == true, "progress is saved")
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))
 if #Mock.failures > 0 then

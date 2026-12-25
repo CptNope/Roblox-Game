@@ -60,6 +60,13 @@ end
 function V3.Lerp(a, b, t)
 	return a + (b - a) * t
 end
+local realTypeof = typeof
+typeof = function(value)
+	if getmetatable(value) == V3 then
+		return "Vector3"
+	end
+	return realTypeof(value)
+end
 Vector3 = { new = function(x, y, z)
 	return vec(x or 0, y or 0, z or 0)
 end, zero = vec(0, 0, 0) }
@@ -327,17 +334,20 @@ end
 local SIGNALS = {
 	Triggered = true, Touched = true, Died = true, CharacterAdded = true, PlayerAdded = true,
 	PlayerRemoving = true, Heartbeat = true, OnServerEvent = true, Completed = true,
-	PromptGamePassPurchaseFinished = true,
+	PromptGamePassPurchaseFinished = true, RenderStepped = true, InputBegan = true,
+	MouseButton1Click = true, OnClientEvent = true,
 }
 local PARENTS = {
 	Part = "BasePart", SpawnLocation = "BasePart", PointLight = "Light", SpotLight = "Light",
 	Frame = "GuiObject", TextLabel = "GuiObject", TextButton = "GuiObject",
+	ScrollingFrame = "GuiObject", TextBox = "GuiObject",
 }
 local DEFAULTS = {
 	BasePart = { CanCollide = true, CanQuery = true, CanTouch = true, Transparency = 0, Anchored = false },
 	Light = { Enabled = true },
 	ProximityPrompt = { Enabled = true, MaxActivationDistance = 10 },
 	SurfaceGui = { Enabled = true },
+	GuiObject = { Visible = true },
 }
 
 local Inst = {}
@@ -536,17 +546,31 @@ function methods.Play(self)
 		for k, v in self._goal do
 			self._target[k] = v
 		end
+		task.delay(0, function()
+			self.Completed:Fire()
+		end)
 	end
 end
+function methods.Stop() end
 
 -- Remote events: everything sent to clients is kept so tests can read it.
 local sent = {}
 function methods.FireClient(self, player, ...)
 	table.insert(sent, { to = player, args = { ... } })
+	if player == game:GetService("Players").LocalPlayer then
+		self.OnClientEvent:Fire(...)
+	end
 end
 function methods.FireAllClients(self, ...)
 	table.insert(sent, { to = nil, args = { ... } })
+	if game:GetService("Players").LocalPlayer then
+		self.OnClientEvent:Fire(...)
+	end
 end
+function methods.FireServer(self, ...)
+	self.OnServerEvent:Fire(game:GetService("Players").LocalPlayer, ...)
+end
+function methods.SetCoreGuiEnabled() end
 
 -------------------------------------------------------------------------------
 -- Services
@@ -622,10 +646,17 @@ service("HttpService")
 function methods.JSONEncode(self, value)
 	local keys = {}
 	for k in value do
-		table.insert(keys, tostring(k))
+		table.insert(keys, string.format("%q:true", tostring(k)))
 	end
 	table.sort(keys)
 	return "{" .. table.concat(keys, ",") .. "}"
+end
+function methods.JSONDecode(self, str)
+	local out = {}
+	for key in string.gmatch(str, '"([^"]+)":true') do
+		out[key] = true
+	end
+	return out
 end
 
 local dataStores = {}
@@ -646,6 +677,37 @@ function methods.SetAsync(self, key, value)
 	self.data[key] = value
 end
 
+local badges = {}
+service("BadgeService")
+function methods.AwardBadgeAsync(self, userId, badgeId)
+	table.insert(badges, { userId = userId, badgeId = badgeId })
+end
+local groups = {}
+function methods.IsInGroupAsync(self, groupId)
+	return groups[self.UserId] == groupId
+end
+function methods.GetOrderedDataStore(self, name)
+	return self:GetDataStore(name)
+end
+function methods.GetSortedAsync(self, ascending, size)
+	local entries = {}
+	for key, value in self.data do
+		table.insert(entries, { key = key, value = value })
+	end
+	table.sort(entries, function(a, b)
+		return a.value > b.value
+	end)
+	local page = new("DataStorePages")
+	rawget(page, "_props").entries = entries
+	return page
+end
+function methods.GetCurrentPage(self)
+	return self.entries
+end
+function methods.GetNameFromUserIdAsync(self, id)
+	local p = self:GetPlayerByUserId(id)
+	return p and p.Name or ("User" .. id)
+end
 service("MarketplaceService")
 function methods.UserOwnsGamePassAsync()
 	return false
@@ -653,6 +715,14 @@ end
 function methods.PromptProductPurchase() end
 function methods.PromptGamePassPurchase() end
 service("RunService")
+service("UserInputService")
+service("SoundService")
+service("StarterGui")
+local camera = new("Camera")
+camera.Name = "Camera"
+camera.ViewportSize = Vector2.new(1280, 720)
+camera.Parent = workspace
+workspace.CurrentCamera = camera
 service("ReplicatedStorage")
 service("ServerScriptService")
 service("Lighting")
@@ -733,7 +803,7 @@ end
 -------------------------------------------------------------------------------
 -- Driving the simulation
 -------------------------------------------------------------------------------
-local Mock = { failures = failures, fail = fail, sent = sent, solidAt = solidAt, newSignal = newSignal, stores = dataStores }
+local Mock = { failures = failures, fail = fail, sent = sent, solidAt = solidAt, newSignal = newSignal, stores = dataStores, badges = badges, groups = groups }
 
 function Mock.now()
 	return NOW
@@ -743,10 +813,12 @@ end
 function Mock.advance(seconds, dt)
 	dt = dt or 0.05
 	local heartbeat = service("RunService").Heartbeat
+	local renderStepped = service("RunService").RenderStepped
 	local stop = NOW + seconds
 	while NOW < stop do
 		NOW += dt
 		heartbeat:Fire(dt)
+		renderStepped:Fire(dt)
 		local due = {}
 		for i = #sleepers, 1, -1 do
 			if sleepers[i].at <= NOW then

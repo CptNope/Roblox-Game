@@ -64,7 +64,7 @@ for p in sorted(parts, key=lambda p: (order.get(p["name"], 2), p["y"])):
 MARK = {"Fuse": ((255, 214, 70), "F"), "Battery": ((110, 255, 150), "B"), "SaleTag": (None, "S"),
         "Register": ((120, 255, 150), "R"), "Keypad": ((120, 220, 255), "K"), "ClaimDesk": ((255, 200, 110), "L"),
         "Breaker": ((255, 160, 80), "M"), "StampMachine": ((120, 220, 255), "2"), "Directory": ((255, 255, 255), "D"),
-        "BoothCurtain": ((200, 70, 90), "H"), "ExitLight": ((235, 245, 255), "X")}
+        "BoothCurtain": ((200, 70, 90), "H"), "ExitLight": ((235, 245, 255), "X"), "LostItem": (None, "P")}
 fm = font(15, True)
 for p in parts:
     if p["name"] in MARK:
@@ -88,7 +88,7 @@ d.text((PAD, 18), "EVERMALL  ·  one generated floor plan (it is different every
 ly = PAD + 320 * S + 22
 legend = [("D", "directory: colour order"), ("S", "sale tag: one digit"), ("K", "security keypad (code %s here)" % code),
           ("2", "stamp 2 desk"), ("R", "register: stamp 1"), ("F", "fuse"), ("M", "main breaker: stamp 3"),
-          ("B", "battery"), ("H", "hiding booth"), ("L", "Lost & Found claim desk"), ("X", "exit")]
+          ("B", "battery"), ("H", "hiding booth"), ("L", "Lost & Found desk"), ("P", "lost property (bonus)"), ("X", "exit")]
 x = PAD
 for i, (letter, label) in enumerate(legend):
     if i == 6:

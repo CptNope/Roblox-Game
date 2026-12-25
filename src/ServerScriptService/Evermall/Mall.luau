@@ -19,6 +19,7 @@ export type Booth = { prompt: ProximityPrompt, inside: CFrame, outside: CFrame, 
 export type Mannequin = { model: Model, spots: { CFrame }, origin: Vector3 }
 export type Product = { name: string, part: Part, prompt: ProximityPrompt }
 export type Shutter = { part: Part, open: CFrame, closed: CFrame }
+export type LostItem = { name: string, part: Part, prompt: ProximityPrompt }
 export type Built = {
 	folder: Folder,
 	layout: Layout.MallLayout,
@@ -41,6 +42,7 @@ export type Built = {
 	exitTrigger: Part,
 	booths: { Booth },
 	mannequins: { Mannequin },
+	lostItems: { LostItem },
 	spawn: Vector3,
 	code: string,
 }
@@ -185,6 +187,7 @@ function Mall.build(seed: number): Built
 	local batteries: { ProximityPrompt } = {}
 	local booths: { Booth } = {}
 	local mannequins: { Mannequin } = {}
+	local lostItems: { LostItem } = {}
 	local keypad: ProximityPrompt? = nil
 	local keypadPos = Vector3.zero
 	local securityDoor: Part? = nil
@@ -367,6 +370,26 @@ function Mall.build(seed: number): Built
 					Build.block(folder, "Bin", Vector3.new(2, 3, 2), CFrame.new(p + Vector3.new(0, 1.5, 0)), Color3.fromRGB(70, 80, 78), Enum.Material.Metal)
 				end
 			end
+		end
+	end
+
+	-- Lost property for the bonus job, dropped in corridors away from the atrium.
+	do
+		local spots: { Layout.Cell } = {}
+		for _, c in layout.corridors do
+			if c.key ~= layout.atrium then
+				table.insert(spots, c)
+			end
+		end
+		Layout.shuffle(spots, rng :: any)
+		for i, item in Config.LostItems do
+			local corner = CORNERS[rng:NextInteger(1, #CORNERS)]
+			local pos = originOf(spots[i]) + corner * (9 / 13) + Vector3.new(0, 0.9, 0)
+			local part = Build.block(folder, "LostItem", Vector3.new(1.6, 1.6, 1.6), CFrame.new(pos) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), item.color)
+			part.CanCollide = false
+			Build.light(part, item.color, 0.4, 7, false)
+			local prompt = Build.prompt(part, "Pick up", item.name, 0, 8)
+			table.insert(lostItems, { name = item.name, part = part, prompt = prompt })
 		end
 	end
 
@@ -660,6 +683,7 @@ function Mall.build(seed: number): Built
 		exitTrigger = exitTrigger,
 		booths = booths,
 		mannequins = mannequins,
+		lostItems = lostItems,
 		spawn = spawn,
 		code = code,
 	}

@@ -37,12 +37,14 @@ Config.MANAGER = {
 	loseAfter = 6, -- seconds without line of sight before it gives up
 	catchRadius = 4.5,
 	reviveImmunity = 6,
+	secondAt = 4, -- a second Night Manager walks the floor when this many players start a dream
 }
 
 -- Mall Tokens (soft currency)
 Config.REWARD = {
 	stamp = 15,
 	escape = 60,
+	lostItem = 40, -- bonus job: return the reported item to Lost & Found
 	consolation = 5,
 	dailyBase = 25,
 	dailyStreakBonus = 10, -- per streak day, up to 6
@@ -50,6 +52,36 @@ Config.REWARD = {
 	premiumMultiplier = 1.1,
 }
 Config.STARTING_REVIVES = 2
+
+-- GROWTH LEVERS (all optional, all off until filled in)
+-- Your Roblox group ID. Members get a free Wake-Up Token with every daily reward,
+-- which gives players a reason to join the group and see your announcements.
+Config.GROUP_ID = 0
+Config.GROUP_DAILY_REVIVES = 1
+
+-- Promo codes, redeemed once per player in the shop. Post new ones on Discord,
+-- TikTok or in the game description to bring people back. Use capitals.
+export type Code = { tokens: number, revives: number }
+local codes: { [string]: Code } = {
+	WELCOME = { tokens = 100, revives = 1 },
+	MALLWORLD = { tokens = 150, revives = 0 },
+}
+Config.Codes = codes
+
+-- Badges. Create each in Creator Hub > Engagement > Badges and paste its ID.
+local badges: { [string]: number } = {
+	FirstDream = 0, -- entered the mall for the first time
+	FullCard = 0, -- was inside when the third stamp was collected
+	FirstEscape = 0, -- woke up
+	Sleepwalker = 0, -- woke up 10 times
+	Rescuer = 0, -- claimed someone from Lost & Found
+	CustomerService = 0, -- was helped by the Night Manager
+}
+Config.Badges = badges
+
+-- Global "most escapes" board on the front of the mall.
+Config.LEADERBOARD_STORE = "Evermall_Escapes_v1"
+Config.LEADERBOARD_REFRESH = 90
 Config.REVIVE_TOKEN_COST = 150 -- Mall Tokens for one wake-up token
 
 export type Pass = { id: number, name: string, desc: string, suggestedRobux: number }
@@ -161,6 +193,16 @@ Config.Groceries = {
 	{ name = "Instant Hallway", riddle = "Just add water. Then keep walking." },
 	{ name = "Diet Gravity", riddle = "The same pull with none of the weight." },
 	{ name = "Yesterday's Bread", riddle = "It was fresh once. Still on sale." },
+}
+
+-- The bonus job: every dream scatters all of these in the corridors and Lost &
+-- Found asks for one of them. Returning it pays every player still in the mall.
+Config.LostItems = {
+	{ name = "Red Umbrella", hint = "something to keep the rain off", color = Color3.fromRGB(215, 50, 50) },
+	{ name = "One-Eyed Teddy Bear", hint = "a bear that has seen too much", color = Color3.fromRGB(150, 105, 70) },
+	{ name = "Music Box", hint = "a tune kept in a box", color = Color3.fromRGB(215, 185, 95) },
+	{ name = "Left Roller Skate", hint = "half a pair of wheels", color = Color3.fromRGB(90, 190, 225) },
+	{ name = "Empty Birdcage", hint = "a home with nobody in it", color = Color3.fromRGB(205, 205, 215) },
 }
 
 Config.SaleColors = {

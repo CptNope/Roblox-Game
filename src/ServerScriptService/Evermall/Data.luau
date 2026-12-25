@@ -3,6 +3,7 @@
 -- products, Mall Tokens and cosmetics. All purchases are validated here, on the
 -- server. The client only ever asks.
 
+local BadgeService = game:GetService("BadgeService")
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
@@ -24,6 +25,7 @@ export type Profile = {
 	lastDay: number,
 	streak: number,
 	receipts: { string },
+	codes: { [string]: boolean },
 }
 
 local store: DataStore? = nil
@@ -38,7 +40,18 @@ do
 	end
 end
 
+local board: OrderedDataStore? = nil
+do
+	local ok, result = pcall(function()
+		return DataStoreService:GetOrderedDataStore(Config.LEADERBOARD_STORE)
+	end)
+	if ok then
+		board = result
+	end
+end
+
 local profiles: { [Player]: Profile } = {}
+local groupMember: { [Player]: boolean } = {}
 local loadedFromStore: { [Player]: boolean } = {}
 local passCache: { [Player]: { [string]: boolean } } = {}
 local onChanged: { (player: Player) -> () } = {}
@@ -55,6 +68,7 @@ local function defaultProfile(): Profile
 		lastDay = 0,
 		streak = 0,
 		receipts = {},
+		codes = {},
 	}
 end
 
@@ -80,6 +94,13 @@ local function sanitize(raw: any): Profile
 	end
 	if type(raw.title) == "string" then
 		p.title = raw.title
+	end
+	if type(raw.codes) == "table" then
+		for code, used in raw.codes do
+			if type(code) == "string" and used == true then
+				p.codes[code] = true
+			end
+		end
 	end
 	if type(raw.receipts) == "table" then
 		for _, id in raw.receipts do
@@ -142,6 +163,7 @@ function Data.sync(player: Player)
 	player:SetAttribute("Owned", HttpService:JSONEncode(profile.owned))
 	player:SetAttribute("VIP", Data.ownsPass(player, "VIP"))
 	player:SetAttribute("LightSleeper", Data.ownsPass(player, "LightSleeper"))
+	player:SetAttribute("Member", groupMember[player] == true)
 
 	local stats = player:FindFirstChild("leaderstats")
 	if stats then
@@ -171,6 +193,78 @@ function Data.save(player: Player)
 	if not ok then
 		warn("[Evermall] save failed for", player.Name, err)
 	end
+	local scores = board
+	if scores and profile.escapes > 0 then
+		pcall(function()
+			scores:SetAsync(tostring(player.UserId), profile.escapes)
+		end)
+	end
+end
+
+-- Award a badge if its ID has been filled in. Roblox ignores repeats.
+function Data.badge(player: Player, key: string)
+	local id = Config.Badges[key]
+	if not id or id <= 0 then
+		return
+	end
+	task.spawn(function()
+		pcall(function()
+			BadgeService:AwardBadgeAsync(player.UserId, id)
+		end)
+	end)
+end
+
+-- The lines for the "most escapes" board. Yields.
+function Data.topEscapes(): string
+	local scores = board
+	if not scores then
+		return "Publish the game to start the board."
+	end
+	local ok, entries = pcall(function()
+		return scores:GetSortedAsync(false, 8):GetCurrentPage()
+	end)
+	if not ok or type(entries) ~= "table" then
+		return "The board is being updated."
+	end
+	local lines: { string } = {}
+	for rank, entry in entries :: { any } do
+		local name = "Shopper"
+		local id = tonumber(entry.key)
+		if id then
+			local found, result = pcall(function()
+				return Players:GetNameFromUserIdAsync(id)
+			end)
+			if found and type(result) == "string" then
+				name = result
+			end
+		end
+		table.insert(lines, string.format("%d.  %s  ·  %d", rank, name, entry.value))
+	end
+	if #lines == 0 then
+		return "Nobody has woken up yet."
+	end
+	return table.concat(lines, "\n")
+end
+
+-- Redeem a promo code from Config.Codes, once per player.
+function Data.redeem(player: Player, raw: string): string
+	local profile = profiles[player]
+	if not profile then
+		return "Your data is still loading."
+	end
+	local code = string.upper((string.gsub(raw, "%s", "")))
+	local reward = Config.Codes[code]
+	if not reward then
+		return "That code is not valid."
+	end
+	if profile.codes[code] then
+		return "You have already used that code."
+	end
+	profile.codes[code] = true
+	profile.tokens += reward.tokens
+	profile.revives += reward.revives
+	Data.sync(player)
+	return string.format("Code accepted: +%d Mall Tokens, +%d Wake-Up Tokens.", reward.tokens, reward.revives)
 end
 
 -- Mall Tokens earned through play get the VIP and Premium multipliers.
@@ -261,6 +355,12 @@ function Data.load(player: Player): string?
 	profiles[player] = profile
 	loadedFromStore[player] = loaded
 	refreshPasses(player)
+	if Config.GROUP_ID > 0 then
+		local ok, member = pcall(function()
+			return player:IsInGroupAsync(Config.GROUP_ID)
+		end)
+		groupMember[player] = ok and member == true
+	end
 	unlockEarned(player, profile)
 
 	local stats = Instance.new("Folder")
@@ -282,6 +382,10 @@ function Data.load(player: Player): string?
 		local base = Config.REWARD.dailyBase + Config.REWARD.dailyStreakBonus * math.min(profile.streak - 1, 6)
 		local got = Data.reward(player, base)
 		message = string.format("Welcome back. Day %d: +%d Mall Tokens.", profile.streak, got)
+		if groupMember[player] then
+			profile.revives += Config.GROUP_DAILY_REVIVES
+			message ..= " Group member bonus: +1 Wake-Up Token."
+		end
 	end
 	Data.sync(player)
 	return message
@@ -292,6 +396,7 @@ function Data.unload(player: Player)
 	profiles[player] = nil
 	loadedFromStore[player] = nil
 	passCache[player] = nil
+	groupMember[player] = nil
 end
 
 -- Spend Mall Tokens on a cosmetic. Returns a message to show the player.

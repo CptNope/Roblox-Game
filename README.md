@@ -34,6 +34,12 @@ Working against you:
 - **The battery.** The flashlight drains. Batteries are scattered in stores.
 - **Every dream is different.** Store order, doors, puzzle locations, the
   shopping list and the code are generated per round.
+- **Bigger groups, more trouble.** A second Night Manager joins when four or
+  more players start a dream.
+
+There is also a **bonus job** each dream: Lost & Found reports one missing item
+(by a hint), five items lie around the corridors, and handing in the right one
+pays every player still inside. The wrong one rings the desk bell.
 
 A teammate can free everyone in Lost & Found from the claim desk outside it.
 Solo players, or a whole team that is caught, have 15 seconds to use a
@@ -65,22 +71,33 @@ validated on the server.
 | Lifetime Member | Game pass | 2x Mall Tokens, gold title, two exclusive beams | 299 R$ |
 | Light Sleeper | Game pass | One free wake-up every dream | 199 R$ |
 
-Also in place: Mall Tokens earned by playing (stamps, escapes, a daily streak),
-a token-priced Wake-Up Token so non-payers have a route, seven flashlight beams
-and seven titles to spend on, a 10% token bonus for Roblox Premium members, and
-saved progress. Not code, but worth doing in Creator Hub: set a private server
+Also in place: Mall Tokens earned by playing (stamps, escapes, the bonus job, a
+daily streak), a token-priced Wake-Up Token so non-payers have a route, seven
+flashlight beams and seven titles to spend on, a 10% token bonus for Roblox
+Premium members, and saved progress.
+
+Growth levers, also in `Config.luau` and also off until filled in:
+
+| Lever | Setting | What it does |
+| --- | --- | --- |
+| Promo codes | `Config.Codes` | Typed into the shop, once per player. `WELCOME` and `MALLWORLD` are set up; add one whenever you post on Discord or TikTok. |
+| Group perk | `Config.GROUP_ID` | Group members get a free Wake-Up Token with each daily reward, a reason to join the group. |
+| Badges | `Config.Badges` | Six badges (first dream, full card, first escape, ten escapes, rescuer, caught). |
+| Leaderboard | automatic once published | "Most escapes" board on the front of the mall. |
+ Not code, but worth doing in Creator Hub: set a private server
 price, and fill in the Maturity & Compliance questionnaire (the game has
 repeated scary moments and no blood or violence).
 
-Things the game does not have yet that horror games on Roblox earn from: a
-badge set, more floors or chapters to come back for, and cosmetics other
-players can see beyond the title and beam colour.
+Things the game does not have yet that horror games on Roblox earn from: more
+floors or chapters to come back for, and cosmetics other players can see beyond
+the title and beam colour.
 
 ## What still needs you
 
 - **Sound.** There is none. `Config.Sounds` has five slots (ambience, shift,
   stamp, caught, heartbeat); paste audio asset IDs you have rights to.
-- **A playtest in Studio.** See "How this was tested".
+- **A playtest in Studio.** See "How this was tested". Roblox Studio was not
+  installed on the machine this was built from.
 - **Art pass.** The mall is built from plain parts. Meshes, textures and a
   proper Night Manager model would change how it feels more than any code.
 - **Phone layout.** The HUD scales down, but nobody has held it on a phone.
@@ -93,14 +110,18 @@ Not in Roblox Studio. It was checked two ways without it:
    type definitions, which catches misspelled properties, methods and enums.
 2. `tests/` contains a small mock of the Roblox engine and a bot playthrough:
    40 generated malls are checked for blocked doorways, missing walls,
-   unreachable rooms and unreachable prompts, then two bots play three full
-   rounds against the real server script (solve all three stamps and escape,
-   everyone caught, closing time, late join, death, a player leaving, shop
-   purchases, saving). `python3 tools/run_tests.py /path/to/luau` runs it.
+   unreachable rooms and unreachable prompts, then bots play three full rounds
+   against the real server script, with one bot also running the real client
+   script (solve all three stamps and escape, the bonus job, everyone caught,
+   closing time, late join, death, a player leaving, a four-player dream; and
+   on the client the HUD, shop purchases, promo codes, the keypad and the
+   Lost & Found panel). About 20,700 checks.
+   `python3 tools/run_tests.py /path/to/luau` runs it.
 
 What that cannot tell you: how it looks and sounds, how the character physics
 feel, whether the Night Manager is too fast or too slow for real players, and
-anything in the client HUD beyond type-correctness.
+how the HUD is laid out on a real screen (the tests press its buttons, they do
+not look at it).
 
 Known rough edges: the Night Manager is moved by the server every frame, so it
 may look slightly steppy on a slow connection, and when it chases someone

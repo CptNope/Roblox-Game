@@ -116,9 +116,12 @@ tint.Parent = gui
 -- HUD
 -------------------------------------------------------------------------------
 local top = panel(gui, UDim2.fromOffset(340, 66), UDim2.new(0.5, 0, 0, 14), Vector2.new(0.5, 0), true)
+top.Name = "Top"
 local phaseLabel = text(top, UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 6), "PARKING LOT", 14, DIM, Enum.TextXAlignment.Center)
 local clockLabel = text(top, UDim2.new(1, 0, 0, 34), UDim2.fromOffset(0, 27), "0:00", 30, INK, Enum.TextXAlignment.Center)
 clockLabel.Font = Enum.Font.GothamBold
+phaseLabel.Name = "Phase"
+clockLabel.Name = "Clock"
 
 -- Right-hand column: wallet on top, loyalty card under it. The left side of the
 -- screen is left free for Roblox chat, and the default player list is hidden
@@ -128,7 +131,7 @@ pcall(function()
 end)
 local side = Instance.new("Frame")
 side.Name = "Side"
-side.Size = UDim2.fromOffset(300, 380)
+side.Size = UDim2.fromOffset(300, 430)
 side.Position = UDim2.new(1, -14, 0, 66)
 side.AnchorPoint = Vector2.new(1, 0)
 side.BackgroundTransparency = 1
@@ -139,7 +142,8 @@ do
 	table.insert(scales, scale)
 end
 
-local card = panel(side, UDim2.new(1, 0, 0, 268), UDim2.fromOffset(0, 104), Vector2.new(0, 0), false)
+local card = panel(side, UDim2.new(1, 0, 0, 322), UDim2.fromOffset(0, 104), Vector2.new(0, 0), false)
+card.Name = "Card"
 text(card, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "LOYALTY CARD", 14, PINK)
 local stampBoxes: { Frame } = {}
 local stampTexts: { TextLabel } = {}
@@ -152,20 +156,32 @@ for i = 1, 3 do
 	box.BorderSizePixel = 0
 	round(box, 4)
 	box.Parent = card
+	box.Name = "StampBox" .. tostring(i)
 	stampBoxes[i] = box
 	stampTexts[i] = text(card, UDim2.new(1, -56, 0, 30), UDim2.fromOffset(44, y - 4), "", 13, INK)
+	stampTexts[i].Name = "StampText" .. tostring(i)
 end
 text(card, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 142), "SHOPPING LIST", 14, PINK)
 local listLabel = text(card, UDim2.new(1, -24, 0, 96), UDim2.fromOffset(12, 162), "", 13, INK)
 listLabel.TextYAlignment = Enum.TextYAlignment.Top
+listLabel.Name = "List"
+local bonusLabel = text(card, UDim2.new(1, -24, 0, 52), UDim2.fromOffset(12, 262), "", 13, GOLD)
+bonusLabel.TextYAlignment = Enum.TextYAlignment.Top
+bonusLabel.Name = "Bonus"
 
 local wallet = panel(side, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, 0), Vector2.new(0, 0), false)
 local tokensLabel = text(wallet, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "0 Mall Tokens", 15, GOLD)
 local revivesLabel = text(wallet, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 30), "0 Wake-Up Tokens", 13, INK)
 local shopButton = button(wallet, UDim2.new(1, -24, 0, 30), UDim2.fromOffset(12, 56), "SHOP  [B]", PINK)
+wallet.Name = "Wallet"
+tokensLabel.Name = "Tokens"
+revivesLabel.Name = "Revives"
+shopButton.Name = "ShopButton"
 
 local power = panel(gui, UDim2.fromOffset(260, 54), UDim2.new(0.5, 0, 1, -18), Vector2.new(0.5, 1), true)
 local flashButton = button(power, UDim2.fromOffset(110, 34), UDim2.fromOffset(10, 10), "LIGHT  [F]", INK)
+power.Name = "Power"
+flashButton.Name = "FlashButton"
 local batteryBack = Instance.new("Frame")
 batteryBack.Size = UDim2.fromOffset(118, 14)
 batteryBack.Position = UDim2.fromOffset(132, 26)
@@ -178,6 +194,7 @@ batteryFill.Size = UDim2.fromScale(1, 1)
 batteryFill.BackgroundColor3 = GOOD
 batteryFill.BorderSizePixel = 0
 round(batteryFill, 4)
+batteryFill.Name = "BatteryFill"
 batteryFill.Parent = batteryBack
 text(power, UDim2.fromOffset(118, 16), UDim2.fromOffset(132, 7), "BATTERY", 11, DIM)
 
@@ -264,15 +281,44 @@ lostPanel.Visible = false
 local lostText = text(lostPanel, UDim2.new(1, -24, 0, 62), UDim2.fromOffset(12, 8), "", 14, INK, Enum.TextXAlignment.Center)
 local reviveButton = button(lostPanel, UDim2.fromOffset(240, 34), UDim2.fromOffset(12, 82), "USE WAKE-UP TOKEN", GOOD)
 local moreButton = button(lostPanel, UDim2.fromOffset(164, 34), UDim2.fromOffset(264, 82), "GET TOKENS", GOLD)
+lostPanel.Name = "Lost"
+lostText.Name = "LostText"
+reviveButton.Name = "ReviveButton"
+moreButton.Name = "MoreButton"
 
 -------------------------------------------------------------------------------
 -- Shop
 -------------------------------------------------------------------------------
 local shop = panel(gui, UDim2.fromOffset(580, 460), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+shop.Name = "Shop"
 shop.Visible = false
 shop.BackgroundTransparency = 0.04
-text(shop, UDim2.new(1, -80, 0, 30), UDim2.fromOffset(16, 10), "MEMBER SERVICES", 18, PINK).Font = Enum.Font.GothamBold
+text(shop, UDim2.new(1, -330, 0, 30), UDim2.fromOffset(16, 10), "MEMBER SERVICES", 18, PINK).Font = Enum.Font.GothamBold
 local closeShop = button(shop, UDim2.fromOffset(34, 30), UDim2.new(1, -46, 0, 10), "X", INK)
+
+-- Promo codes
+local codeBox = Instance.new("TextBox")
+codeBox.Name = "Code"
+codeBox.Size = UDim2.fromOffset(150, 30)
+codeBox.Position = UDim2.new(1, -306, 0, 10)
+codeBox.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
+codeBox.BorderSizePixel = 0
+codeBox.PlaceholderText = "promo code"
+codeBox.Text = ""
+codeBox.TextSize = 14
+codeBox.TextColor3 = INK
+codeBox.Font = Enum.Font.GothamMedium
+codeBox.ClearTextOnFocus = false
+round(codeBox, 6)
+codeBox.Parent = shop
+local redeemButton = button(shop, UDim2.fromOffset(92, 30), UDim2.new(1, -148, 0, 10), "REDEEM", GOLD)
+redeemButton.Name = "Redeem"
+redeemButton.MouseButton1Click:Connect(function()
+	if #codeBox.Text > 0 and #codeBox.Text <= 40 then
+		net:FireServer("Promo", codeBox.Text)
+		codeBox.Text = ""
+	end
+end)
 local shopList = Instance.new("ScrollingFrame")
 shopList.Size = UDim2.new(1, -24, 1, -60)
 shopList.Position = UDim2.fromOffset(12, 50)
@@ -281,6 +327,7 @@ shopList.BorderSizePixel = 0
 shopList.ScrollBarThickness = 6
 shopList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 shopList.CanvasSize = UDim2.new(0, 0, 0, 0)
+shopList.Name = "Items"
 shopList.Parent = shop
 do
 	local list = Instance.new("UIListLayout")
@@ -321,6 +368,7 @@ local function rebuildShop()
 	local function row(name: string, detail: string, action: string, color: Color3, enabled: boolean, onClick: () -> ())
 		order += 1
 		local f = Instance.new("Frame")
+		f.Name = name
 		f.LayoutOrder = order
 		f.Size = UDim2.new(1, -8, 0, 46)
 		f.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
@@ -330,6 +378,7 @@ local function rebuildShop()
 		text(f, UDim2.new(1, -170, 0, 22), UDim2.fromOffset(12, 3), name, 15, INK)
 		text(f, UDim2.new(1, -170, 0, 18), UDim2.fromOffset(12, 24), detail, 12, DIM)
 		local b = button(f, UDim2.fromOffset(140, 32), UDim2.new(1, -150, 0, 7), action, color)
+		b.Name = "Action"
 		if enabled then
 			b.MouseButton1Click:Connect(onClick)
 		else
@@ -422,11 +471,13 @@ end)
 -- Keypad
 -------------------------------------------------------------------------------
 local keypad = panel(gui, UDim2.fromOffset(250, 372), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+keypad.Name = "Keypad"
 keypad.Visible = false
 keypad.BackgroundTransparency = 0.04
 text(keypad, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "MALL SECURITY", 14, PINK, Enum.TextXAlignment.Center)
 local entryLabel = text(keypad, UDim2.new(1, -24, 0, 46), UDim2.fromOffset(12, 32), "_ _ _ _", 30, INK, Enum.TextXAlignment.Center)
 entryLabel.Font = Enum.Font.Code
+entryLabel.Name = "Entry"
 local entry = ""
 
 local function showEntry()
@@ -445,6 +496,7 @@ do
 		local color = if key == "OK" then GOOD elseif key == "<" then BAD else INK
 		local b = button(keypad, UDim2.fromOffset(68, 56), UDim2.fromOffset(14 + col * 76, 88 + rowIndex * 64), key, color)
 		b.TextSize = 22
+		b.Name = "Key" .. key
 		b.MouseButton1Click:Connect(function()
 			if key == "<" then
 				entry = string.sub(entry, 1, math.max(0, #entry - 1))
@@ -651,6 +703,18 @@ local function refresh()
 			stampBoxes[i].BackgroundColor3 = if done then GOOD else Color3.fromRGB(40, 40, 46)
 			stampTexts[i].TextColor3 = if done then DIM else INK
 		end
+		local wanted = attr(state, "Wanted")
+		local carrying = attr(player, "Carrying")
+		local bonus = ""
+		if type(wanted) == "string" and wanted ~= "" then
+			bonus = "BONUS  Lost & Found is missing " .. wanted .. "."
+		elseif wanted == "" then
+			bonus = "BONUS  Lost property returned."
+		end
+		if type(carrying) == "string" and carrying ~= "" then
+			bonus ..= "\nCarrying: " .. carrying
+		end
+		bonusLabel.Text = bonus
 		if attr(state, "ExitOpen") == true then
 			listLabel.Text = "All stamps collected.\nGet to the EXIT."
 			listLabel.TextColor3 = GOOD
@@ -713,6 +777,10 @@ RunService.RenderStepped:Connect(function(dt: number)
 	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
 	if status == "Active" and attr(state, "Phase") == "Dream" and typeof(managerPos) == "Vector3" and root and root:IsA("BasePart") then
 		local distance = (root.Position - managerPos).Magnitude
+		local secondPos = attr(state, "ManagerPos2")
+		if typeof(secondPos) == "Vector3" then
+			distance = math.min(distance, (root.Position - secondPos).Magnitude)
+		end
 		strength = math.clamp(1 - distance / 70, 0, 1)
 	end
 	local pulse = 0.65 + 0.35 * math.sin(os.clock() * (4 + strength * 8))

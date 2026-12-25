@@ -14,6 +14,7 @@ export type Built = {
 	spawn: Vector3,
 	doors: ProximityPrompt,
 	status: TextLabel,
+	board: TextLabel,
 }
 
 function Lobby.build(): Built
@@ -88,6 +89,14 @@ function Lobby.build(): Built
 	)
 	Build.light(how, Color3.fromRGB(240, 236, 220), 0.7, 22, false)
 
+	-- Global leaderboard.
+	local boardTitle = Build.block(folder, "TopShoppersTitle", Vector3.new(30, 3, 0.6), Build.facing(c + Vector3.new(76, 15.5, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	Build.label(boardTitle, Enum.NormalId.Front, "MOST ESCAPES", Color3.fromRGB(255, 120, 170), nil)
+	local boardPart = Build.block(folder, "TopShoppers", Vector3.new(30, 12, 0.6), Build.facing(c + Vector3.new(76, 8, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	local boardLabel = Build.label(boardPart, Enum.NormalId.Front, "Nobody has woken up yet.", Color3.fromRGB(240, 236, 220), nil)
+	boardLabel.Font = Enum.Font.GothamMedium
+	Build.light(boardPart, Color3.fromRGB(255, 120, 170), 0.7, 24, false)
+
 	local spawnPos = c + Vector3.new(0, 0, -10)
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = "LobbySpawn"
@@ -101,7 +110,7 @@ function Lobby.build(): Built
 	spawn.Parent = folder
 
 	folder.Parent = workspace
-	return { spawn = spawnPos, doors = prompt, status = statusLabel }
+	return { spawn = spawnPos, doors = prompt, status = statusLabel, board = boardLabel }
 end
 
 return Lobby

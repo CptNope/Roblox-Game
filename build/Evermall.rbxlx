@@ -51,12 +51,14 @@ Config.MANAGER = {
 	loseAfter = 6, -- seconds without line of sight before it gives up
 	catchRadius = 4.5,
 	reviveImmunity = 6,
+	secondAt = 4, -- a second Night Manager walks the floor when this many players start a dream
 }
 
 -- Mall Tokens (soft currency)
 Config.REWARD = {
 	stamp = 15,
 	escape = 60,
+	lostItem = 40, -- bonus job: return the reported item to Lost & Found
 	consolation = 5,
 	dailyBase = 25,
 	dailyStreakBonus = 10, -- per streak day, up to 6
@@ -64,6 +66,36 @@ Config.REWARD = {
 	premiumMultiplier = 1.1,
 }
 Config.STARTING_REVIVES = 2
+
+-- GROWTH LEVERS (all optional, all off until filled in)
+-- Your Roblox group ID. Members get a free Wake-Up Token with every daily reward,
+-- which gives players a reason to join the group and see your announcements.
+Config.GROUP_ID = 0
+Config.GROUP_DAILY_REVIVES = 1
+
+-- Promo codes, redeemed once per player in the shop. Post new ones on Discord,
+-- TikTok or in the game description to bring people back. Use capitals.
+export type Code = { tokens: number, revives: number }
+local codes: { [string]: Code } = {
+	WELCOME = { tokens = 100, revives = 1 },
+	MALLWORLD = { tokens = 150, revives = 0 },
+}
+Config.Codes = codes
+
+-- Badges. Create each in Creator Hub > Engagement > Badges and paste its ID.
+local badges: { [string]: number } = {
+	FirstDream = 0, -- entered the mall for the first time
+	FullCard = 0, -- was inside when the third stamp was collected
+	FirstEscape = 0, -- woke up
+	Sleepwalker = 0, -- woke up 10 times
+	Rescuer = 0, -- claimed someone from Lost & Found
+	CustomerService = 0, -- was helped by the Night Manager
+}
+Config.Badges = badges
+
+-- Global "most escapes" board on the front of the mall.
+Config.LEADERBOARD_STORE = "Evermall_Escapes_v1"
+Config.LEADERBOARD_REFRESH = 90
 Config.REVIVE_TOKEN_COST = 150 -- Mall Tokens for one wake-up token
 
 export type Pass = { id: number, name: string, desc: string, suggestedRobux: number }
@@ -175,6 +207,16 @@ Config.Groceries = {
 	{ name = "Instant Hallway", riddle = "Just add water. Then keep walking." },
 	{ name = "Diet Gravity", riddle = "The same pull with none of the weight." },
 	{ name = "Yesterday's Bread", riddle = "It was fresh once. Still on sale." },
+}
+
+-- The bonus job: every dream scatters all of these in the corridors and Lost &
+-- Found asks for one of them. Returning it pays every player still in the mall.
+Config.LostItems = {
+	{ name = "Red Umbrella", hint = "something to keep the rain off", color = Color3.fromRGB(215, 50, 50) },
+	{ name = "One-Eyed Teddy Bear", hint = "a bear that has seen too much", color = Color3.fromRGB(150, 105, 70) },
+	{ name = "Music Box", hint = "a tune kept in a box", color = Color3.fromRGB(215, 185, 95) },
+	{ name = "Left Roller Skate", hint = "half a pair of wheels", color = Color3.fromRGB(90, 190, 225) },
+	{ name = "Empty Birdcage", hint = "a home with nobody in it", color = Color3.fromRGB(205, 205, 215) },
 }
 
 Config.SaleColors = {
@@ -636,6 +678,7 @@ return Build
 -- products, Mall Tokens and cosmetics. All purchases are validated here, on the
 -- server. The client only ever asks.
 
+local BadgeService = game:GetService("BadgeService")
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
@@ -657,6 +700,7 @@ export type Profile = {
 	lastDay: number,
 	streak: number,
 	receipts: { string },
+	codes: { [string]: boolean },
 }
 
 local store: DataStore? = nil
@@ -671,7 +715,18 @@ do
 	end
 end
 
+local board: OrderedDataStore? = nil
+do
+	local ok, result = pcall(function()
+		return DataStoreService:GetOrderedDataStore(Config.LEADERBOARD_STORE)
+	end)
+	if ok then
+		board = result
+	end
+end
+
 local profiles: { [Player]: Profile } = {}
+local groupMember: { [Player]: boolean } = {}
 local loadedFromStore: { [Player]: boolean } = {}
 local passCache: { [Player]: { [string]: boolean } } = {}
 local onChanged: { (player: Player) -> () } = {}
@@ -688,6 +743,7 @@ local function defaultProfile(): Profile
 		lastDay = 0,
 		streak = 0,
 		receipts = {},
+		codes = {},
 	}
 end
 
@@ -713,6 +769,13 @@ local function sanitize(raw: any): Profile
 	end
 	if type(raw.title) == "string" then
 		p.title = raw.title
+	end
+	if type(raw.codes) == "table" then
+		for code, used in raw.codes do
+			if type(code) == "string" and used == true then
+				p.codes[code] = true
+			end
+		end
 	end
 	if type(raw.receipts) == "table" then
 		for _, id in raw.receipts do
@@ -775,6 +838,7 @@ function Data.sync(player: Player)
 	player:SetAttribute("Owned", HttpService:JSONEncode(profile.owned))
 	player:SetAttribute("VIP", Data.ownsPass(player, "VIP"))
 	player:SetAttribute("LightSleeper", Data.ownsPass(player, "LightSleeper"))
+	player:SetAttribute("Member", groupMember[player] == true)
 
 	local stats = player:FindFirstChild("leaderstats")
 	if stats then
@@ -804,6 +868,78 @@ function Data.save(player: Player)
 	if not ok then
 		warn("[Evermall] save failed for", player.Name, err)
 	end
+	local scores = board
+	if scores and profile.escapes > 0 then
+		pcall(function()
+			scores:SetAsync(tostring(player.UserId), profile.escapes)
+		end)
+	end
+end
+
+-- Award a badge if its ID has been filled in. Roblox ignores repeats.
+function Data.badge(player: Player, key: string)
+	local id = Config.Badges[key]
+	if not id or id <= 0 then
+		return
+	end
+	task.spawn(function()
+		pcall(function()
+			BadgeService:AwardBadgeAsync(player.UserId, id)
+		end)
+	end)
+end
+
+-- The lines for the "most escapes" board. Yields.
+function Data.topEscapes(): string
+	local scores = board
+	if not scores then
+		return "Publish the game to start the board."
+	end
+	local ok, entries = pcall(function()
+		return scores:GetSortedAsync(false, 8):GetCurrentPage()
+	end)
+	if not ok or type(entries) ~= "table" then
+		return "The board is being updated."
+	end
+	local lines: { string } = {}
+	for rank, entry in entries :: { any } do
+		local name = "Shopper"
+		local id = tonumber(entry.key)
+		if id then
+			local found, result = pcall(function()
+				return Players:GetNameFromUserIdAsync(id)
+			end)
+			if found and type(result) == "string" then
+				name = result
+			end
+		end
+		table.insert(lines, string.format("%d.  %s  ·  %d", rank, name, entry.value))
+	end
+	if #lines == 0 then
+		return "Nobody has woken up yet."
+	end
+	return table.concat(lines, "\n")
+end
+
+-- Redeem a promo code from Config.Codes, once per player.
+function Data.redeem(player: Player, raw: string): string
+	local profile = profiles[player]
+	if not profile then
+		return "Your data is still loading."
+	end
+	local code = string.upper((string.gsub(raw, "%s", "")))
+	local reward = Config.Codes[code]
+	if not reward then
+		return "That code is not valid."
+	end
+	if profile.codes[code] then
+		return "You have already used that code."
+	end
+	profile.codes[code] = true
+	profile.tokens += reward.tokens
+	profile.revives += reward.revives
+	Data.sync(player)
+	return string.format("Code accepted: +%d Mall Tokens, +%d Wake-Up Tokens.", reward.tokens, reward.revives)
 end
 
 -- Mall Tokens earned through play get the VIP and Premium multipliers.
@@ -894,6 +1030,12 @@ function Data.load(player: Player): string?
 	profiles[player] = profile
 	loadedFromStore[player] = loaded
 	refreshPasses(player)
+	if Config.GROUP_ID > 0 then
+		local ok, member = pcall(function()
+			return player:IsInGroupAsync(Config.GROUP_ID)
+		end)
+		groupMember[player] = ok and member == true
+	end
 	unlockEarned(player, profile)
 
 	local stats = Instance.new("Folder")
@@ -915,6 +1057,10 @@ function Data.load(player: Player): string?
 		local base = Config.REWARD.dailyBase + Config.REWARD.dailyStreakBonus * math.min(profile.streak - 1, 6)
 		local got = Data.reward(player, base)
 		message = string.format("Welcome back. Day %d: +%d Mall Tokens.", profile.streak, got)
+		if groupMember[player] then
+			profile.revives += Config.GROUP_DAILY_REVIVES
+			message ..= " Group member bonus: +1 Wake-Up Token."
+		end
 	end
 	Data.sync(player)
 	return message
@@ -925,6 +1071,7 @@ function Data.unload(player: Player)
 	profiles[player] = nil
 	loadedFromStore[player] = nil
 	passCache[player] = nil
+	groupMember[player] = nil
 end
 
 -- Spend Mall Tokens on a cosmetic. Returns a message to show the player.
@@ -1115,6 +1262,7 @@ export type Built = {
 	spawn: Vector3,
 	doors: ProximityPrompt,
 	status: TextLabel,
+	board: TextLabel,
 }
 
 function Lobby.build(): Built
@@ -1189,6 +1337,14 @@ function Lobby.build(): Built
 	)
 	Build.light(how, Color3.fromRGB(240, 236, 220), 0.7, 22, false)
 
+	-- Global leaderboard.
+	local boardTitle = Build.block(folder, "TopShoppersTitle", Vector3.new(30, 3, 0.6), Build.facing(c + Vector3.new(76, 15.5, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	Build.label(boardTitle, Enum.NormalId.Front, "MOST ESCAPES", Color3.fromRGB(255, 120, 170), nil)
+	local boardPart = Build.block(folder, "TopShoppers", Vector3.new(30, 12, 0.6), Build.facing(c + Vector3.new(76, 8, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	local boardLabel = Build.label(boardPart, Enum.NormalId.Front, "Nobody has woken up yet.", Color3.fromRGB(240, 236, 220), nil)
+	boardLabel.Font = Enum.Font.GothamMedium
+	Build.light(boardPart, Color3.fromRGB(255, 120, 170), 0.7, 24, false)
+
 	local spawnPos = c + Vector3.new(0, 0, -10)
 	local spawn = Instance.new("SpawnLocation")
 	spawn.Name = "LobbySpawn"
@@ -1202,7 +1358,7 @@ function Lobby.build(): Built
 	spawn.Parent = folder
 
 	folder.Parent = workspace
-	return { spawn = spawnPos, doors = prompt, status = statusLabel }
+	return { spawn = spawnPos, doors = prompt, status = statusLabel, board = boardLabel }
 end
 
 return Lobby
@@ -1252,7 +1408,7 @@ Data.init()
 
 type Round = {
 	mall: Mall.Built,
-	manager: Manager.Handle,
+	managers: { Manager.Handle },
 	stamps: { boolean },
 	cart: { [string]: boolean },
 	needed: { string },
@@ -1264,6 +1420,9 @@ type Round = {
 	sleeperUsed: { [Player]: boolean },
 	immuneUntil: { [Player]: number },
 	hiding: { [Player]: Mall.Booth },
+	carrying: { [Player]: Mall.LostItem },
+	wanted: string,
+	bonusDone: boolean,
 	codeCooldown: { [Player]: number },
 	nextShift: number,
 	nextAnnouncement: number,
@@ -1358,6 +1517,20 @@ local function leaveBooth(player: Player)
 	end
 end
 
+-- Whatever the player is carrying goes back to where it was found.
+local function dropItem(player: Player)
+	local r = round
+	player:SetAttribute("Carrying", "")
+	if r then
+		local item = r.carrying[player]
+		if item then
+			r.carrying[player] = nil
+			item.part.Transparency = 0
+			item.prompt.Enabled = true
+		end
+	end
+end
+
 local function canTarget(player: Player): boolean
 	local r = round
 	if not r or status[player] ~= "Active" then
@@ -1381,6 +1554,7 @@ local function enterDream(player: Player, r: Round)
 	if profile then
 		profile.dreams += 1
 	end
+	Data.badge(player, "FirstDream")
 	net:FireClient(player, "Fade", "You fall asleep in the parking lot.")
 	task.delay(0.8, function()
 		if round == r and status[player] == "Active" then
@@ -1391,10 +1565,16 @@ end
 
 local function escape(player: Player, r: Round)
 	leaveBooth(player)
+	dropItem(player)
 	setStatus(player, "Escaped")
 	setFlash(player, false)
 	r.anyEscaped = true
 	Data.recordEscape(player)
+	Data.badge(player, "FirstEscape")
+	local escapes = player:GetAttribute("Escapes")
+	if type(escapes) == "number" and escapes >= 10 then
+		Data.badge(player, "Sleepwalker")
+	end
 	local got = Data.reward(player, Config.REWARD.escape)
 	net:FireClient(player, "Fade", "You wake up in your car.")
 	task.delay(0.8, function()
@@ -1405,6 +1585,7 @@ end
 
 local function loseShopper(player: Player, r: Round, moveNow: boolean)
 	leaveBooth(player)
+	dropItem(player)
 	setFlash(player, false)
 	setStatus(player, "Lost")
 	if moveNow then
@@ -1419,6 +1600,7 @@ local function onCaught(player: Player)
 		return
 	end
 	net:FireClient(player, "Caught")
+	Data.badge(player, "CustomerService")
 	if Data.ownsPass(player, "LightSleeper") and not r.sleeperUsed[player] then
 		r.sleeperUsed[player] = true
 		r.immuneUntil[player] = os.clock() + Config.MANAGER.reviveImmunity + 2
@@ -1458,7 +1640,14 @@ local function openExit(r: Round)
 	door.CanCollide = false
 	r.mall.exitLabel.Text = "OPEN"
 	TweenService:Create(door, TweenInfo.new(2), { Transparency = 0.92 }):Play()
-	r.manager.setBoost(true)
+	for _, manager in r.managers do
+		manager.setBoost(true)
+	end
+	for player, value in status do
+		if value == "Active" then
+			Data.badge(player, "FullCard")
+		end
+	end
 	toast(nil, "All three stamps. The EXIT is open. The Night Manager has noticed.", "good")
 end
 
@@ -1525,7 +1714,9 @@ local function checkout(player: Player, r: Round, registerPos: Vector3)
 	for _, product in r.mall.products do
 		setProductVisible(product, true)
 	end
-	r.manager.alert(registerPos)
+	for _, manager in r.managers do
+		manager.alert(registerPos)
+	end
 	toast(nil, string.format("%d of %d items were on the list. Everything was restocked, loudly.", correct, count), "bad")
 end
 
@@ -1554,7 +1745,9 @@ local function submitCode(player: Player, code: string)
 		r.mall.keypad.Enabled = false
 		toast(nil, "The security office unlocks. The stamp is on the desk.", "good")
 	else
-		r.manager.alert(r.mall.keypadPos)
+		for _, manager in r.managers do
+			manager.alert(r.mall.keypadPos)
+		end
 		toast(nil, "Wrong code at Mall Security. An alarm rings somewhere.", "bad")
 	end
 end
@@ -1571,7 +1764,9 @@ local function applyGates(r: Round, closed: { [string]: boolean }, instant: bool
 			TweenService:Create(shutter.part, TweenInfo.new(2.5, Enum.EasingStyle.Quad), { CFrame = goal }):Play()
 		end
 	end
-	r.manager.setClosed(closed)
+	for _, manager in r.managers do
+		manager.setClosed(closed)
+	end
 end
 
 local function shift(r: Round)
@@ -1615,7 +1810,10 @@ end
 -------------------------------------------------------------------------------
 local function startRound(): Round
 	local mall = Mall.build(rng:NextInteger(1, 2000000000))
-	local manager = Manager.spawn(mall, "4,0", canTarget, onCaught)
+	local managers = { Manager.spawn(mall, "4,0", canTarget, onCaught) }
+	if #Players:GetPlayers() >= Config.MANAGER.secondAt then
+		table.insert(managers, Manager.spawn(mall, "6,6", canTarget, onCaught))
+	end
 
 	local names: { string } = {}
 	for _, item in Config.Groceries do
@@ -1634,7 +1832,7 @@ local function startRound(): Round
 	local now = workspace:GetServerTimeNow()
 	local r: Round = {
 		mall = mall,
-		manager = manager,
+		managers = managers,
 		stamps = { false, false, false },
 		cart = {},
 		needed = needed,
@@ -1646,6 +1844,9 @@ local function startRound(): Round
 		sleeperUsed = {},
 		immuneUntil = {},
 		hiding = {},
+		carrying = {},
+		wanted = "",
+		bonusDone = false,
 		codeCooldown = {},
 		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX),
 		nextAnnouncement = now + 40,
@@ -1662,6 +1863,9 @@ local function startRound(): Round
 	state:SetAttribute("ExitOpen", false)
 	state:SetAttribute("Cart", "")
 	state:SetAttribute("List", table.concat(riddles, "\n"))
+	local wantedItem = Config.LostItems[rng:NextInteger(1, #Config.LostItems)]
+	r.wanted = wantedItem.name
+	state:SetAttribute("Wanted", wantedItem.hint)
 	state:SetAttribute("EndsAt", r.endsAt)
 	state:SetAttribute("Phase", "Dream")
 
@@ -1771,9 +1975,11 @@ local function startRound(): Round
 			if not root or not character then
 				return
 			end
-			if r.manager.isHunting(player) and (r.manager.position() - root.Position).Magnitude < 30 then
-				toast(player, "It watched you walk up to the booth.", "bad")
-				return
+			for _, manager in r.managers do
+				if manager.isHunting(player) and (manager.position() - root.Position).Magnitude < 30 then
+					toast(player, "It watched you walk up to the booth.", "bad")
+					return
+				end
 			end
 			booth.occupant = player
 			r.hiding[player] = booth
@@ -1785,10 +1991,49 @@ local function startRound(): Round
 		end)
 	end
 
+	-- Bonus job: lost property
+	for _, item in mall.lostItems do
+		item.prompt.Triggered:Connect(function(player: Player)
+			if not active(player) then
+				return
+			end
+			if r.carrying[player] then
+				toast(player, "Your hands are full. Hand in what you are carrying at Lost & Found first.")
+				return
+			end
+			r.carrying[player] = item
+			item.part.Transparency = 1
+			item.prompt.Enabled = false
+			player:SetAttribute("Carrying", item.name)
+			toast(player, "You picked up the " .. item.name .. ". Take it to Lost & Found if it is the one they want.")
+		end)
+	end
+
 	-- Lost and Found
 	mall.lostPrompt.Triggered:Connect(function(player: Player)
 		if not active(player) then
 			return
+		end
+		local carried = r.carrying[player]
+		if carried then
+			if carried.name == r.wanted and not r.bonusDone then
+				r.bonusDone = true
+				r.carrying[player] = nil
+				player:SetAttribute("Carrying", "")
+				state:SetAttribute("Wanted", "")
+				for other, value in status do
+					if value == "Active" then
+						Data.reward(other, Config.REWARD.lostItem)
+					end
+				end
+				toast(nil, string.format("%s returned the %s. Lost & Found pays everyone a finder's fee.", player.DisplayName, carried.name), "good")
+			else
+				dropItem(player)
+				for _, manager in r.managers do
+					manager.alert(mall.lostOutside)
+				end
+				toast(nil, string.format("Lost & Found did not want the %s. It was put back, and the desk bell rang.", carried.name), "bad")
+			end
 		end
 		local freed = 0
 		for other, value in status do
@@ -1800,8 +2045,9 @@ local function startRound(): Round
 			end
 		end
 		if freed > 0 then
+			Data.badge(player, "Rescuer")
 			toast(nil, string.format("%s claimed %d lost shopper%s.", player.DisplayName, freed, if freed == 1 then "" else "s"), "good")
-		else
+		elseif not carried then
 			toast(player, "Nobody is waiting in Lost & Found.")
 		end
 	end)
@@ -1834,7 +2080,9 @@ end
 -- Returns the reason the round ended, or nil while it is still going.
 local function update(r: Round, dt: number): string?
 	local now = workspace:GetServerTimeNow()
-	state:SetAttribute("ManagerPos", r.manager.position())
+	state:SetAttribute("ManagerPos", r.managers[1].position())
+	local second = r.managers[2]
+	state:SetAttribute("ManagerPos2", if second then second.position() else nil)
 
 	local activeCount, lostCount = 0, 0
 	for player, value in status do
@@ -1909,6 +2157,7 @@ local function finish(r: Round, reason: string)
 		local value = status[player]
 		if value == "Active" or value == "Lost" then
 			leaveBooth(player)
+			dropItem(player)
 			setFlash(player, false)
 			Data.reward(player, Config.REWARD.consolation)
 			net:FireClient(player, "Fade", "You wake up in your car. Mostly.")
@@ -1923,7 +2172,10 @@ local function finish(r: Round, reason: string)
 		setStatus(player, "Lobby")
 	end
 	task.wait(1.5)
-	r.manager.destroy()
+	for _, manager in r.managers do
+		manager.destroy()
+	end
+	state:SetAttribute("ManagerPos2", nil)
 	r.mall.folder:Destroy()
 	round = nil
 	for _, player in Players:GetPlayers() do
@@ -2035,6 +2287,7 @@ end
 
 Players.PlayerRemoving:Connect(function(player: Player)
 	leaveBooth(player)
+	dropItem(player)
 	local r = round
 	if r then
 		r.entered[player] = nil
@@ -2104,6 +2357,8 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 			toast(player, Data.buyCosmetic(player, arg))
 		elseif kind == "Equip" then
 			Data.equip(player, arg)
+		elseif kind == "Promo" then
+			toast(player, Data.redeem(player, arg))
 		elseif kind == "Product" then
 			local problem = Data.promptProduct(player, arg)
 			if problem then
@@ -2115,6 +2370,14 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 				toast(player, problem)
 			end
 		end
+	end
+end)
+
+-- Keep the "most escapes" board on the front of the mall up to date.
+task.spawn(function()
+	while true do
+		lobby.board.Text = Data.topEscapes()
+		task.wait(Config.LEADERBOARD_REFRESH)
 	end
 end)
 
@@ -2178,6 +2441,7 @@ export type Booth = { prompt: ProximityPrompt, inside: CFrame, outside: CFrame, 
 export type Mannequin = { model: Model, spots: { CFrame }, origin: Vector3 }
 export type Product = { name: string, part: Part, prompt: ProximityPrompt }
 export type Shutter = { part: Part, open: CFrame, closed: CFrame }
+export type LostItem = { name: string, part: Part, prompt: ProximityPrompt }
 export type Built = {
 	folder: Folder,
 	layout: Layout.MallLayout,
@@ -2200,6 +2464,7 @@ export type Built = {
 	exitTrigger: Part,
 	booths: { Booth },
 	mannequins: { Mannequin },
+	lostItems: { LostItem },
 	spawn: Vector3,
 	code: string,
 }
@@ -2344,6 +2609,7 @@ function Mall.build(seed: number): Built
 	local batteries: { ProximityPrompt } = {}
 	local booths: { Booth } = {}
 	local mannequins: { Mannequin } = {}
+	local lostItems: { LostItem } = {}
 	local keypad: ProximityPrompt? = nil
 	local keypadPos = Vector3.zero
 	local securityDoor: Part? = nil
@@ -2526,6 +2792,26 @@ function Mall.build(seed: number): Built
 					Build.block(folder, "Bin", Vector3.new(2, 3, 2), CFrame.new(p + Vector3.new(0, 1.5, 0)), Color3.fromRGB(70, 80, 78), Enum.Material.Metal)
 				end
 			end
+		end
+	end
+
+	-- Lost property for the bonus job, dropped in corridors away from the atrium.
+	do
+		local spots: { Layout.Cell } = {}
+		for _, c in layout.corridors do
+			if c.key ~= layout.atrium then
+				table.insert(spots, c)
+			end
+		end
+		Layout.shuffle(spots, rng :: any)
+		for i, item in Config.LostItems do
+			local corner = CORNERS[rng:NextInteger(1, #CORNERS)]
+			local pos = originOf(spots[i]) + corner * (9 / 13) + Vector3.new(0, 0.9, 0)
+			local part = Build.block(folder, "LostItem", Vector3.new(1.6, 1.6, 1.6), CFrame.new(pos) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), item.color)
+			part.CanCollide = false
+			Build.light(part, item.color, 0.4, 7, false)
+			local prompt = Build.prompt(part, "Pick up", item.name, 0, 8)
+			table.insert(lostItems, { name = item.name, part = part, prompt = prompt })
 		end
 	end
 
@@ -2819,6 +3105,7 @@ function Mall.build(seed: number): Built
 		exitTrigger = exitTrigger,
 		booths = booths,
 		mannequins = mannequins,
+		lostItems = lostItems,
 		spawn = spawn,
 		code = code,
 	}
@@ -3268,9 +3555,12 @@ tint.Parent = gui
 -- HUD
 -------------------------------------------------------------------------------
 local top = panel(gui, UDim2.fromOffset(340, 66), UDim2.new(0.5, 0, 0, 14), Vector2.new(0.5, 0), true)
+top.Name = "Top"
 local phaseLabel = text(top, UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 6), "PARKING LOT", 14, DIM, Enum.TextXAlignment.Center)
 local clockLabel = text(top, UDim2.new(1, 0, 0, 34), UDim2.fromOffset(0, 27), "0:00", 30, INK, Enum.TextXAlignment.Center)
 clockLabel.Font = Enum.Font.GothamBold
+phaseLabel.Name = "Phase"
+clockLabel.Name = "Clock"
 
 -- Right-hand column: wallet on top, loyalty card under it. The left side of the
 -- screen is left free for Roblox chat, and the default player list is hidden
@@ -3280,7 +3570,7 @@ pcall(function()
 end)
 local side = Instance.new("Frame")
 side.Name = "Side"
-side.Size = UDim2.fromOffset(300, 380)
+side.Size = UDim2.fromOffset(300, 430)
 side.Position = UDim2.new(1, -14, 0, 66)
 side.AnchorPoint = Vector2.new(1, 0)
 side.BackgroundTransparency = 1
@@ -3291,7 +3581,8 @@ do
 	table.insert(scales, scale)
 end
 
-local card = panel(side, UDim2.new(1, 0, 0, 268), UDim2.fromOffset(0, 104), Vector2.new(0, 0), false)
+local card = panel(side, UDim2.new(1, 0, 0, 322), UDim2.fromOffset(0, 104), Vector2.new(0, 0), false)
+card.Name = "Card"
 text(card, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "LOYALTY CARD", 14, PINK)
 local stampBoxes: { Frame } = {}
 local stampTexts: { TextLabel } = {}
@@ -3304,20 +3595,32 @@ for i = 1, 3 do
 	box.BorderSizePixel = 0
 	round(box, 4)
 	box.Parent = card
+	box.Name = "StampBox" .. tostring(i)
 	stampBoxes[i] = box
 	stampTexts[i] = text(card, UDim2.new(1, -56, 0, 30), UDim2.fromOffset(44, y - 4), "", 13, INK)
+	stampTexts[i].Name = "StampText" .. tostring(i)
 end
 text(card, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 142), "SHOPPING LIST", 14, PINK)
 local listLabel = text(card, UDim2.new(1, -24, 0, 96), UDim2.fromOffset(12, 162), "", 13, INK)
 listLabel.TextYAlignment = Enum.TextYAlignment.Top
+listLabel.Name = "List"
+local bonusLabel = text(card, UDim2.new(1, -24, 0, 52), UDim2.fromOffset(12, 262), "", 13, GOLD)
+bonusLabel.TextYAlignment = Enum.TextYAlignment.Top
+bonusLabel.Name = "Bonus"
 
 local wallet = panel(side, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, 0), Vector2.new(0, 0), false)
 local tokensLabel = text(wallet, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "0 Mall Tokens", 15, GOLD)
 local revivesLabel = text(wallet, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 30), "0 Wake-Up Tokens", 13, INK)
 local shopButton = button(wallet, UDim2.new(1, -24, 0, 30), UDim2.fromOffset(12, 56), "SHOP  [B]", PINK)
+wallet.Name = "Wallet"
+tokensLabel.Name = "Tokens"
+revivesLabel.Name = "Revives"
+shopButton.Name = "ShopButton"
 
 local power = panel(gui, UDim2.fromOffset(260, 54), UDim2.new(0.5, 0, 1, -18), Vector2.new(0.5, 1), true)
 local flashButton = button(power, UDim2.fromOffset(110, 34), UDim2.fromOffset(10, 10), "LIGHT  [F]", INK)
+power.Name = "Power"
+flashButton.Name = "FlashButton"
 local batteryBack = Instance.new("Frame")
 batteryBack.Size = UDim2.fromOffset(118, 14)
 batteryBack.Position = UDim2.fromOffset(132, 26)
@@ -3330,6 +3633,7 @@ batteryFill.Size = UDim2.fromScale(1, 1)
 batteryFill.BackgroundColor3 = GOOD
 batteryFill.BorderSizePixel = 0
 round(batteryFill, 4)
+batteryFill.Name = "BatteryFill"
 batteryFill.Parent = batteryBack
 text(power, UDim2.fromOffset(118, 16), UDim2.fromOffset(132, 7), "BATTERY", 11, DIM)
 
@@ -3416,15 +3720,44 @@ lostPanel.Visible = false
 local lostText = text(lostPanel, UDim2.new(1, -24, 0, 62), UDim2.fromOffset(12, 8), "", 14, INK, Enum.TextXAlignment.Center)
 local reviveButton = button(lostPanel, UDim2.fromOffset(240, 34), UDim2.fromOffset(12, 82), "USE WAKE-UP TOKEN", GOOD)
 local moreButton = button(lostPanel, UDim2.fromOffset(164, 34), UDim2.fromOffset(264, 82), "GET TOKENS", GOLD)
+lostPanel.Name = "Lost"
+lostText.Name = "LostText"
+reviveButton.Name = "ReviveButton"
+moreButton.Name = "MoreButton"
 
 -------------------------------------------------------------------------------
 -- Shop
 -------------------------------------------------------------------------------
 local shop = panel(gui, UDim2.fromOffset(580, 460), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+shop.Name = "Shop"
 shop.Visible = false
 shop.BackgroundTransparency = 0.04
-text(shop, UDim2.new(1, -80, 0, 30), UDim2.fromOffset(16, 10), "MEMBER SERVICES", 18, PINK).Font = Enum.Font.GothamBold
+text(shop, UDim2.new(1, -330, 0, 30), UDim2.fromOffset(16, 10), "MEMBER SERVICES", 18, PINK).Font = Enum.Font.GothamBold
 local closeShop = button(shop, UDim2.fromOffset(34, 30), UDim2.new(1, -46, 0, 10), "X", INK)
+
+-- Promo codes
+local codeBox = Instance.new("TextBox")
+codeBox.Name = "Code"
+codeBox.Size = UDim2.fromOffset(150, 30)
+codeBox.Position = UDim2.new(1, -306, 0, 10)
+codeBox.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
+codeBox.BorderSizePixel = 0
+codeBox.PlaceholderText = "promo code"
+codeBox.Text = ""
+codeBox.TextSize = 14
+codeBox.TextColor3 = INK
+codeBox.Font = Enum.Font.GothamMedium
+codeBox.ClearTextOnFocus = false
+round(codeBox, 6)
+codeBox.Parent = shop
+local redeemButton = button(shop, UDim2.fromOffset(92, 30), UDim2.new(1, -148, 0, 10), "REDEEM", GOLD)
+redeemButton.Name = "Redeem"
+redeemButton.MouseButton1Click:Connect(function()
+	if #codeBox.Text > 0 and #codeBox.Text <= 40 then
+		net:FireServer("Promo", codeBox.Text)
+		codeBox.Text = ""
+	end
+end)
 local shopList = Instance.new("ScrollingFrame")
 shopList.Size = UDim2.new(1, -24, 1, -60)
 shopList.Position = UDim2.fromOffset(12, 50)
@@ -3433,6 +3766,7 @@ shopList.BorderSizePixel = 0
 shopList.ScrollBarThickness = 6
 shopList.AutomaticCanvasSize = Enum.AutomaticSize.Y
 shopList.CanvasSize = UDim2.new(0, 0, 0, 0)
+shopList.Name = "Items"
 shopList.Parent = shop
 do
 	local list = Instance.new("UIListLayout")
@@ -3473,6 +3807,7 @@ local function rebuildShop()
 	local function row(name: string, detail: string, action: string, color: Color3, enabled: boolean, onClick: () -> ())
 		order += 1
 		local f = Instance.new("Frame")
+		f.Name = name
 		f.LayoutOrder = order
 		f.Size = UDim2.new(1, -8, 0, 46)
 		f.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
@@ -3482,6 +3817,7 @@ local function rebuildShop()
 		text(f, UDim2.new(1, -170, 0, 22), UDim2.fromOffset(12, 3), name, 15, INK)
 		text(f, UDim2.new(1, -170, 0, 18), UDim2.fromOffset(12, 24), detail, 12, DIM)
 		local b = button(f, UDim2.fromOffset(140, 32), UDim2.new(1, -150, 0, 7), action, color)
+		b.Name = "Action"
 		if enabled then
 			b.MouseButton1Click:Connect(onClick)
 		else
@@ -3574,11 +3910,13 @@ end)
 -- Keypad
 -------------------------------------------------------------------------------
 local keypad = panel(gui, UDim2.fromOffset(250, 372), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+keypad.Name = "Keypad"
 keypad.Visible = false
 keypad.BackgroundTransparency = 0.04
 text(keypad, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "MALL SECURITY", 14, PINK, Enum.TextXAlignment.Center)
 local entryLabel = text(keypad, UDim2.new(1, -24, 0, 46), UDim2.fromOffset(12, 32), "_ _ _ _", 30, INK, Enum.TextXAlignment.Center)
 entryLabel.Font = Enum.Font.Code
+entryLabel.Name = "Entry"
 local entry = ""
 
 local function showEntry()
@@ -3597,6 +3935,7 @@ do
 		local color = if key == "OK" then GOOD elseif key == "<" then BAD else INK
 		local b = button(keypad, UDim2.fromOffset(68, 56), UDim2.fromOffset(14 + col * 76, 88 + rowIndex * 64), key, color)
 		b.TextSize = 22
+		b.Name = "Key" .. key
 		b.MouseButton1Click:Connect(function()
 			if key == "<" then
 				entry = string.sub(entry, 1, math.max(0, #entry - 1))
@@ -3803,6 +4142,18 @@ local function refresh()
 			stampBoxes[i].BackgroundColor3 = if done then GOOD else Color3.fromRGB(40, 40, 46)
 			stampTexts[i].TextColor3 = if done then DIM else INK
 		end
+		local wanted = attr(state, "Wanted")
+		local carrying = attr(player, "Carrying")
+		local bonus = ""
+		if type(wanted) == "string" and wanted ~= "" then
+			bonus = "BONUS  Lost & Found is missing " .. wanted .. "."
+		elseif wanted == "" then
+			bonus = "BONUS  Lost property returned."
+		end
+		if type(carrying) == "string" and carrying ~= "" then
+			bonus ..= "\nCarrying: " .. carrying
+		end
+		bonusLabel.Text = bonus
 		if attr(state, "ExitOpen") == true then
 			listLabel.Text = "All stamps collected.\nGet to the EXIT."
 			listLabel.TextColor3 = GOOD
@@ -3865,6 +4216,10 @@ RunService.RenderStepped:Connect(function(dt: number)
 	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
 	if status == "Active" and attr(state, "Phase") == "Dream" and typeof(managerPos) == "Vector3" and root and root:IsA("BasePart") then
 		local distance = (root.Position - managerPos).Magnitude
+		local secondPos = attr(state, "ManagerPos2")
+		if typeof(secondPos) == "Vector3" then
+			distance = math.min(distance, (root.Position - secondPos).Magnitude)
+		end
 		strength = math.clamp(1 - distance / 70, 0, 1)
 	end
 	local pulse = 0.65 + 0.35 * math.sin(os.clock() * (4 + strength * 8))

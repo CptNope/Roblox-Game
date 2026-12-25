@@ -22,6 +22,7 @@ MODULES = {
     "Mall": "src/ServerScriptService/Evermall/Mall.luau",
     "Manager": "src/ServerScriptService/Evermall/Manager.luau",
     "Main": "src/ServerScriptService/Evermall/Main.server.luau",
+    "Client": "src/StarterPlayer/StarterPlayerScripts/Client.client.luau",
 }
 
 

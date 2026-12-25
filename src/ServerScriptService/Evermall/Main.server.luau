@@ -38,7 +38,7 @@ Data.init()
 
 type Round = {
 	mall: Mall.Built,
-	manager: Manager.Handle,
+	managers: { Manager.Handle },
 	stamps: { boolean },
 	cart: { [string]: boolean },
 	needed: { string },
@@ -50,6 +50,9 @@ type Round = {
 	sleeperUsed: { [Player]: boolean },
 	immuneUntil: { [Player]: number },
 	hiding: { [Player]: Mall.Booth },
+	carrying: { [Player]: Mall.LostItem },
+	wanted: string,
+	bonusDone: boolean,
 	codeCooldown: { [Player]: number },
 	nextShift: number,
 	nextAnnouncement: number,
@@ -144,6 +147,20 @@ local function leaveBooth(player: Player)
 	end
 end
 
+-- Whatever the player is carrying goes back to where it was found.
+local function dropItem(player: Player)
+	local r = round
+	player:SetAttribute("Carrying", "")
+	if r then
+		local item = r.carrying[player]
+		if item then
+			r.carrying[player] = nil
+			item.part.Transparency = 0
+			item.prompt.Enabled = true
+		end
+	end
+end
+
 local function canTarget(player: Player): boolean
 	local r = round
 	if not r or status[player] ~= "Active" then
@@ -167,6 +184,7 @@ local function enterDream(player: Player, r: Round)
 	if profile then
 		profile.dreams += 1
 	end
+	Data.badge(player, "FirstDream")
 	net:FireClient(player, "Fade", "You fall asleep in the parking lot.")
 	task.delay(0.8, function()
 		if round == r and status[player] == "Active" then
@@ -177,10 +195,16 @@ end
 
 local function escape(player: Player, r: Round)
 	leaveBooth(player)
+	dropItem(player)
 	setStatus(player, "Escaped")
 	setFlash(player, false)
 	r.anyEscaped = true
 	Data.recordEscape(player)
+	Data.badge(player, "FirstEscape")
+	local escapes = player:GetAttribute("Escapes")
+	if type(escapes) == "number" and escapes >= 10 then
+		Data.badge(player, "Sleepwalker")
+	end
 	local got = Data.reward(player, Config.REWARD.escape)
 	net:FireClient(player, "Fade", "You wake up in your car.")
 	task.delay(0.8, function()
@@ -191,6 +215,7 @@ end
 
 local function loseShopper(player: Player, r: Round, moveNow: boolean)
 	leaveBooth(player)
+	dropItem(player)
 	setFlash(player, false)
 	setStatus(player, "Lost")
 	if moveNow then
@@ -205,6 +230,7 @@ local function onCaught(player: Player)
 		return
 	end
 	net:FireClient(player, "Caught")
+	Data.badge(player, "CustomerService")
 	if Data.ownsPass(player, "LightSleeper") and not r.sleeperUsed[player] then
 		r.sleeperUsed[player] = true
 		r.immuneUntil[player] = os.clock() + Config.MANAGER.reviveImmunity + 2
@@ -244,7 +270,14 @@ local function openExit(r: Round)
 	door.CanCollide = false
 	r.mall.exitLabel.Text = "OPEN"
 	TweenService:Create(door, TweenInfo.new(2), { Transparency = 0.92 }):Play()
-	r.manager.setBoost(true)
+	for _, manager in r.managers do
+		manager.setBoost(true)
+	end
+	for player, value in status do
+		if value == "Active" then
+			Data.badge(player, "FullCard")
+		end
+	end
 	toast(nil, "All three stamps. The EXIT is open. The Night Manager has noticed.", "good")
 end
 
@@ -311,7 +344,9 @@ local function checkout(player: Player, r: Round, registerPos: Vector3)
 	for _, product in r.mall.products do
 		setProductVisible(product, true)
 	end
-	r.manager.alert(registerPos)
+	for _, manager in r.managers do
+		manager.alert(registerPos)
+	end
 	toast(nil, string.format("%d of %d items were on the list. Everything was restocked, loudly.", correct, count), "bad")
 end
 
@@ -340,7 +375,9 @@ local function submitCode(player: Player, code: string)
 		r.mall.keypad.Enabled = false
 		toast(nil, "The security office unlocks. The stamp is on the desk.", "good")
 	else
-		r.manager.alert(r.mall.keypadPos)
+		for _, manager in r.managers do
+			manager.alert(r.mall.keypadPos)
+		end
 		toast(nil, "Wrong code at Mall Security. An alarm rings somewhere.", "bad")
 	end
 end
@@ -357,7 +394,9 @@ local function applyGates(r: Round, closed: { [string]: boolean }, instant: bool
 			TweenService:Create(shutter.part, TweenInfo.new(2.5, Enum.EasingStyle.Quad), { CFrame = goal }):Play()
 		end
 	end
-	r.manager.setClosed(closed)
+	for _, manager in r.managers do
+		manager.setClosed(closed)
+	end
 end
 
 local function shift(r: Round)
@@ -401,7 +440,10 @@ end
 -------------------------------------------------------------------------------
 local function startRound(): Round
 	local mall = Mall.build(rng:NextInteger(1, 2000000000))
-	local manager = Manager.spawn(mall, "4,0", canTarget, onCaught)
+	local managers = { Manager.spawn(mall, "4,0", canTarget, onCaught) }
+	if #Players:GetPlayers() >= Config.MANAGER.secondAt then
+		table.insert(managers, Manager.spawn(mall, "6,6", canTarget, onCaught))
+	end
 
 	local names: { string } = {}
 	for _, item in Config.Groceries do
@@ -420,7 +462,7 @@ local function startRound(): Round
 	local now = workspace:GetServerTimeNow()
 	local r: Round = {
 		mall = mall,
-		manager = manager,
+		managers = managers,
 		stamps = { false, false, false },
 		cart = {},
 		needed = needed,
@@ -432,6 +474,9 @@ local function startRound(): Round
 		sleeperUsed = {},
 		immuneUntil = {},
 		hiding = {},
+		carrying = {},
+		wanted = "",
+		bonusDone = false,
 		codeCooldown = {},
 		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX),
 		nextAnnouncement = now + 40,
@@ -448,6 +493,9 @@ local function startRound(): Round
 	state:SetAttribute("ExitOpen", false)
 	state:SetAttribute("Cart", "")
 	state:SetAttribute("List", table.concat(riddles, "\n"))
+	local wantedItem = Config.LostItems[rng:NextInteger(1, #Config.LostItems)]
+	r.wanted = wantedItem.name
+	state:SetAttribute("Wanted", wantedItem.hint)
 	state:SetAttribute("EndsAt", r.endsAt)
 	state:SetAttribute("Phase", "Dream")
 
@@ -557,9 +605,11 @@ local function startRound(): Round
 			if not root or not character then
 				return
 			end
-			if r.manager.isHunting(player) and (r.manager.position() - root.Position).Magnitude < 30 then
-				toast(player, "It watched you walk up to the booth.", "bad")
-				return
+			for _, manager in r.managers do
+				if manager.isHunting(player) and (manager.position() - root.Position).Magnitude < 30 then
+					toast(player, "It watched you walk up to the booth.", "bad")
+					return
+				end
 			end
 			booth.occupant = player
 			r.hiding[player] = booth
@@ -571,10 +621,49 @@ local function startRound(): Round
 		end)
 	end
 
+	-- Bonus job: lost property
+	for _, item in mall.lostItems do
+		item.prompt.Triggered:Connect(function(player: Player)
+			if not active(player) then
+				return
+			end
+			if r.carrying[player] then
+				toast(player, "Your hands are full. Hand in what you are carrying at Lost & Found first.")
+				return
+			end
+			r.carrying[player] = item
+			item.part.Transparency = 1
+			item.prompt.Enabled = false
+			player:SetAttribute("Carrying", item.name)
+			toast(player, "You picked up the " .. item.name .. ". Take it to Lost & Found if it is the one they want.")
+		end)
+	end
+
 	-- Lost and Found
 	mall.lostPrompt.Triggered:Connect(function(player: Player)
 		if not active(player) then
 			return
+		end
+		local carried = r.carrying[player]
+		if carried then
+			if carried.name == r.wanted and not r.bonusDone then
+				r.bonusDone = true
+				r.carrying[player] = nil
+				player:SetAttribute("Carrying", "")
+				state:SetAttribute("Wanted", "")
+				for other, value in status do
+					if value == "Active" then
+						Data.reward(other, Config.REWARD.lostItem)
+					end
+				end
+				toast(nil, string.format("%s returned the %s. Lost & Found pays everyone a finder's fee.", player.DisplayName, carried.name), "good")
+			else
+				dropItem(player)
+				for _, manager in r.managers do
+					manager.alert(mall.lostOutside)
+				end
+				toast(nil, string.format("Lost & Found did not want the %s. It was put back, and the desk bell rang.", carried.name), "bad")
+			end
 		end
 		local freed = 0
 		for other, value in status do
@@ -586,8 +675,9 @@ local function startRound(): Round
 			end
 		end
 		if freed > 0 then
+			Data.badge(player, "Rescuer")
 			toast(nil, string.format("%s claimed %d lost shopper%s.", player.DisplayName, freed, if freed == 1 then "" else "s"), "good")
-		else
+		elseif not carried then
 			toast(player, "Nobody is waiting in Lost & Found.")
 		end
 	end)
@@ -620,7 +710,9 @@ end
 -- Returns the reason the round ended, or nil while it is still going.
 local function update(r: Round, dt: number): string?
 	local now = workspace:GetServerTimeNow()
-	state:SetAttribute("ManagerPos", r.manager.position())
+	state:SetAttribute("ManagerPos", r.managers[1].position())
+	local second = r.managers[2]
+	state:SetAttribute("ManagerPos2", if second then second.position() else nil)
 
 	local activeCount, lostCount = 0, 0
 	for player, value in status do
@@ -695,6 +787,7 @@ local function finish(r: Round, reason: string)
 		local value = status[player]
 		if value == "Active" or value == "Lost" then
 			leaveBooth(player)
+			dropItem(player)
 			setFlash(player, false)
 			Data.reward(player, Config.REWARD.consolation)
 			net:FireClient(player, "Fade", "You wake up in your car. Mostly.")
@@ -709,7 +802,10 @@ local function finish(r: Round, reason: string)
 		setStatus(player, "Lobby")
 	end
 	task.wait(1.5)
-	r.manager.destroy()
+	for _, manager in r.managers do
+		manager.destroy()
+	end
+	state:SetAttribute("ManagerPos2", nil)
 	r.mall.folder:Destroy()
 	round = nil
 	for _, player in Players:GetPlayers() do
@@ -821,6 +917,7 @@ end
 
 Players.PlayerRemoving:Connect(function(player: Player)
 	leaveBooth(player)
+	dropItem(player)
 	local r = round
 	if r then
 		r.entered[player] = nil
@@ -890,6 +987,8 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 			toast(player, Data.buyCosmetic(player, arg))
 		elseif kind == "Equip" then
 			Data.equip(player, arg)
+		elseif kind == "Promo" then
+			toast(player, Data.redeem(player, arg))
 		elseif kind == "Product" then
 			local problem = Data.promptProduct(player, arg)
 			if problem then
@@ -901,6 +1000,14 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 				toast(player, problem)
 			end
 		end
+	end
+end)
+
+-- Keep the "most escapes" board on the front of the mall up to date.
+task.spawn(function()
+	while true do
+		lobby.board.Text = Data.topEscapes()
+		task.wait(Config.LEADERBOARD_REFRESH)
 	end
 end)
 
