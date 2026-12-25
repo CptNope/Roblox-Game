@@ -57,6 +57,13 @@ type Round = {
 	hiding: { [Player]: Mall.Booth },
 	carrying: { [Player]: Mall.LostItem },
 	wanted: string,
+	objectives: { string },
+	phonesAnswered: number,
+	ringing: Mall.Station?,
+	ringEnds: number,
+	nextRing: number,
+	punched: { [Mall.Station]: boolean },
+	punchEnds: number,
 	bonusDone: boolean,
 	codeCooldown: { [Player]: number },
 	nextShift: number,
@@ -329,8 +336,39 @@ local function openExit(r: Round)
 	toast(nil, "All three stamps. The EXIT is open. The Night Manager has noticed.", "good")
 end
 
-local function awardStamp(r: Round, index: number, text: string)
-	if r.stamps[index] then
+-- Light or darken the lamp on a pay phone or time clock.
+local function setLamp(station: Mall.Station, color: Color3?)
+	local lamp = station.light
+	local glow = lamp:FindFirstChildOfClass("PointLight")
+	if color then
+		lamp.Material = Enum.Material.Neon
+		lamp.Color = color
+	else
+		lamp.Material = Enum.Material.SmoothPlastic
+		lamp.Color = Color3.fromRGB(60, 52, 30)
+	end
+	if glow then
+		glow.Enabled = color ~= nil
+		if color then
+			glow.Color = color
+		end
+	end
+end
+
+-- Which line of the loyalty card a puzzle is on this dream, if it is on it at all.
+local function slotOf(r: Round, kind: string): number?
+	return table.find(r.objectives, kind)
+end
+
+-- True while a puzzle is on tonight's card and not yet stamped.
+local function open(r: Round, kind: string): boolean
+	local index = slotOf(r, kind)
+	return index ~= nil and not r.stamps[index]
+end
+
+local function awardStamp(r: Round, kind: string, text: string)
+	local index = slotOf(r, kind)
+	if not index or r.stamps[index] then
 		return
 	end
 	r.stamps[index] = true
@@ -368,7 +406,7 @@ local function publishCart(r: Round)
 end
 
 local function checkout(player: Player, r: Round, registerPos: Vector3)
-	if r.stamps[1] then
+	if not open(r, "groceries") then
 		toast(player, "This register is closed.")
 		return
 	end
@@ -384,7 +422,7 @@ local function checkout(player: Player, r: Round, registerPos: Vector3)
 		return
 	end
 	if count == #r.needed and correct == #r.needed then
-		awardStamp(r, 1, "Pleasant Goods thanks you. Stamp 1: groceries.")
+		awardStamp(r, "groceries", "Pleasant Goods thanks you. Stamp: groceries.")
 		return
 	end
 	r.cart = {}
@@ -400,7 +438,7 @@ end
 
 local function submitCode(player: Player, code: string)
 	local r = round
-	if not r or r.over or status[player] ~= "Active" or r.unlocked then
+	if not r or r.over or status[player] ~= "Active" or r.unlocked or not open(r, "security") then
 		return
 	end
 	if not string.match(code, "^%d%d%d%d$") then
@@ -487,7 +525,22 @@ end
 -- Starting a round: build the mall and wire up everything in it
 -------------------------------------------------------------------------------
 local function startRound(): Round
-	local mall = Mall.build(rng:NextInteger(1, 2000000000))
+	-- Tonight's loyalty card: three of the stamp puzzles, in a fixed display order.
+	local pool = table.clone(Config.Objectives)
+	if #Config.FORCE_OBJECTIVES == 3 then
+		pool = table.clone(Config.FORCE_OBJECTIVES)
+	else
+		Layout.shuffle(pool, rng :: any)
+	end
+	local chosen: { [string]: boolean } = { [pool[1]] = true, [pool[2]] = true, [pool[3]] = true }
+	local objectives: { string } = {}
+	for _, kind in Config.Objectives do
+		if chosen[kind] then
+			table.insert(objectives, kind)
+		end
+	end
+
+	local mall = Mall.build(rng:NextInteger(1, 2000000000), chosen)
 	local modifier = pickModifier()
 	dreamsRun += 1
 	local managers = { Manager.spawn(mall, "4,0", canTarget, onCaught) }
@@ -531,6 +584,13 @@ local function startRound(): Round
 		hiding = {},
 		carrying = {},
 		wanted = "",
+		objectives = objectives,
+		phonesAnswered = 0,
+		ringing = nil,
+		ringEnds = 0,
+		nextRing = now + 20,
+		punched = {},
+		punchEnds = 0,
 		bonusDone = false,
 		codeCooldown = {},
 		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX) * (if modifier.id == "stocktake" then 0.5 else 1),
@@ -541,6 +601,13 @@ local function startRound(): Round
 	}
 	round = r
 
+	for i, kind in objectives do
+		state:SetAttribute("Obj" .. tostring(i), kind)
+	end
+	state:SetAttribute("Phones", 0)
+	state:SetAttribute("PhoneHint", "")
+	state:SetAttribute("Punches", 0)
+	state:SetAttribute("PunchEndsAt", 0)
 	state:SetAttribute("Stamp1", false)
 	state:SetAttribute("Stamp2", false)
 	state:SetAttribute("Stamp3", false)
@@ -584,7 +651,7 @@ local function startRound(): Round
 	-- Stamp 1: groceries
 	for _, product in mall.products do
 		product.prompt.Triggered:Connect(function(player: Player)
-			if not active(player) or r.stamps[1] then
+			if not active(player) or not open(r, "groceries") then
 				return
 			end
 			r.cart[product.name] = true
@@ -605,13 +672,13 @@ local function startRound(): Round
 
 	-- Stamp 2: security code
 	mall.keypad.Triggered:Connect(function(player: Player)
-		if active(player) and not r.unlocked then
+		if active(player) and not r.unlocked and open(r, "security") then
 			net:FireClient(player, "Keypad")
 		end
 	end)
 	mall.stampDesk.Triggered:Connect(function(player: Player)
 		if active(player) and r.unlocked then
-			awardStamp(r, 2, "Stamp 2: security. Someone has been watching the cameras.")
+			awardStamp(r, "security", "Stamp: security. Someone has been watching the cameras.")
 		end
 	end)
 
@@ -632,16 +699,69 @@ local function startRound(): Round
 		end)
 	end
 	mall.breaker.Triggered:Connect(function(player: Player)
-		if not active(player) or r.stamps[3] then
+		if not active(player) or not open(r, "fuses") then
 			return
 		end
 		if r.fuses >= 3 then
 			mall.breakerLabel.Text = "MAIN BREAKER\nONLINE"
-			awardStamp(r, 3, "Stamp 3: maintenance. Somewhere, an escalator starts moving.")
+			awardStamp(r, "fuses", "Stamp: maintenance. Somewhere, an escalator starts moving.")
 		else
 			toast(player, string.format("The breaker needs 3 fuses. The team has %d.", r.fuses))
 		end
 	end)
+
+	-- Pay phones: answer the one that is ringing, three times.
+	for _, phone in mall.phones do
+		phone.prompt.Triggered:Connect(function(player: Player)
+			if not active(player) or not open(r, "phones") then
+				return
+			end
+			if r.ringing ~= phone then
+				toast(player, "Dial tone. This is not the phone that is ringing.")
+				return
+			end
+			r.ringing = nil
+			setLamp(phone, nil)
+			r.phonesAnswered += 1
+			state:SetAttribute("Phones", r.phonesAnswered)
+			state:SetAttribute("PhoneHint", "")
+			if r.phonesAnswered >= Config.PHONES_TO_ANSWER then
+				awardStamp(r, "phones", "Stamp: phones. \"Thank you for holding. Your call has always been important.\"")
+			else
+				r.nextRing = workspace:GetServerTimeNow() + 10
+				toast(nil, string.format("%s answered the phone (%d of %d). Nobody was on the line.", player.DisplayName, r.phonesAnswered, Config.PHONES_TO_ANSWER))
+			end
+		end)
+	end
+
+	-- Time clocks: all four inside one countdown.
+	for _, clock in mall.timeclocks do
+		clock.prompt.Triggered:Connect(function(player: Player)
+			if not active(player) or not open(r, "timeclock") then
+				return
+			end
+			local now = workspace:GetServerTimeNow()
+			if r.punchEnds == 0 then
+				r.punchEnds = now + Config.TIMECLOCK_SECONDS
+				state:SetAttribute("PunchEndsAt", r.punchEnds)
+				toast(nil, string.format("%s punched in. Punch the other three time clocks within %d seconds.", player.DisplayName, Config.TIMECLOCK_SECONDS))
+			elseif r.punched[clock] then
+				toast(player, "This clock already has your card.")
+				return
+			end
+			r.punched[clock] = true
+			setLamp(clock, Color3.fromRGB(120, 255, 150))
+			local count = 0
+			for _ in r.punched do
+				count += 1
+			end
+			state:SetAttribute("Punches", count)
+			if count >= #mall.timeclocks then
+				awardStamp(r, "timeclock", "Stamp: time clocks. You are now on shift. You have always been on shift.")
+				state:SetAttribute("PunchEndsAt", 0)
+			end
+		end)
+	end
 
 	-- Batteries
 	for _, battery in mall.batteries do
@@ -838,6 +958,40 @@ local function update(r: Round, dt: number): string?
 	if now >= r.nextShift then
 		r.nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX) * r.shiftScale
 		shift(r)
+	end
+
+	-- Pay phones: one rings at a time, and the ringing carries.
+	if open(r, "phones") and #r.mall.phones > 0 then
+		local ringing = r.ringing
+		if ringing and now >= r.ringEnds then
+			r.ringing = nil
+			setLamp(ringing, nil)
+			r.nextRing = now + 8
+			state:SetAttribute("PhoneHint", "")
+			toast(nil, "The phone stopped ringing. Another will.", "pa")
+		elseif not ringing and now >= r.nextRing then
+			local phone = r.mall.phones[rng:NextInteger(1, #r.mall.phones)]
+			r.ringing = phone
+			r.ringEnds = now + Config.PHONE_RING_SECONDS
+			setLamp(phone, Color3.fromRGB(255, 205, 70))
+			state:SetAttribute("PhoneHint", phone.hint)
+			for _, manager in r.managers do
+				manager.alert(phone.part.Position)
+			end
+			toast(nil, "A pay phone is ringing near " .. phone.hint .. ".", "pa")
+		end
+	end
+
+	-- Time clocks: out of time means starting over.
+	if r.punchEnds > 0 and now > r.punchEnds and open(r, "timeclock") then
+		r.punched = {}
+		r.punchEnds = 0
+		state:SetAttribute("Punches", 0)
+		state:SetAttribute("PunchEndsAt", 0)
+		for _, clock in r.mall.timeclocks do
+			setLamp(clock, nil)
+		end
+		toast(nil, "Too slow. The time clocks have reset.", "bad")
 	end
 	if now >= r.nextAnnouncement then
 		r.nextAnnouncement = now + rng:NextNumber(45, 80)

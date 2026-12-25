@@ -64,7 +64,8 @@ for p in sorted(parts, key=lambda p: (order.get(p["name"], 2), p["y"])):
 MARK = {"Fuse": ((255, 214, 70), "F"), "Battery": ((110, 255, 150), "B"), "SaleTag": (None, "S"),
         "Register": ((120, 255, 150), "R"), "Keypad": ((120, 220, 255), "K"), "ClaimDesk": ((255, 200, 110), "L"),
         "Breaker": ((255, 160, 80), "M"), "StampMachine": ((120, 220, 255), "2"), "Directory": ((255, 255, 255), "D"),
-        "BoothCurtain": ((200, 70, 90), "H"), "ExitLight": ((235, 245, 255), "X"), "LostItem": (None, "P")}
+        "BoothCurtain": ((200, 70, 90), "H"), "ExitLight": ((235, 245, 255), "X"), "LostItem": (None, "P"),
+        "Phone": ((255, 205, 70), "T"), "TimeClock": ((255, 150, 60), "C")}
 fm = font(15, True)
 for p in parts:
     if p["name"] in MARK:
@@ -87,17 +88,18 @@ fl = font(14)
 d.text((PAD, 18), "EVERMALL  ·  one generated floor plan (it is different every dream)", fill=(255, 120, 170), font=ft)
 ly = PAD + 320 * S + 22
 legend = [("D", "directory: colour order"), ("S", "sale tag: one digit"), ("K", "security keypad (code %s here)" % code),
-          ("2", "stamp 2 desk"), ("R", "register: stamp 1"), ("F", "fuse"), ("M", "main breaker: stamp 3"),
-          ("B", "battery"), ("H", "hiding booth"), ("L", "Lost & Found desk"), ("P", "lost property (bonus)"), ("X", "exit")]
+          ("2", "security stamp desk"), ("R", "register"), ("F", "fuse"), ("M", "main breaker"),
+          ("B", "battery"), ("H", "hiding booth"), ("L", "Lost & Found desk"), ("P", "lost property (bonus)"), ("X", "exit"),
+          ("T", "pay phone"), ("C", "time clock")]
 x = PAD
 for i, (letter, label) in enumerate(legend):
-    if i == 6:
+    if i in (6, 12):
         x, ly = PAD, ly + 30
     d.ellipse((x, ly, x + 22, ly + 22), fill=(230, 230, 230))
     d.text((x + 11, ly + 11), letter, fill=(0, 0, 0), font=fm, anchor="mm")
     d.text((x + 30, ly + 11), label, fill=(230, 226, 214), font=fl, anchor="lm")
     x += 44 + d.textlength(label, font=fl)
-d.text((PAD, ly + 44), "Grey bars are security shutters; a different set drops every time the mall shifts. Players start in the middle.",
+d.text((PAD, ly + 36), "Grey bars are security shutters; a different set drops every time the mall shifts. Players start in the middle. A real dream uses three of the five stamp puzzles.",
        fill=(150, 148, 140), font=fl)
 img.save(out)
 print("saved", out, img.size)

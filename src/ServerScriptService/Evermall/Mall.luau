@@ -20,6 +20,8 @@ export type Mannequin = { model: Model, spots: { CFrame }, origin: Vector3 }
 export type Product = { name: string, part: Part, prompt: ProximityPrompt }
 export type Shutter = { part: Part, open: CFrame, closed: CFrame }
 export type LostItem = { name: string, part: Part, prompt: ProximityPrompt }
+-- A pay phone or a time clock: a post, its light, its prompt, and (phones) where it is.
+export type Station = { part: Part, light: Part, prompt: ProximityPrompt, hint: string }
 export type Built = {
 	folder: Folder,
 	layout: Layout.MallLayout,
@@ -43,6 +45,8 @@ export type Built = {
 	booths: { Booth },
 	mannequins: { Mannequin },
 	lostItems: { LostItem },
+	phones: { Station },
+	timeclocks: { Station },
 	spawn: Vector3,
 	code: string,
 }
@@ -161,7 +165,12 @@ local DOOR_SIZE: { [string]: { number } } = {
 	exit = { 20, 12 },
 }
 
-function Mall.build(seed: number): Built
+-- `active` says which stamp puzzles this dream uses; pieces of the others are
+-- left out so nothing in the mall is a red herring. nil builds everything.
+function Mall.build(seed: number, active: { [string]: boolean }?): Built
+	local function uses(kind: string): boolean
+		return active == nil or active[kind] == true
+	end
 	local rng = Random.new(seed)
 	local layout = Layout.generate(rng :: any, #Config.Themes)
 
@@ -188,6 +197,8 @@ function Mall.build(seed: number): Built
 	local booths: { Booth } = {}
 	local mannequins: { Mannequin } = {}
 	local lostItems: { LostItem } = {}
+	local phones: { Station } = {}
+	local timeclocks: { Station } = {}
 	local keypad: ProximityPrompt? = nil
 	local keypadPos = Vector3.zero
 	local securityDoor: Part? = nil
@@ -302,8 +313,10 @@ function Mall.build(seed: number): Built
 
 					if doorKind == "locked" then
 						securityDoor = Build.block(folder, "SecurityDoor", Vector3.new(w, h, 0.6), f * CFrame.new(0, h / 2, 0), Color3.fromRGB(64, 70, 84), Enum.Material.Metal)
-						local panel = sidePanel("Keypad", "CODE", Color3.fromRGB(120, 220, 255))
-						keypad = Build.prompt(panel, "Enter code", "Keypad", 0, 9)
+						local panel = sidePanel("Keypad", if uses("security") then "CODE" else "SHUT", Color3.fromRGB(120, 220, 255))
+						local keypadPrompt = Build.prompt(panel, "Enter code", "Keypad", 0, 9)
+						keypadPrompt.Enabled = uses("security")
+						keypad = keypadPrompt
 						keypadPos = panel.Position
 					elseif doorKind == "bars" then
 						local bars = Build.block(folder, "LostBars", Vector3.new(w, h, 0.6), f * CFrame.new(0, h / 2, 0), Color3.fromRGB(120, 120, 126), Enum.Material.DiamondPlate)
@@ -391,6 +404,45 @@ function Mall.build(seed: number): Built
 			local prompt = Build.prompt(part, "Pick up", item.name, 0, 8)
 			table.insert(lostItems, { name = item.name, part = part, prompt = prompt })
 		end
+
+		-- A post with a light on top. Phones and time clocks are both built from it.
+		local function station(name: string, pos: Vector3, color: Color3, action: string, object: string, hint: string): Station
+			local post = Build.block(folder, name, Vector3.new(1.4, 6, 1.4), CFrame.new(pos + Vector3.new(0, 3, 0)), DARK, Enum.Material.Metal)
+			local lamp = Build.block(folder, name .. "Light", Vector3.new(1.6, 0.8, 1.6), CFrame.new(pos + Vector3.new(0, 6.4, 0)), color)
+			lamp.CanCollide = false
+			local glow = Build.light(lamp, color, 1.2, 16, false)
+			glow.Enabled = false
+			local prompt = Build.prompt(post, action, object, 0, 9)
+			return { part = post, light = lamp, prompt = prompt, hint = hint }
+		end
+
+		-- Pay phones go in corridor cells the lost property did not use.
+		if uses("phones") then
+			for i = #Config.LostItems + 1, #Config.LostItems + 6 do
+				local c = spots[i]
+				local near = "the atrium"
+				for _, d in Layout.DIRS do
+					local n = layout.cells[Layout.key(c.x + d[1], c.z + d[2])]
+					local theme = if n then themeOf(n) else nil
+					if theme then
+						near = theme.name
+						break
+					elseif n and n.kind == "super" then
+						near = Config.SUPERMARKET_NAME
+					end
+				end
+				local corner = CORNERS[rng:NextInteger(1, #CORNERS)]
+				table.insert(phones, station("Phone", originOf(c) + corner * (9 / 13), Color3.fromRGB(70, 60, 30), "Answer", "Pay phone", near))
+			end
+		end
+
+		-- Time clocks stand at the four corner junctions, so punching them all means crossing the mall.
+		if uses("timeclock") then
+			for _, key in { "2,2", "6,2", "2,6", "6,6" } do
+				local corner = CORNERS[rng:NextInteger(1, #CORNERS)]
+				table.insert(timeclocks, station("TimeClock", originOf(layout.cells[key]) + corner * (5.5 / 13), Color3.fromRGB(90, 60, 20), "Punch in", "Staff time clock", ""))
+			end
+		end
 	end
 
 	-- Atrium directory: shows the colour order for the security code.
@@ -408,12 +460,12 @@ function Mall.build(seed: number): Built
 		local title = Instance.new("TextLabel")
 		title.Size = UDim2.fromScale(1, 0.36)
 		title.BackgroundTransparency = 1
-		title.Text = "DIRECTORY\nTODAY'S SALE ORDER"
+		title.Text = if uses("security") then "DIRECTORY\nTODAY'S SALE ORDER" else "DIRECTORY\nALL STORES CLOSED"
 		title.TextColor3 = Color3.fromRGB(240, 236, 220)
 		title.TextScaled = true
 		title.Font = Enum.Font.GothamBold
 		title.Parent = gui
-		for slot, colorIndex in order do
+		for slot, colorIndex in if uses("security") then order else {} do
 			local swatch = Instance.new("TextLabel")
 			swatch.Size = UDim2.fromScale(0.2, 0.26)
 			swatch.Position = UDim2.fromScale(0.04 + (slot - 1) * 0.24, 0.42)
@@ -429,7 +481,7 @@ function Mall.build(seed: number): Built
 		footer.Size = UDim2.fromScale(1, 0.2)
 		footer.Position = UDim2.fromScale(0, 0.76)
 		footer.BackgroundTransparency = 1
-		footer.Text = "find each sale tag\nenter at MALL SECURITY"
+		footer.Text = if uses("security") then "find each sale tag\nenter at MALL SECURITY" else "thank you for shopping"
 		footer.TextColor3 = Color3.fromRGB(160, 160, 150)
 		footer.TextScaled = true
 		footer.Font = Enum.Font.Gotham
@@ -457,7 +509,11 @@ function Mall.build(seed: number): Built
 		end
 
 		-- Puzzle contents, spread over the shuffled store list.
-		if index <= 4 then
+		if index <= 4 and not uses("security") then
+			-- no sale tag this dream; the corners below get ordinary fixtures
+		elseif index <= 7 and index > 4 and not uses("fuses") then
+			-- no fuse this dream
+		elseif index <= 4 then
 			local sale = Config.SaleColors[index]
 			local dir = freeWall(c)
 			local tag = Build.neon(folder, "SaleTag", Vector3.new(7, 5, 0.4), Build.facing(o + dir * (HALF - 0.8) + Vector3.new(0, 7, 0), -dir), sale.color)
@@ -533,8 +589,9 @@ function Mall.build(seed: number): Built
 		local o = originOf(c)
 		local dir = freeWall(c)
 		local box = Build.block(folder, "Breaker", Vector3.new(6, 7, 1), Build.facing(o + dir * (HALF - 1.1) + Vector3.new(0, 5, 0), -dir), Color3.fromRGB(70, 84, 72), Enum.Material.Metal)
-		breakerLabel = Build.label(box, Enum.NormalId.Front, "MAIN BREAKER\n0 / 3 FUSES", Color3.fromRGB(255, 214, 70), nil)
+		breakerLabel = Build.label(box, Enum.NormalId.Front, if uses("fuses") then "MAIN BREAKER\n0 / 3 FUSES" else "MAIN BREAKER\nLOCKED OUT", Color3.fromRGB(255, 214, 70), nil)
 		breaker = Build.prompt(box, "Insert fuses", "Main breaker", 1, 10)
+		breaker.Enabled = uses("fuses")
 		local lightPart = Build.neon(folder, "WorkLight", Vector3.new(2, 0.3, 2), CFrame.new(o + Vector3.new(0, H - 0.2, 0)), Color3.fromRGB(255, 160, 80))
 		Build.light(lightPart, Color3.fromRGB(255, 160, 80), 0.7, 30, true):SetAttribute("Lit", true)
 		displayTable(folder, o + CORNERS[1], Color3.fromRGB(110, 110, 110), rng)
@@ -640,6 +697,7 @@ function Mall.build(seed: number): Built
 			Build.label(part, Enum.NormalId.Left, item.name, Color3.fromRGB(15, 15, 15), nil)
 			Build.label(part, Enum.NormalId.Right, item.name, Color3.fromRGB(15, 15, 15), nil)
 			local prompt = Build.prompt(part, "Add to cart", item.name, 0, 10)
+			prompt.Enabled = uses("groceries")
 			table.insert(products, { name = item.name, part = part, prompt = prompt })
 		end
 
@@ -652,7 +710,9 @@ function Mall.build(seed: number): Built
 		for _, rx in { 38, 82 } do
 			Build.block(folder, "Checkout", Vector3.new(8, 3.5, 4), at(rx, 1.75, 70), Color3.fromRGB(96, 100, 110))
 			local till = Build.neon(folder, "Register", Vector3.new(2, 1.5, 2), at(rx, 4.25, 70), Color3.fromRGB(120, 255, 150))
-			table.insert(registers, Build.prompt(till, "Check out", "Register", 0.5, 10))
+			local registerPrompt = Build.prompt(till, "Check out", "Register", 0.5, 10)
+			registerPrompt.Enabled = uses("groceries")
+			table.insert(registers, registerPrompt)
 		end
 	end
 
@@ -684,6 +744,8 @@ function Mall.build(seed: number): Built
 		booths = booths,
 		mannequins = mannequins,
 		lostItems = lostItems,
+		phones = phones,
+		timeclocks = timeclocks,
 		spawn = spawn,
 		code = code,
 	}

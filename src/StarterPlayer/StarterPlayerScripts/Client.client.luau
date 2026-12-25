@@ -163,7 +163,8 @@ for i = 1, 3 do
 	stampTexts[i] = text(card, UDim2.new(1, -56, 0, 30), UDim2.fromOffset(44, y - 4), "", 13, INK)
 	stampTexts[i].Name = "StampText" .. tostring(i)
 end
-text(card, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 142), "SHOPPING LIST", 14, PINK)
+local listTitle = text(card, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 142), "SHOPPING LIST", 14, PINK)
+listTitle.Name = "ListTitle"
 local listLabel = text(card, UDim2.new(1, -24, 0, 96), UDim2.fromOffset(12, 162), "", 13, INK)
 listLabel.TextYAlignment = Enum.TextYAlignment.Top
 listLabel.Name = "List"
@@ -748,9 +749,34 @@ local function refresh()
 		local list = attr(state, "List")
 		local cartText: string = if type(cart) == "string" and cart ~= "" then cart else "empty"
 		local fuseCount: number = if type(fuses) == "number" then fuses else 0
-		stampTexts[1].Text = "Groceries: check out at Pleasant Goods\nCart: " .. cartText
-		stampTexts[2].Text = "Security: enter the sale code\n(order is on the atrium directory)"
-		stampTexts[3].Text = string.format("Maintenance: fit 3 fuses to the breaker\nFuses found: %d of 3", math.min(fuseCount, 3))
+		local phones = attr(state, "Phones")
+		local phoneHint = attr(state, "PhoneHint")
+		local punches = attr(state, "Punches")
+		local punchEnds = attr(state, "PunchEndsAt")
+		local hasGroceries = false
+		for i = 1, 3 do
+			local kind = attr(state, "Obj" .. tostring(i))
+			local line = ""
+			if kind == "groceries" then
+				hasGroceries = true
+				line = "Groceries: check out at Pleasant Goods\nCart: " .. cartText
+			elseif kind == "security" then
+				line = "Security: enter the sale code\n(order is on the atrium directory)"
+			elseif kind == "fuses" then
+				line = string.format("Maintenance: fit 3 fuses to the breaker\nFuses found: %d of 3", math.min(fuseCount, 3))
+			elseif kind == "phones" then
+				local answered: number = if type(phones) == "number" then phones else 0
+				local where = if type(phoneHint) == "string" and phoneHint ~= "" then "Ringing near " .. phoneHint else "Wait for the next ring."
+				line = string.format("Phones: answer the ringing pay phone (%d of %d)\n%s", answered, Config.PHONES_TO_ANSWER, where)
+			elseif kind == "timeclock" then
+				local count: number = if type(punches) == "number" then punches else 0
+				local remaining = if type(punchEnds) == "number" and punchEnds > 0 then math.max(0, math.ceil(punchEnds - workspace:GetServerTimeNow())) else 0
+				local timer = if remaining > 0 then string.format("%d s left", remaining) else "The countdown starts at the first punch."
+				line = string.format("Time clocks: punch all 4 in one go (%d of 4)\n%s", count, timer)
+			end
+			stampTexts[i].Text = line
+		end
+		listTitle.Visible = hasGroceries
 		for i = 1, 3 do
 			local done = attr(state, "Stamp" .. tostring(i)) == true
 			stampBoxes[i].BackgroundColor3 = if done then GOOD else Color3.fromRGB(40, 40, 46)
@@ -772,7 +798,7 @@ local function refresh()
 			listLabel.Text = "All stamps collected.\nGet to the EXIT."
 			listLabel.TextColor3 = GOOD
 		else
-			listLabel.Text = if type(list) == "string" then list else ""
+			listLabel.Text = if hasGroceries and type(list) == "string" then list else ""
 			listLabel.TextColor3 = INK
 		end
 	end

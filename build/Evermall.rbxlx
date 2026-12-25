@@ -50,6 +50,19 @@ local modifiers: { Modifier } = {
 Config.Modifiers = modifiers
 Config.FORCE_MODIFIER = "" -- put a modifier id here to run it every dream (events, testing)
 
+-- Stamp puzzles. Each dream draws three of these, so the loyalty card changes.
+--   groceries  riddle shopping list at Pleasant Goods
+--   security   sale-tag door code
+--   fuses      three fuses for the main breaker
+--   phones     answer three ringing pay phones (each ring draws the Night Manager)
+--   timeclock  punch all four staff time clocks inside one countdown
+Config.Objectives = { "groceries", "security", "fuses", "phones", "timeclock" }
+local forcedObjectives: { string } = {} -- list three ids here to pin them (events, testing)
+Config.FORCE_OBJECTIVES = forcedObjectives
+Config.PHONE_RING_SECONDS = 60
+Config.PHONES_TO_ANSWER = 3
+Config.TIMECLOCK_SECONDS = 75
+
 -- Flashlight
 Config.BATTERY_SECONDS = 200 -- a full battery lasts this long switched on
 Config.BATTERY_PICKUP = 50
@@ -1479,6 +1492,13 @@ type Round = {
 	hiding: { [Player]: Mall.Booth },
 	carrying: { [Player]: Mall.LostItem },
 	wanted: string,
+	objectives: { string },
+	phonesAnswered: number,
+	ringing: Mall.Station?,
+	ringEnds: number,
+	nextRing: number,
+	punched: { [Mall.Station]: boolean },
+	punchEnds: number,
 	bonusDone: boolean,
 	codeCooldown: { [Player]: number },
 	nextShift: number,
@@ -1751,8 +1771,39 @@ local function openExit(r: Round)
 	toast(nil, "All three stamps. The EXIT is open. The Night Manager has noticed.", "good")
 end
 
-local function awardStamp(r: Round, index: number, text: string)
-	if r.stamps[index] then
+-- Light or darken the lamp on a pay phone or time clock.
+local function setLamp(station: Mall.Station, color: Color3?)
+	local lamp = station.light
+	local glow = lamp:FindFirstChildOfClass("PointLight")
+	if color then
+		lamp.Material = Enum.Material.Neon
+		lamp.Color = color
+	else
+		lamp.Material = Enum.Material.SmoothPlastic
+		lamp.Color = Color3.fromRGB(60, 52, 30)
+	end
+	if glow then
+		glow.Enabled = color ~= nil
+		if color then
+			glow.Color = color
+		end
+	end
+end
+
+-- Which line of the loyalty card a puzzle is on this dream, if it is on it at all.
+local function slotOf(r: Round, kind: string): number?
+	return table.find(r.objectives, kind)
+end
+
+-- True while a puzzle is on tonight's card and not yet stamped.
+local function open(r: Round, kind: string): boolean
+	local index = slotOf(r, kind)
+	return index ~= nil and not r.stamps[index]
+end
+
+local function awardStamp(r: Round, kind: string, text: string)
+	local index = slotOf(r, kind)
+	if not index or r.stamps[index] then
 		return
 	end
 	r.stamps[index] = true
@@ -1790,7 +1841,7 @@ local function publishCart(r: Round)
 end
 
 local function checkout(player: Player, r: Round, registerPos: Vector3)
-	if r.stamps[1] then
+	if not open(r, "groceries") then
 		toast(player, "This register is closed.")
 		return
 	end
@@ -1806,7 +1857,7 @@ local function checkout(player: Player, r: Round, registerPos: Vector3)
 		return
 	end
 	if count == #r.needed and correct == #r.needed then
-		awardStamp(r, 1, "Pleasant Goods thanks you. Stamp 1: groceries.")
+		awardStamp(r, "groceries", "Pleasant Goods thanks you. Stamp: groceries.")
 		return
 	end
 	r.cart = {}
@@ -1822,7 +1873,7 @@ end
 
 local function submitCode(player: Player, code: string)
 	local r = round
-	if not r or r.over or status[player] ~= "Active" or r.unlocked then
+	if not r or r.over or status[player] ~= "Active" or r.unlocked or not open(r, "security") then
 		return
 	end
 	if not string.match(code, "^%d%d%d%d$") then
@@ -1909,7 +1960,22 @@ end
 -- Starting a round: build the mall and wire up everything in it
 -------------------------------------------------------------------------------
 local function startRound(): Round
-	local mall = Mall.build(rng:NextInteger(1, 2000000000))
+	-- Tonight's loyalty card: three of the stamp puzzles, in a fixed display order.
+	local pool = table.clone(Config.Objectives)
+	if #Config.FORCE_OBJECTIVES == 3 then
+		pool = table.clone(Config.FORCE_OBJECTIVES)
+	else
+		Layout.shuffle(pool, rng :: any)
+	end
+	local chosen: { [string]: boolean } = { [pool[1]] = true, [pool[2]] = true, [pool[3]] = true }
+	local objectives: { string } = {}
+	for _, kind in Config.Objectives do
+		if chosen[kind] then
+			table.insert(objectives, kind)
+		end
+	end
+
+	local mall = Mall.build(rng:NextInteger(1, 2000000000), chosen)
 	local modifier = pickModifier()
 	dreamsRun += 1
 	local managers = { Manager.spawn(mall, "4,0", canTarget, onCaught) }
@@ -1953,6 +2019,13 @@ local function startRound(): Round
 		hiding = {},
 		carrying = {},
 		wanted = "",
+		objectives = objectives,
+		phonesAnswered = 0,
+		ringing = nil,
+		ringEnds = 0,
+		nextRing = now + 20,
+		punched = {},
+		punchEnds = 0,
 		bonusDone = false,
 		codeCooldown = {},
 		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX) * (if modifier.id == "stocktake" then 0.5 else 1),
@@ -1963,6 +2036,13 @@ local function startRound(): Round
 	}
 	round = r
 
+	for i, kind in objectives do
+		state:SetAttribute("Obj" .. tostring(i), kind)
+	end
+	state:SetAttribute("Phones", 0)
+	state:SetAttribute("PhoneHint", "")
+	state:SetAttribute("Punches", 0)
+	state:SetAttribute("PunchEndsAt", 0)
 	state:SetAttribute("Stamp1", false)
 	state:SetAttribute("Stamp2", false)
 	state:SetAttribute("Stamp3", false)
@@ -2006,7 +2086,7 @@ local function startRound(): Round
 	-- Stamp 1: groceries
 	for _, product in mall.products do
 		product.prompt.Triggered:Connect(function(player: Player)
-			if not active(player) or r.stamps[1] then
+			if not active(player) or not open(r, "groceries") then
 				return
 			end
 			r.cart[product.name] = true
@@ -2027,13 +2107,13 @@ local function startRound(): Round
 
 	-- Stamp 2: security code
 	mall.keypad.Triggered:Connect(function(player: Player)
-		if active(player) and not r.unlocked then
+		if active(player) and not r.unlocked and open(r, "security") then
 			net:FireClient(player, "Keypad")
 		end
 	end)
 	mall.stampDesk.Triggered:Connect(function(player: Player)
 		if active(player) and r.unlocked then
-			awardStamp(r, 2, "Stamp 2: security. Someone has been watching the cameras.")
+			awardStamp(r, "security", "Stamp: security. Someone has been watching the cameras.")
 		end
 	end)
 
@@ -2054,16 +2134,69 @@ local function startRound(): Round
 		end)
 	end
 	mall.breaker.Triggered:Connect(function(player: Player)
-		if not active(player) or r.stamps[3] then
+		if not active(player) or not open(r, "fuses") then
 			return
 		end
 		if r.fuses >= 3 then
 			mall.breakerLabel.Text = "MAIN BREAKER\nONLINE"
-			awardStamp(r, 3, "Stamp 3: maintenance. Somewhere, an escalator starts moving.")
+			awardStamp(r, "fuses", "Stamp: maintenance. Somewhere, an escalator starts moving.")
 		else
 			toast(player, string.format("The breaker needs 3 fuses. The team has %d.", r.fuses))
 		end
 	end)
+
+	-- Pay phones: answer the one that is ringing, three times.
+	for _, phone in mall.phones do
+		phone.prompt.Triggered:Connect(function(player: Player)
+			if not active(player) or not open(r, "phones") then
+				return
+			end
+			if r.ringing ~= phone then
+				toast(player, "Dial tone. This is not the phone that is ringing.")
+				return
+			end
+			r.ringing = nil
+			setLamp(phone, nil)
+			r.phonesAnswered += 1
+			state:SetAttribute("Phones", r.phonesAnswered)
+			state:SetAttribute("PhoneHint", "")
+			if r.phonesAnswered >= Config.PHONES_TO_ANSWER then
+				awardStamp(r, "phones", "Stamp: phones. \"Thank you for holding. Your call has always been important.\"")
+			else
+				r.nextRing = workspace:GetServerTimeNow() + 10
+				toast(nil, string.format("%s answered the phone (%d of %d). Nobody was on the line.", player.DisplayName, r.phonesAnswered, Config.PHONES_TO_ANSWER))
+			end
+		end)
+	end
+
+	-- Time clocks: all four inside one countdown.
+	for _, clock in mall.timeclocks do
+		clock.prompt.Triggered:Connect(function(player: Player)
+			if not active(player) or not open(r, "timeclock") then
+				return
+			end
+			local now = workspace:GetServerTimeNow()
+			if r.punchEnds == 0 then
+				r.punchEnds = now + Config.TIMECLOCK_SECONDS
+				state:SetAttribute("PunchEndsAt", r.punchEnds)
+				toast(nil, string.format("%s punched in. Punch the other three time clocks within %d seconds.", player.DisplayName, Config.TIMECLOCK_SECONDS))
+			elseif r.punched[clock] then
+				toast(player, "This clock already has your card.")
+				return
+			end
+			r.punched[clock] = true
+			setLamp(clock, Color3.fromRGB(120, 255, 150))
+			local count = 0
+			for _ in r.punched do
+				count += 1
+			end
+			state:SetAttribute("Punches", count)
+			if count >= #mall.timeclocks then
+				awardStamp(r, "timeclock", "Stamp: time clocks. You are now on shift. You have always been on shift.")
+				state:SetAttribute("PunchEndsAt", 0)
+			end
+		end)
+	end
 
 	-- Batteries
 	for _, battery in mall.batteries do
@@ -2260,6 +2393,40 @@ local function update(r: Round, dt: number): string?
 	if now >= r.nextShift then
 		r.nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX) * r.shiftScale
 		shift(r)
+	end
+
+	-- Pay phones: one rings at a time, and the ringing carries.
+	if open(r, "phones") and #r.mall.phones > 0 then
+		local ringing = r.ringing
+		if ringing and now >= r.ringEnds then
+			r.ringing = nil
+			setLamp(ringing, nil)
+			r.nextRing = now + 8
+			state:SetAttribute("PhoneHint", "")
+			toast(nil, "The phone stopped ringing. Another will.", "pa")
+		elseif not ringing and now >= r.nextRing then
+			local phone = r.mall.phones[rng:NextInteger(1, #r.mall.phones)]
+			r.ringing = phone
+			r.ringEnds = now + Config.PHONE_RING_SECONDS
+			setLamp(phone, Color3.fromRGB(255, 205, 70))
+			state:SetAttribute("PhoneHint", phone.hint)
+			for _, manager in r.managers do
+				manager.alert(phone.part.Position)
+			end
+			toast(nil, "A pay phone is ringing near " .. phone.hint .. ".", "pa")
+		end
+	end
+
+	-- Time clocks: out of time means starting over.
+	if r.punchEnds > 0 and now > r.punchEnds and open(r, "timeclock") then
+		r.punched = {}
+		r.punchEnds = 0
+		state:SetAttribute("Punches", 0)
+		state:SetAttribute("PunchEndsAt", 0)
+		for _, clock in r.mall.timeclocks do
+			setLamp(clock, nil)
+		end
+		toast(nil, "Too slow. The time clocks have reset.", "bad")
 	end
 	if now >= r.nextAnnouncement then
 		r.nextAnnouncement = now + rng:NextNumber(45, 80)
@@ -2598,6 +2765,8 @@ export type Mannequin = { model: Model, spots: { CFrame }, origin: Vector3 }
 export type Product = { name: string, part: Part, prompt: ProximityPrompt }
 export type Shutter = { part: Part, open: CFrame, closed: CFrame }
 export type LostItem = { name: string, part: Part, prompt: ProximityPrompt }
+-- A pay phone or a time clock: a post, its light, its prompt, and (phones) where it is.
+export type Station = { part: Part, light: Part, prompt: ProximityPrompt, hint: string }
 export type Built = {
 	folder: Folder,
 	layout: Layout.MallLayout,
@@ -2621,6 +2790,8 @@ export type Built = {
 	booths: { Booth },
 	mannequins: { Mannequin },
 	lostItems: { LostItem },
+	phones: { Station },
+	timeclocks: { Station },
 	spawn: Vector3,
 	code: string,
 }
@@ -2739,7 +2910,12 @@ local DOOR_SIZE: { [string]: { number } } = {
 	exit = { 20, 12 },
 }
 
-function Mall.build(seed: number): Built
+-- `active` says which stamp puzzles this dream uses; pieces of the others are
+-- left out so nothing in the mall is a red herring. nil builds everything.
+function Mall.build(seed: number, active: { [string]: boolean }?): Built
+	local function uses(kind: string): boolean
+		return active == nil or active[kind] == true
+	end
 	local rng = Random.new(seed)
 	local layout = Layout.generate(rng :: any, #Config.Themes)
 
@@ -2766,6 +2942,8 @@ function Mall.build(seed: number): Built
 	local booths: { Booth } = {}
 	local mannequins: { Mannequin } = {}
 	local lostItems: { LostItem } = {}
+	local phones: { Station } = {}
+	local timeclocks: { Station } = {}
 	local keypad: ProximityPrompt? = nil
 	local keypadPos = Vector3.zero
 	local securityDoor: Part? = nil
@@ -2880,8 +3058,10 @@ function Mall.build(seed: number): Built
 
 					if doorKind == "locked" then
 						securityDoor = Build.block(folder, "SecurityDoor", Vector3.new(w, h, 0.6), f * CFrame.new(0, h / 2, 0), Color3.fromRGB(64, 70, 84), Enum.Material.Metal)
-						local panel = sidePanel("Keypad", "CODE", Color3.fromRGB(120, 220, 255))
-						keypad = Build.prompt(panel, "Enter code", "Keypad", 0, 9)
+						local panel = sidePanel("Keypad", if uses("security") then "CODE" else "SHUT", Color3.fromRGB(120, 220, 255))
+						local keypadPrompt = Build.prompt(panel, "Enter code", "Keypad", 0, 9)
+						keypadPrompt.Enabled = uses("security")
+						keypad = keypadPrompt
 						keypadPos = panel.Position
 					elseif doorKind == "bars" then
 						local bars = Build.block(folder, "LostBars", Vector3.new(w, h, 0.6), f * CFrame.new(0, h / 2, 0), Color3.fromRGB(120, 120, 126), Enum.Material.DiamondPlate)
@@ -2969,6 +3149,45 @@ function Mall.build(seed: number): Built
 			local prompt = Build.prompt(part, "Pick up", item.name, 0, 8)
 			table.insert(lostItems, { name = item.name, part = part, prompt = prompt })
 		end
+
+		-- A post with a light on top. Phones and time clocks are both built from it.
+		local function station(name: string, pos: Vector3, color: Color3, action: string, object: string, hint: string): Station
+			local post = Build.block(folder, name, Vector3.new(1.4, 6, 1.4), CFrame.new(pos + Vector3.new(0, 3, 0)), DARK, Enum.Material.Metal)
+			local lamp = Build.block(folder, name .. "Light", Vector3.new(1.6, 0.8, 1.6), CFrame.new(pos + Vector3.new(0, 6.4, 0)), color)
+			lamp.CanCollide = false
+			local glow = Build.light(lamp, color, 1.2, 16, false)
+			glow.Enabled = false
+			local prompt = Build.prompt(post, action, object, 0, 9)
+			return { part = post, light = lamp, prompt = prompt, hint = hint }
+		end
+
+		-- Pay phones go in corridor cells the lost property did not use.
+		if uses("phones") then
+			for i = #Config.LostItems + 1, #Config.LostItems + 6 do
+				local c = spots[i]
+				local near = "the atrium"
+				for _, d in Layout.DIRS do
+					local n = layout.cells[Layout.key(c.x + d[1], c.z + d[2])]
+					local theme = if n then themeOf(n) else nil
+					if theme then
+						near = theme.name
+						break
+					elseif n and n.kind == "super" then
+						near = Config.SUPERMARKET_NAME
+					end
+				end
+				local corner = CORNERS[rng:NextInteger(1, #CORNERS)]
+				table.insert(phones, station("Phone", originOf(c) + corner * (9 / 13), Color3.fromRGB(70, 60, 30), "Answer", "Pay phone", near))
+			end
+		end
+
+		-- Time clocks stand at the four corner junctions, so punching them all means crossing the mall.
+		if uses("timeclock") then
+			for _, key in { "2,2", "6,2", "2,6", "6,6" } do
+				local corner = CORNERS[rng:NextInteger(1, #CORNERS)]
+				table.insert(timeclocks, station("TimeClock", originOf(layout.cells[key]) + corner * (5.5 / 13), Color3.fromRGB(90, 60, 20), "Punch in", "Staff time clock", ""))
+			end
+		end
 	end
 
 	-- Atrium directory: shows the colour order for the security code.
@@ -2986,12 +3205,12 @@ function Mall.build(seed: number): Built
 		local title = Instance.new("TextLabel")
 		title.Size = UDim2.fromScale(1, 0.36)
 		title.BackgroundTransparency = 1
-		title.Text = "DIRECTORY\nTODAY'S SALE ORDER"
+		title.Text = if uses("security") then "DIRECTORY\nTODAY'S SALE ORDER" else "DIRECTORY\nALL STORES CLOSED"
 		title.TextColor3 = Color3.fromRGB(240, 236, 220)
 		title.TextScaled = true
 		title.Font = Enum.Font.GothamBold
 		title.Parent = gui
-		for slot, colorIndex in order do
+		for slot, colorIndex in if uses("security") then order else {} do
 			local swatch = Instance.new("TextLabel")
 			swatch.Size = UDim2.fromScale(0.2, 0.26)
 			swatch.Position = UDim2.fromScale(0.04 + (slot - 1) * 0.24, 0.42)
@@ -3007,7 +3226,7 @@ function Mall.build(seed: number): Built
 		footer.Size = UDim2.fromScale(1, 0.2)
 		footer.Position = UDim2.fromScale(0, 0.76)
 		footer.BackgroundTransparency = 1
-		footer.Text = "find each sale tag\nenter at MALL SECURITY"
+		footer.Text = if uses("security") then "find each sale tag\nenter at MALL SECURITY" else "thank you for shopping"
 		footer.TextColor3 = Color3.fromRGB(160, 160, 150)
 		footer.TextScaled = true
 		footer.Font = Enum.Font.Gotham
@@ -3035,7 +3254,11 @@ function Mall.build(seed: number): Built
 		end
 
 		-- Puzzle contents, spread over the shuffled store list.
-		if index <= 4 then
+		if index <= 4 and not uses("security") then
+			-- no sale tag this dream; the corners below get ordinary fixtures
+		elseif index <= 7 and index > 4 and not uses("fuses") then
+			-- no fuse this dream
+		elseif index <= 4 then
 			local sale = Config.SaleColors[index]
 			local dir = freeWall(c)
 			local tag = Build.neon(folder, "SaleTag", Vector3.new(7, 5, 0.4), Build.facing(o + dir * (HALF - 0.8) + Vector3.new(0, 7, 0), -dir), sale.color)
@@ -3111,8 +3334,9 @@ function Mall.build(seed: number): Built
 		local o = originOf(c)
 		local dir = freeWall(c)
 		local box = Build.block(folder, "Breaker", Vector3.new(6, 7, 1), Build.facing(o + dir * (HALF - 1.1) + Vector3.new(0, 5, 0), -dir), Color3.fromRGB(70, 84, 72), Enum.Material.Metal)
-		breakerLabel = Build.label(box, Enum.NormalId.Front, "MAIN BREAKER\n0 / 3 FUSES", Color3.fromRGB(255, 214, 70), nil)
+		breakerLabel = Build.label(box, Enum.NormalId.Front, if uses("fuses") then "MAIN BREAKER\n0 / 3 FUSES" else "MAIN BREAKER\nLOCKED OUT", Color3.fromRGB(255, 214, 70), nil)
 		breaker = Build.prompt(box, "Insert fuses", "Main breaker", 1, 10)
+		breaker.Enabled = uses("fuses")
 		local lightPart = Build.neon(folder, "WorkLight", Vector3.new(2, 0.3, 2), CFrame.new(o + Vector3.new(0, H - 0.2, 0)), Color3.fromRGB(255, 160, 80))
 		Build.light(lightPart, Color3.fromRGB(255, 160, 80), 0.7, 30, true):SetAttribute("Lit", true)
 		displayTable(folder, o + CORNERS[1], Color3.fromRGB(110, 110, 110), rng)
@@ -3218,6 +3442,7 @@ function Mall.build(seed: number): Built
 			Build.label(part, Enum.NormalId.Left, item.name, Color3.fromRGB(15, 15, 15), nil)
 			Build.label(part, Enum.NormalId.Right, item.name, Color3.fromRGB(15, 15, 15), nil)
 			local prompt = Build.prompt(part, "Add to cart", item.name, 0, 10)
+			prompt.Enabled = uses("groceries")
 			table.insert(products, { name = item.name, part = part, prompt = prompt })
 		end
 
@@ -3230,7 +3455,9 @@ function Mall.build(seed: number): Built
 		for _, rx in { 38, 82 } do
 			Build.block(folder, "Checkout", Vector3.new(8, 3.5, 4), at(rx, 1.75, 70), Color3.fromRGB(96, 100, 110))
 			local till = Build.neon(folder, "Register", Vector3.new(2, 1.5, 2), at(rx, 4.25, 70), Color3.fromRGB(120, 255, 150))
-			table.insert(registers, Build.prompt(till, "Check out", "Register", 0.5, 10))
+			local registerPrompt = Build.prompt(till, "Check out", "Register", 0.5, 10)
+			registerPrompt.Enabled = uses("groceries")
+			table.insert(registers, registerPrompt)
 		end
 	end
 
@@ -3262,6 +3489,8 @@ function Mall.build(seed: number): Built
 		booths = booths,
 		mannequins = mannequins,
 		lostItems = lostItems,
+		phones = phones,
+		timeclocks = timeclocks,
 		spawn = spawn,
 		code = code,
 	}
@@ -3758,7 +3987,8 @@ for i = 1, 3 do
 	stampTexts[i] = text(card, UDim2.new(1, -56, 0, 30), UDim2.fromOffset(44, y - 4), "", 13, INK)
 	stampTexts[i].Name = "StampText" .. tostring(i)
 end
-text(card, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 142), "SHOPPING LIST", 14, PINK)
+local listTitle = text(card, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 142), "SHOPPING LIST", 14, PINK)
+listTitle.Name = "ListTitle"
 local listLabel = text(card, UDim2.new(1, -24, 0, 96), UDim2.fromOffset(12, 162), "", 13, INK)
 listLabel.TextYAlignment = Enum.TextYAlignment.Top
 listLabel.Name = "List"
@@ -4343,9 +4573,34 @@ local function refresh()
 		local list = attr(state, "List")
 		local cartText: string = if type(cart) == "string" and cart ~= "" then cart else "empty"
 		local fuseCount: number = if type(fuses) == "number" then fuses else 0
-		stampTexts[1].Text = "Groceries: check out at Pleasant Goods\nCart: " .. cartText
-		stampTexts[2].Text = "Security: enter the sale code\n(order is on the atrium directory)"
-		stampTexts[3].Text = string.format("Maintenance: fit 3 fuses to the breaker\nFuses found: %d of 3", math.min(fuseCount, 3))
+		local phones = attr(state, "Phones")
+		local phoneHint = attr(state, "PhoneHint")
+		local punches = attr(state, "Punches")
+		local punchEnds = attr(state, "PunchEndsAt")
+		local hasGroceries = false
+		for i = 1, 3 do
+			local kind = attr(state, "Obj" .. tostring(i))
+			local line = ""
+			if kind == "groceries" then
+				hasGroceries = true
+				line = "Groceries: check out at Pleasant Goods\nCart: " .. cartText
+			elseif kind == "security" then
+				line = "Security: enter the sale code\n(order is on the atrium directory)"
+			elseif kind == "fuses" then
+				line = string.format("Maintenance: fit 3 fuses to the breaker\nFuses found: %d of 3", math.min(fuseCount, 3))
+			elseif kind == "phones" then
+				local answered: number = if type(phones) == "number" then phones else 0
+				local where = if type(phoneHint) == "string" and phoneHint ~= "" then "Ringing near " .. phoneHint else "Wait for the next ring."
+				line = string.format("Phones: answer the ringing pay phone (%d of %d)\n%s", answered, Config.PHONES_TO_ANSWER, where)
+			elseif kind == "timeclock" then
+				local count: number = if type(punches) == "number" then punches else 0
+				local remaining = if type(punchEnds) == "number" and punchEnds > 0 then math.max(0, math.ceil(punchEnds - workspace:GetServerTimeNow())) else 0
+				local timer = if remaining > 0 then string.format("%d s left", remaining) else "The countdown starts at the first punch."
+				line = string.format("Time clocks: punch all 4 in one go (%d of 4)\n%s", count, timer)
+			end
+			stampTexts[i].Text = line
+		end
+		listTitle.Visible = hasGroceries
 		for i = 1, 3 do
 			local done = attr(state, "Stamp" .. tostring(i)) == true
 			stampBoxes[i].BackgroundColor3 = if done then GOOD else Color3.fromRGB(40, 40, 46)
@@ -4367,7 +4622,7 @@ local function refresh()
 			listLabel.Text = "All stamps collected.\nGet to the EXIT."
 			listLabel.TextColor3 = GOOD
 		else
-			listLabel.Text = if type(list) == "string" then list else ""
+			listLabel.Text = if hasGroceries and type(list) == "string" then list else ""
 			listLabel.TextColor3 = INK
 		end
 	end

@@ -16,13 +16,18 @@ name or artwork of any real attraction or brand, so there is nothing to license.
 
 You fall asleep in a parking lot and wake up in the atrium of a mall that
 closed years ago. To wake up you need three stamps on your loyalty card and
-then the exit, before closing time (12 minutes).
+then the exit, before closing time (12 minutes). Each dream draws three of
+these five puzzles, and only their pieces are built, so the card changes:
 
 | Stamp | Where | Puzzle |
 | --- | --- | --- |
-| 1 Groceries | Pleasant Goods supermarket | The shopping list is three riddles. Put the three matching products in the shared cart and check out. A wrong cart is restocked and makes noise. |
-| 2 Security | Mall Security office | Four stores hide a coloured SALE tag with a digit. The atrium directory shows the colour order. Enter the code at the keypad, then stamp the card inside. |
-| 3 Maintenance | Maintenance room | Find three fuses around the mall and fit them to the main breaker. |
+| Groceries | Pleasant Goods supermarket | The shopping list is three riddles. Put the three matching products in the shared cart and check out. A wrong cart is restocked and makes noise. |
+| Security | Mall Security office | Four stores hide a coloured SALE tag with a digit. The atrium directory shows the colour order. Enter the code at the keypad, then stamp the card inside. |
+| Maintenance | Maintenance room | Find three fuses around the mall and fit them to the main breaker. |
+| Phones | Corridors | A pay phone rings somewhere (the card says near which store). Answer three. Every ring also calls the Night Manager to that phone. |
+| Time clocks | The four corner junctions | Punch all four staff time clocks inside one 75-second countdown, or they reset. |
+
+`Config.FORCE_OBJECTIVES` pins a set of three.
 
 Working against you:
 
@@ -120,10 +125,10 @@ Not in Roblox Studio. It was checked two ways without it:
    40 generated malls are checked for blocked doorways, missing walls,
    unreachable rooms and unreachable prompts, then bots play three full rounds
    against the real server script, with one bot also running the real client
-   script (solve all three stamps and escape, the bonus job, everyone caught,
+   script (all five stamp puzzles, escaping, the bonus job, everyone caught,
    closing time, late join, death, a player leaving, a four-player dream; and
    on the client the HUD, shop purchases, promo codes, the keypad and the
-   Lost & Found panel). About 20,700 checks.
+   Lost & Found panel). About 21,600 checks.
    `python3 tools/run_tests.py /path/to/luau` runs it.
 
 What that cannot tell you: how it looks and sounds, how the character physics

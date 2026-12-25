@@ -143,6 +143,7 @@ for seed = 1, SEEDS do
 	expect(#built.fuses == 3, tag .. "three fuses, got " .. #built.fuses)
 	expect(#built.batteries == 5, tag .. "five batteries, got " .. #built.batteries)
 	expect(#built.lostItems == #Config.LostItems, tag .. "all lost property is placed")
+	expect(#built.phones == 6 and #built.timeclocks == 4, tag .. "six pay phones and four time clocks")
 	expect(#built.booths >= 5, tag .. "at least five hiding booths, got " .. #built.booths)
 	expect(#layout.gates == 12, tag .. "twelve shutters")
 	expect(#layout.stores == 17, tag .. "seventeen themed stores, got " .. #layout.stores)
@@ -343,6 +344,7 @@ local function cellCenter(key)
 	return Vector3.new(wx, 0, wz)
 end
 
+Config.FORCE_OBJECTIVES = { "groceries", "security", "fuses" }
 Config.Badges.FirstEscape = 777
 Config.Badges.Rescuer = 778
 local alice, respawnAlice = addBot("Alice")
@@ -388,6 +390,7 @@ Mock.advance(1.5)
 expect(status(alice) == "Active" and status(bob) == "Active", "both bots are in the dream")
 expect(cellOf(alice) == "4,4" and cellOf(bob) == "4,4", "bots were moved to the atrium, got " .. cellOf(alice))
 expect(#named("Shutter") == 12, "shutters built")
+expect(#named("Phone") == 0 and #named("TimeClock") == 0, "puzzles that are not on tonight's card are not built")
 expect(#named("NightManager") == 1, "one Night Manager for a small group")
 expect(state:GetAttribute("Modifier") == "" and ui("Top/Tonight").Text == "", "the first dream on a server has no modifier")
 expect(ui("Side/Card").Visible == true, "loyalty card shows inside the dream")
@@ -725,8 +728,9 @@ expect(waitFor(20, function()
 end) ~= nil, "back to intermission after a lost round")
 
 ------------------------------ Round 3: closing time, late join, death --------
-Config.ROUND_LENGTH = 200
+Config.ROUND_LENGTH = 320
 Config.FORCE_MODIFIER = "clearance"
+Config.FORCE_OBJECTIVES = { "timeclock", "fuses", "phones" }
 Config.GROUP_ID = 4242
 local dave = addBot("Dave")
 Mock.groups[nextId + 1] = 4242
@@ -737,7 +741,7 @@ expect(waitFor(60, function()
 	return state:GetAttribute("Phase") == "Dream"
 end) ~= nil, "round 3 starts")
 Mock.advance(1.5)
-expect(math.abs((state:GetAttribute("EndsAt") - Mock.now()) - 148.5) < 3, "Clearance Event shortens the dream to three quarters")
+expect(math.abs((state:GetAttribute("EndsAt") - Mock.now()) - 238.5) < 3, "Clearance Event shortens the dream to three quarters")
 place(bob, cellCenter("4,7")) -- the exit vestibule is out of the Night Manager's reach
 place(dave, cellCenter("4,7"))
 place(erin, cellCenter("4,7"))
@@ -777,6 +781,67 @@ for _, t in ui("Toasts"):GetChildren() do
 	end
 end
 expect(showing >= 1 and showing <= 4, "between one and four toasts are on screen, got " .. showing)
+
+-- Tonight's card is fuses, phones and time clocks.
+expect(state:GetAttribute("Obj1") == "fuses" and state:GetAttribute("Obj2") == "phones" and state:GetAttribute("Obj3") == "timeclock", "the card lists tonight's three puzzles in display order")
+expect(#named("SaleTag") == 0 and #named("Fuse") == 3 and #named("Phone") == 6 and #named("TimeClock") == 4, "only tonight's puzzle pieces are in the mall")
+expect(promptOf(named("Register")[1]).Enabled == false and promptOf(named("Keypad")[1]).Enabled == false, "the supermarket till and the keypad are shut tonight")
+Mock.advance(0.3)
+expect(string.find(ui("Side/Card/StampText3").Text, "Time clocks", 1, true) ~= nil and ui("Side/Card/ListTitle").Visible == false, "the HUD shows tonight's puzzles and hides the shopping list")
+
+-- Time clocks: too slow resets, four in time earns the stamp at double pay.
+local clocks = named("TimeClock")
+mark = #Mock.sent
+promptOf(clocks[1]).Triggered:Fire(bob)
+promptOf(clocks[1]).Triggered:Fire(bob)
+expect(state:GetAttribute("Punches") == 1 and state:GetAttribute("PunchEndsAt") > Mock.now(), "the first punch starts the countdown")
+Mock.advance(1)
+expect(string.find(ui("Side/Card/StampText3").Text, "s left", 1, true) ~= nil, "the HUD counts the time clocks down")
+Mock.advance(Config.TIMECLOCK_SECONDS + 1)
+expect(state:GetAttribute("Punches") == 0 and toasted("Too slow", mark), "running out of time resets the clocks")
+local bobTokens = bob:GetAttribute("Tokens")
+for _, clockPart in clocks do
+	promptOf(clockPart).Triggered:Fire(bob)
+end
+expect(state:GetAttribute("Stamp3") == true, "punching all four in time earns the stamp")
+expect(bob:GetAttribute("Tokens") == bobTokens + Config.REWARD.stamp * 2, "Clearance Event doubles the stamp reward")
+
+-- Pay phones: three rings, three answers.
+for answer = 1, Config.PHONES_TO_ANSWER do
+	expect(waitFor(40, function()
+		return state:GetAttribute("PhoneHint") ~= ""
+	end) ~= nil, "a pay phone rings (" .. answer .. ")")
+	local ringing, silent
+	for _, phonePart in named("Phone") do
+		local lamp
+		for _, lampPart in named("PhoneLight") do
+			if (lampPart.Position - phonePart.Position).Magnitude < 4 then
+				lamp = lampPart
+			end
+		end
+		if lamp:FindFirstChildOfClass("PointLight").Enabled then
+			ringing = phonePart
+		else
+			silent = phonePart
+		end
+	end
+	expect(ringing ~= nil, "exactly the ringing phone is lit")
+	if answer == 1 then
+		expect(string.find(ui("Side/Card/StampText2").Text, "Ringing near", 1, true) ~= nil, "the HUD says where it is ringing")
+		promptOf(silent).Triggered:Fire(bob)
+		expect(state:GetAttribute("Phones") == 0, "answering a silent phone does nothing")
+	end
+	if ringing then
+		promptOf(ringing).Triggered:Fire(bob)
+	end
+	expect(state:GetAttribute("Phones") == answer, "answering the ringing phone counts")
+end
+expect(state:GetAttribute("Stamp2") == true, "three answered calls earn the stamp")
+for _, fuse in named("Fuse") do
+	promptOf(fuse).Triggered:Fire(bob)
+end
+promptOf(named("Breaker")[1]).Triggered:Fire(bob)
+expect(state:GetAttribute("ExitOpen") == true, "a card of fuses, phones and time clocks opens the exit")
 
 -- Carol leaves the game.
 Players.PlayerRemoving:Fire(carol)

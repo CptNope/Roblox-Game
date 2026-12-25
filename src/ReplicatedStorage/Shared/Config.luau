@@ -36,6 +36,19 @@ local modifiers: { Modifier } = {
 Config.Modifiers = modifiers
 Config.FORCE_MODIFIER = "" -- put a modifier id here to run it every dream (events, testing)
 
+-- Stamp puzzles. Each dream draws three of these, so the loyalty card changes.
+--   groceries  riddle shopping list at Pleasant Goods
+--   security   sale-tag door code
+--   fuses      three fuses for the main breaker
+--   phones     answer three ringing pay phones (each ring draws the Night Manager)
+--   timeclock  punch all four staff time clocks inside one countdown
+Config.Objectives = { "groceries", "security", "fuses", "phones", "timeclock" }
+local forcedObjectives: { string } = {} -- list three ids here to pin them (events, testing)
+Config.FORCE_OBJECTIVES = forcedObjectives
+Config.PHONE_RING_SECONDS = 60
+Config.PHONES_TO_ANSWER = 3
+Config.TIMECLOCK_SECONDS = 75
+
 -- Flashlight
 Config.BATTERY_SECONDS = 200 -- a full battery lasts this long switched on
 Config.BATTERY_PICKUP = 50
