@@ -547,6 +547,10 @@ function methods.PivotTo(self, target)
 		end
 	end
 end
+function methods.GetPivot(self)
+	local primary = self.PrimaryPart
+	return primary.CFrame * (primary.PivotOffset or CFrame.new())
+end
 function methods.RequestStreamAroundAsync() end
 function methods.Play(self)
 	if self.ClassName == "Sound" then

@@ -131,6 +131,11 @@ local function mannequin(parent: Instance, cf: CFrame): Model
 	Build.block(m, "ArmR", Vector3.new(0.6, 2.4, 0.6), cf * CFrame.new(1.35, 3.9, 0), color)
 	local head = Build.block(m, "Head", Vector3.new(1.3, 1.3, 1.3), cf * CFrame.new(0, 5.85, 0), color)
 	head.Shape = Enum.PartType.Ball
+	for _, piece in m:GetChildren() do
+		if piece:IsA("BasePart") then
+			piece.CanCollide = false -- they move, and must never trap or push a player
+		end
+	end
 	m.PrimaryPart = torso
 	m.Parent = parent
 	return m

@@ -467,6 +467,18 @@ local function rebuildShop()
 		end
 	end
 
+	local tasks = attr(player, "Tasks")
+	if type(tasks) == "string" and tasks ~= "" then
+		heading("TODAY'S SHIFT TASKS  ·  paid the moment you finish one")
+		for _, entry in string.split(tasks, ";") do
+			local fields = string.split(entry, "|")
+			if #fields == 5 then
+				local done = fields[5] == "1"
+				row(fields[1], string.format("%s of %s  ·  %s Mall Tokens", fields[2], fields[3], fields[4]), if done then "DONE" else "IN PROGRESS", if done then GOOD else DIM, false, function() end)
+			end
+		end
+	end
+
 	heading("WAKE-UP TOKENS  ·  get back up when the Night Manager finds you")
 	row("1 Wake-Up Token", string.format("%d Mall Tokens", Config.REVIVE_TOKEN_COST), "BUY WITH TOKENS", GOLD, balance >= Config.REVIVE_TOKEN_COST, function()
 		net:FireServer("ReviveTokens")
@@ -954,7 +966,7 @@ local function rescale()
 	end
 end
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()

@@ -29,6 +29,9 @@ export type Profile = {
 	receipts: { string },
 	codes: { [string]: boolean },
 	funnel: number, -- highest onboarding step already reported
+	taskDay: number,
+	taskProgress: { [string]: number },
+	taskClaimed: { [string]: boolean },
 }
 
 local store: DataStore? = nil
@@ -74,6 +77,9 @@ local function defaultProfile(): Profile
 		receipts = {},
 		codes = {},
 		funnel = 0,
+		taskDay = 0,
+		taskProgress = {},
+		taskClaimed = {},
 	}
 end
 
@@ -82,7 +88,21 @@ local function sanitize(raw: any): Profile
 	if type(raw) ~= "table" then
 		return p
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "lastDay", "streak", "funnel" } do
+	if type(raw.taskProgress) == "table" then
+		for id, value in raw.taskProgress do
+			if type(id) == "string" and type(value) == "number" then
+				p.taskProgress[id] = value
+			end
+		end
+	end
+	if type(raw.taskClaimed) == "table" then
+		for id, done in raw.taskClaimed do
+			if type(id) == "string" and done == true then
+				p.taskClaimed[id] = true
+			end
+		end
+	end
+	for _, field in { "tokens", "revives", "escapes", "dreams", "lastDay", "streak", "funnel", "taskDay" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
@@ -118,6 +138,21 @@ local function sanitize(raw: any): Profile
 		end
 	end
 	return p
+end
+
+-- The three tasks for a given day. Seeded by the day, so every server agrees.
+function Data.todaysTasks(day: number): { Config.DailyTask }
+	local pool = table.clone(Config.DailyTasks)
+	local picked: { Config.DailyTask } = {}
+	local seed = day % 2147483647 + 1
+	for _ = 1, math.min(3, #pool) do
+		seed = (seed * 48271) % 2147483647
+		local job = table.remove(pool, seed % #pool + 1)
+		if job then
+			table.insert(picked, job)
+		end
+	end
+	return picked
 end
 
 function Data.get(player: Player): Profile?
@@ -186,6 +221,17 @@ function Data.sync(player: Player)
 	player:SetAttribute("VIP", Data.ownsPass(player, "VIP"))
 	player:SetAttribute("LightSleeper", Data.ownsPass(player, "LightSleeper"))
 	player:SetAttribute("Member", groupMember[player] == true)
+
+	-- Today's shift tasks as "text|progress|goal|reward|done" joined by ";".
+	local today = math.floor(os.time() / 86400)
+	local lines: { string } = {}
+	for _, job in Data.todaysTasks(today) do
+		local current = profile.taskDay == today
+		local progress = if current then profile.taskProgress[job.id] or 0 else 0
+		local done = current and profile.taskClaimed[job.id] == true
+		table.insert(lines, string.format("%s|%d|%d|%d|%s", job.text, progress, job.goal, job.reward, if done then "1" else "0"))
+	end
+	player:SetAttribute("Tasks", table.concat(lines, ";"))
 
 	local stats = player:FindFirstChild("leaderstats")
 	if stats then
@@ -266,6 +312,36 @@ function Data.topEscapes(): string
 		return "Nobody has woken up yet."
 	end
 	return table.concat(lines, "\n")
+end
+
+-- Count progress on a daily task. Returns a message when that completes it.
+function Data.task(player: Player, id: string, amount: number): string?
+	local profile = profiles[player]
+	if not profile then
+		return nil
+	end
+	local today = math.floor(os.time() / 86400)
+	if profile.taskDay ~= today then
+		profile.taskDay = today
+		profile.taskProgress = {}
+		profile.taskClaimed = {}
+	end
+	for _, job in Data.todaysTasks(today) do
+		if job.id == id and not profile.taskClaimed[id] then
+			local progress = math.min(job.goal, (profile.taskProgress[id] or 0) + amount)
+			profile.taskProgress[id] = progress
+			local message: string? = nil
+			if progress >= job.goal then
+				profile.taskClaimed[id] = true
+				profile.tokens += job.reward
+				Analytics.earned(player, job.reward, profile.tokens, "DailyTask", id)
+				message = string.format("Shift task done: %s (+%d Mall Tokens)", job.text, job.reward)
+			end
+			Data.sync(player)
+			return message
+		end
+	end
+	return nil
 end
 
 -- Redeem a promo code from Config.Codes, once per player.

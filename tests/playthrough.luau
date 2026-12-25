@@ -603,6 +603,37 @@ expect(status(bob) == "Active", "a hidden player is not caught")
 use(bob, boothPart)
 expect(bob:GetAttribute("Hidden") == false and rootOf(bob).Anchored == false, "player steps out of the booth")
 
+-- Mannequins creep up on a shopper who is not looking, and freeze when watched.
+do
+	local model = named("Mannequin")[1]
+	expect(model ~= nil, "this mall has mannequins")
+	local keep = { Config.MANAGER.sightLit, Config.MANAGER.sightDark, Config.MANAGER.catchRadius }
+	Config.MANAGER.sightLit, Config.MANAGER.sightDark, Config.MANAGER.catchRadius = 0, 0, 0 -- keep the Night Manager out of this test
+	local torso = model.PrimaryPart
+	local home = torso.Position
+	local middle = cellCenter(Layout.key(Layout.cellAt(home.X, home.Z))) + Vector3.new(0, 3, 0)
+	local function flat(a, b)
+		return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
+	end
+	local away = middle + (middle - Vector3.new(home.X, 3, home.Z))
+	bob:SetAttribute("Battery", 100)
+	bob.Character:PivotTo(CFrame.lookAt(middle, away))
+	Mock.advance(1)
+	expect(flat(torso.Position, middle) < flat(home, middle) - 2, "an unwatched mannequin creeps toward the shopper")
+	local frozenAt = torso.Position
+	bob.Character:PivotTo(CFrame.lookAt(middle, Vector3.new(frozenAt.X, 3, frozenAt.Z)))
+	Mock.advance(3)
+	expect((torso.Position - frozenAt).Magnitude < 0.01, "a mannequin does not move while it is watched")
+	bob.Character:PivotTo(CFrame.lookAt(middle, away))
+	mark = #Mock.sent
+	expect(waitFor(20, function()
+		return bob:GetAttribute("Battery") == 0
+	end) ~= nil, "a mannequin that reaches a shopper kills the flashlight")
+	expect(toasted("mannequin", mark) and status(bob) == "Active", "the shopper is told, and is not removed from play")
+	Config.MANAGER.sightLit, Config.MANAGER.sightDark, Config.MANAGER.catchRadius = keep[1], keep[2], keep[3]
+	bob:SetAttribute("Battery", 100)
+end
+
 -- New players get the three tips, once.
 local tips = 0
 for _, message in Mock.sent do
@@ -685,6 +716,19 @@ expect(tokenLedger(alice) == alice:GetAttribute("Tokens"), "every Mall Token ear
 local owned = alice:GetAttribute("Owned")
 expect(string.find(owned, "title_woke", 1, true) ~= nil, "first escape unlocks its title")
 
+-- Daily shift tasks: progress is tracked, finished ones are marked done.
+local taskLines = string.split(alice:GetAttribute("Tasks"), ";")
+expect(#taskLines == 3, "three shift tasks are drawn for the day")
+local progressed = 0
+for _, line in taskLines do
+	local f = string.split(line, "|")
+	expect((tonumber(f[2]) >= tonumber(f[3])) == (f[5] == "1"), "a task is done exactly when its goal is met: " .. line)
+	if tonumber(f[2]) > 0 then
+		progressed += 1
+	end
+end
+expect(progressed >= 1, "a full dream moves at least one of today's tasks")
+
 -- Shop: cosmetics with Mall Tokens, through the real shop panel.
 local balance = alice:GetAttribute("Tokens")
 click("Side/Wallet/ShopButton")
@@ -696,6 +740,7 @@ for _, row in ui("Shop/Items"):GetChildren() do
 	end
 end
 expect(rows >= 20, "shop lists products, passes, beams and titles, got " .. rows)
+expect(ui("Shop/Items/" .. string.split(taskLines[1], "|")[1]) ~= nil, "the shop shows today's shift tasks")
 expect(ui("Shop/Items/Ice/Action").Text == "BUY", "an affordable beam can be bought")
 expect(ui("Shop/Items/Lifetime Member/Action").Text == "SOON", "passes without an ID show as coming soon")
 expect(ui("Shop/Items/Woke Up Once/Action").Text == "EQUIP", "the earned title is ready to equip")

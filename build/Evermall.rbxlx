@@ -80,6 +80,29 @@ Config.MANAGER = {
 	secondAt = 4, -- a second Night Manager walks the floor when this many players start a dream
 }
 
+-- Mannequins creep toward a shopper in their store while nobody is looking at
+-- them. One that reaches you drains your flashlight and calls the Night Manager.
+Config.MANNEQUIN = {
+	enabled = true,
+	speed = 5, -- studs per second, only while unwatched
+	range = 26, -- how close to the middle of its store a shopper must be to draw it
+	touch = 3.5,
+	cooldown = 20, -- seconds a mannequin rests after reaching someone
+}
+
+-- Daily shift tasks: three are drawn each day (the same three for everyone) and
+-- pay Mall Tokens the moment they are completed.
+export type DailyTask = { id: string, text: string, goal: number, reward: number }
+local dailyTasks: { DailyTask } = {
+	{ id = "stamps", text = "Collect 3 stamps", goal = 3, reward = 40 },
+	{ id = "escape", text = "Wake up once", goal = 1, reward = 60 },
+	{ id = "dreams", text = "Enter 2 dreams", goal = 2, reward = 25 },
+	{ id = "rescue", text = "Claim a teammate from Lost & Found", goal = 1, reward = 50 },
+	{ id = "lostitem", text = "Return the lost property", goal = 1, reward = 40 },
+	{ id = "phones", text = "Answer a ringing pay phone", goal = 1, reward = 30 },
+}
+Config.DailyTasks = dailyTasks
+
 -- Mall Tokens (soft currency)
 Config.REWARD = {
 	stamp = 15,
@@ -164,6 +187,9 @@ Config.Beams = {
 	{ id = "beam_mint", name = "Mint", cost = 150, color = Color3.fromRGB(160, 255, 200) },
 	{ id = "beam_sodium", name = "Sodium", cost = 150, color = Color3.fromRGB(255, 170, 70) },
 	{ id = "beam_violet", name = "Violet", cost = 250, color = Color3.fromRGB(190, 140, 255) },
+	{ id = "beam_arcade", name = "Arcade Magenta", cost = 350, color = Color3.fromRGB(255, 70, 210) },
+	{ id = "beam_freezer", name = "Freezer Aisle", cost = 350, color = Color3.fromRGB(120, 240, 255) },
+	{ id = "beam_emergency", name = "Emergency Red", cost = 500, color = Color3.fromRGB(255, 70, 60) },
 	{ id = "beam_rose", name = "Rose", cost = -1, color = Color3.fromRGB(255, 130, 170) },
 	{ id = "beam_gold", name = "Gold", cost = -1, color = Color3.fromRGB(255, 205, 90) },
 }
@@ -173,6 +199,8 @@ Config.Trails = {
 	{ id = "trail_ember", name = "Ember Trail", cost = 300, color = Color3.fromRGB(255, 120, 50) },
 	{ id = "trail_frost", name = "Frost Trail", cost = 300, color = Color3.fromRGB(150, 220, 255) },
 	{ id = "trail_static", name = "Static Trail", cost = 450, color = Color3.fromRGB(200, 255, 170) },
+	{ id = "trail_neon", name = "Neon Sign Trail", cost = 600, color = Color3.fromRGB(255, 120, 170) },
+	{ id = "trail_exit", name = "Exit Sign Trail", cost = 800, color = Color3.fromRGB(120, 255, 150) },
 	{ id = "trail_gilded", name = "Gilded Trail", cost = -1, color = Color3.fromRGB(255, 205, 90) },
 }
 Config.Titles = {
@@ -180,7 +208,10 @@ Config.Titles = {
 	{ id = "title_regular", name = "Regular", cost = 200, need = 0 },
 	{ id = "title_nightowl", name = "Night Owl", cost = 400, need = 0 },
 	{ id = "title_mallrat", name = "Mallrat", cost = 600, need = 0 },
+	{ id = "title_keyholder", name = "Keyholder", cost = 900, need = 0 },
+	{ id = "title_closer", name = "Closing Shift", cost = 1200, need = 0 },
 	{ id = "title_woke", name = "Woke Up Once", cost = -2, need = 1 }, -- earned: 1 escape
+	{ id = "title_employee", name = "Employee of the Month", cost = -2, need = 25 }, -- earned: 25 escapes
 	{ id = "title_sleepwalker", name = "Sleepwalker", cost = -2, need = 10 }, -- earned: 10 escapes
 	{ id = "title_member", name = "Lifetime Member", cost = -1, need = 0 },
 }
@@ -273,6 +304,7 @@ Config.Announcements = {
 	"Pleasant Goods thanks you for shopping. Pleasant Goods has always thanked you.",
 	"The Night Manager is on the floor and happy to help.",
 	"If you recognise this hallway, please keep that to yourself.",
+	"Shoppers are reminded not to turn their backs on the displays.",
 }
 
 return Config
@@ -808,6 +840,9 @@ export type Profile = {
 	receipts: { string },
 	codes: { [string]: boolean },
 	funnel: number, -- highest onboarding step already reported
+	taskDay: number,
+	taskProgress: { [string]: number },
+	taskClaimed: { [string]: boolean },
 }
 
 local store: DataStore? = nil
@@ -853,6 +888,9 @@ local function defaultProfile(): Profile
 		receipts = {},
 		codes = {},
 		funnel = 0,
+		taskDay = 0,
+		taskProgress = {},
+		taskClaimed = {},
 	}
 end
 
@@ -861,7 +899,21 @@ local function sanitize(raw: any): Profile
 	if type(raw) ~= "table" then
 		return p
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "lastDay", "streak", "funnel" } do
+	if type(raw.taskProgress) == "table" then
+		for id, value in raw.taskProgress do
+			if type(id) == "string" and type(value) == "number" then
+				p.taskProgress[id] = value
+			end
+		end
+	end
+	if type(raw.taskClaimed) == "table" then
+		for id, done in raw.taskClaimed do
+			if type(id) == "string" and done == true then
+				p.taskClaimed[id] = true
+			end
+		end
+	end
+	for _, field in { "tokens", "revives", "escapes", "dreams", "lastDay", "streak", "funnel", "taskDay" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
@@ -897,6 +949,21 @@ local function sanitize(raw: any): Profile
 		end
 	end
 	return p
+end
+
+-- The three tasks for a given day. Seeded by the day, so every server agrees.
+function Data.todaysTasks(day: number): { Config.DailyTask }
+	local pool = table.clone(Config.DailyTasks)
+	local picked: { Config.DailyTask } = {}
+	local seed = day % 2147483647 + 1
+	for _ = 1, math.min(3, #pool) do
+		seed = (seed * 48271) % 2147483647
+		local job = table.remove(pool, seed % #pool + 1)
+		if job then
+			table.insert(picked, job)
+		end
+	end
+	return picked
 end
 
 function Data.get(player: Player): Profile?
@@ -965,6 +1032,17 @@ function Data.sync(player: Player)
 	player:SetAttribute("VIP", Data.ownsPass(player, "VIP"))
 	player:SetAttribute("LightSleeper", Data.ownsPass(player, "LightSleeper"))
 	player:SetAttribute("Member", groupMember[player] == true)
+
+	-- Today's shift tasks as "text|progress|goal|reward|done" joined by ";".
+	local today = math.floor(os.time() / 86400)
+	local lines: { string } = {}
+	for _, job in Data.todaysTasks(today) do
+		local current = profile.taskDay == today
+		local progress = if current then profile.taskProgress[job.id] or 0 else 0
+		local done = current and profile.taskClaimed[job.id] == true
+		table.insert(lines, string.format("%s|%d|%d|%d|%s", job.text, progress, job.goal, job.reward, if done then "1" else "0"))
+	end
+	player:SetAttribute("Tasks", table.concat(lines, ";"))
 
 	local stats = player:FindFirstChild("leaderstats")
 	if stats then
@@ -1045,6 +1123,36 @@ function Data.topEscapes(): string
 		return "Nobody has woken up yet."
 	end
 	return table.concat(lines, "\n")
+end
+
+-- Count progress on a daily task. Returns a message when that completes it.
+function Data.task(player: Player, id: string, amount: number): string?
+	local profile = profiles[player]
+	if not profile then
+		return nil
+	end
+	local today = math.floor(os.time() / 86400)
+	if profile.taskDay ~= today then
+		profile.taskDay = today
+		profile.taskProgress = {}
+		profile.taskClaimed = {}
+	end
+	for _, job in Data.todaysTasks(today) do
+		if job.id == id and not profile.taskClaimed[id] then
+			local progress = math.min(job.goal, (profile.taskProgress[id] or 0) + amount)
+			profile.taskProgress[id] = progress
+			local message: string? = nil
+			if progress >= job.goal then
+				profile.taskClaimed[id] = true
+				profile.tokens += job.reward
+				Analytics.earned(player, job.reward, profile.tokens, "DailyTask", id)
+				message = string.format("Shift task done: %s (+%d Mall Tokens)", job.text, job.reward)
+			end
+			Data.sync(player)
+			return message
+		end
+	end
+	return nil
 end
 
 -- Redeem a promo code from Config.Codes, once per player.
@@ -1601,6 +1709,7 @@ type Round = {
 	nextRing: number,
 	punched: { [Mall.Station]: boolean },
 	punchEnds: number,
+	mannequinRest: { [Mall.Mannequin]: number },
 	bonusDone: boolean,
 	codeCooldown: { [Player]: number },
 	nextShift: number,
@@ -1743,6 +1852,14 @@ local function dropItem(player: Player)
 	end
 end
 
+-- Progress a daily task and tell the player if that finished it.
+local function progressTask(player: Player, id: string)
+	local message = Data.task(player, id, 1)
+	if message then
+		toast(player, message, "good")
+	end
+end
+
 local function canTarget(player: Player): boolean
 	local r = round
 	if not r or status[player] ~= "Active" then
@@ -1778,6 +1895,7 @@ local function enterDream(player: Player, r: Round)
 	end
 	Data.badge(player, "FirstDream")
 	Data.funnel(player, 2, "Entered first dream")
+	progressTask(player, "dreams")
 	net:FireClient(player, "Fade", "You fall asleep in the parking lot.")
 	task.delay(0.8, function()
 		if round == r and status[player] == "Active" then
@@ -1795,6 +1913,7 @@ local function escape(player: Player, r: Round)
 	Data.recordEscape(player)
 	Data.badge(player, "FirstEscape")
 	Data.funnel(player, 4, "First escape")
+	progressTask(player, "escape")
 	local escapes = player:GetAttribute("Escapes")
 	if type(escapes) == "number" and escapes >= 10 then
 		Data.badge(player, "Sleepwalker")
@@ -1917,6 +2036,7 @@ local function awardStamp(r: Round, kind: string, text: string)
 		if value == "Active" then
 			Data.reward(player, Config.REWARD.stamp * r.rewardScale)
 			Data.funnel(player, 3, "First stamp")
+			progressTask(player, "stamps")
 		end
 	end
 	net:FireAllClients("Stamp", index)
@@ -2062,6 +2182,76 @@ local function shift(r: Round)
 	end)
 end
 
+-- Mannequins: each one edges toward a shopper standing in its store, but only
+-- while no shopper anywhere near is facing it. Called a few times a second, so
+-- they move in small jumps, never while you look.
+local function creep(r: Round, dt: number)
+	local settings = Config.MANNEQUIN
+	if not settings.enabled then
+		return
+	end
+	local shoppers: { BasePart } = {}
+	local owners: { Player } = {}
+	for player, value in status do
+		local root = rootOf(player)
+		if value == "Active" and root and not player:GetAttribute("Hidden") then
+			table.insert(shoppers, root)
+			table.insert(owners, player)
+		end
+	end
+	if #shoppers == 0 then
+		return
+	end
+	local now = os.clock()
+	local limit = Layout.CELL / 2 - 3
+	for _, m in r.mall.mannequins do
+		if (r.mannequinRest[m] or 0) > now then
+			continue
+		end
+		local pos = m.model:GetPivot().Position
+		local prey: number? = nil
+		local nearest = math.huge
+		local watched = false
+		for i, root in shoppers do
+			local to = Vector3.new(pos.X - root.Position.X, 0, pos.Z - root.Position.Z)
+			local distance = to.Magnitude
+			-- Only shoppers in or right outside its store can hold it still by looking;
+			-- someone facing this way from the far side of a wall does not count.
+			local fromStore = (root.Position - m.origin).Magnitude
+			if distance > 0.1 and fromStore < settings.range + 10 and root.CFrame.LookVector:Dot(to.Unit) > 0.3 then
+				watched = true
+			end
+			if distance < nearest and fromStore < settings.range then
+				nearest = distance
+				prey = i
+			end
+		end
+		if prey and not watched then
+			local root = shoppers[prey]
+			if nearest <= settings.touch then
+				local player = owners[prey]
+				r.mannequinRest[m] = now + settings.cooldown
+				m.model:PivotTo(m.spots[1])
+				player:SetAttribute("Battery", 0)
+				setFlash(player, false)
+				for _, manager in r.managers do
+					manager.alert(root.Position)
+				end
+				toast(player, "A mannequin was standing right behind you. Your flashlight is dead, and something heard.", "bad")
+			else
+				local heading = Vector3.new(root.Position.X - pos.X, 0, root.Position.Z - pos.Z).Unit
+				local step = pos + heading * math.min(settings.speed * dt, nearest)
+				local inside = Vector3.new(
+					math.clamp(step.X, m.origin.X - limit, m.origin.X + limit),
+					pos.Y,
+					math.clamp(step.Z, m.origin.Z - limit, m.origin.Z + limit)
+				)
+				m.model:PivotTo(CFrame.lookAt(inside, inside + heading))
+			end
+		end
+	end
+end
+
 -------------------------------------------------------------------------------
 -- Starting a round: build the mall and wire up everything in it
 -------------------------------------------------------------------------------
@@ -2132,6 +2322,7 @@ local function startRound(): Round
 		nextRing = now + 20,
 		punched = {},
 		punchEnds = 0,
+		mannequinRest = {},
 		bonusDone = false,
 		codeCooldown = {},
 		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX) * (if modifier.id == "stocktake" then 0.5 else 1),
@@ -2278,6 +2469,7 @@ local function startRound(): Round
 			setLamp(phone, nil)
 			phone.light:SetAttribute("Ringing", false)
 			r.phonesAnswered += 1
+			progressTask(player, "phones")
 			state:SetAttribute("Phones", r.phonesAnswered)
 			state:SetAttribute("PhoneHint", "")
 			if r.phonesAnswered >= Config.PHONES_TO_ANSWER then
@@ -2410,6 +2602,7 @@ local function startRound(): Round
 					end
 				end
 				toast(nil, string.format("%s returned the %s. Lost & Found pays everyone a finder's fee.", player.DisplayName, carried.name), "good")
+				progressTask(player, "lostitem")
 			else
 				dropItem(player)
 				for _, manager in r.managers do
@@ -2429,6 +2622,7 @@ local function startRound(): Round
 		end
 		if freed > 0 then
 			Data.badge(player, "Rescuer")
+			progressTask(player, "rescue")
 			toast(nil, string.format("%s claimed %d lost shopper%s.", player.DisplayName, freed, if freed == 1 then "" else "s"), "good")
 		elseif not carried then
 			toast(player, "Nobody is waiting in Lost & Found.")
@@ -2467,6 +2661,7 @@ local function update(r: Round, dt: number): string?
 	state:SetAttribute("ManagerPos", r.managers[1].position())
 	local second = r.managers[2]
 	state:SetAttribute("ManagerPos2", if second then second.position() else nil)
+	creep(r, dt)
 
 	local activeCount, lostCount = 0, 0
 	for player, value in status do
@@ -3014,6 +3209,11 @@ local function mannequin(parent: Instance, cf: CFrame): Model
 	Build.block(m, "ArmR", Vector3.new(0.6, 2.4, 0.6), cf * CFrame.new(1.35, 3.9, 0), color)
 	local head = Build.block(m, "Head", Vector3.new(1.3, 1.3, 1.3), cf * CFrame.new(0, 5.85, 0), color)
 	head.Shape = Enum.PartType.Ball
+	for _, piece in m:GetChildren() do
+		if piece:IsA("BasePart") then
+			piece.CanCollide = false -- they move, and must never trap or push a player
+		end
+	end
 	m.PrimaryPart = torso
 	m.Parent = parent
 	return m
@@ -4509,6 +4709,18 @@ local function rebuildShop()
 		end
 	end
 
+	local tasks = attr(player, "Tasks")
+	if type(tasks) == "string" and tasks ~= "" then
+		heading("TODAY'S SHIFT TASKS  ·  paid the moment you finish one")
+		for _, entry in string.split(tasks, ";") do
+			local fields = string.split(entry, "|")
+			if #fields == 5 then
+				local done = fields[5] == "1"
+				row(fields[1], string.format("%s of %s  ·  %s Mall Tokens", fields[2], fields[3], fields[4]), if done then "DONE" else "IN PROGRESS", if done then GOOD else DIM, false, function() end)
+			end
+		end
+	end
+
 	heading("WAKE-UP TOKENS  ·  get back up when the Night Manager finds you")
 	row("1 Wake-Up Token", string.format("%d Mall Tokens", Config.REVIVE_TOKEN_COST), "BUY WITH TOKENS", GOLD, balance >= Config.REVIVE_TOKEN_COST, function()
 		net:FireServer("ReviveTokens")
@@ -4996,7 +5208,7 @@ local function rescale()
 	end
 end
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()

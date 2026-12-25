@@ -65,6 +65,7 @@ type Round = {
 	nextRing: number,
 	punched: { [Mall.Station]: boolean },
 	punchEnds: number,
+	mannequinRest: { [Mall.Mannequin]: number },
 	bonusDone: boolean,
 	codeCooldown: { [Player]: number },
 	nextShift: number,
@@ -207,6 +208,14 @@ local function dropItem(player: Player)
 	end
 end
 
+-- Progress a daily task and tell the player if that finished it.
+local function progressTask(player: Player, id: string)
+	local message = Data.task(player, id, 1)
+	if message then
+		toast(player, message, "good")
+	end
+end
+
 local function canTarget(player: Player): boolean
 	local r = round
 	if not r or status[player] ~= "Active" then
@@ -242,6 +251,7 @@ local function enterDream(player: Player, r: Round)
 	end
 	Data.badge(player, "FirstDream")
 	Data.funnel(player, 2, "Entered first dream")
+	progressTask(player, "dreams")
 	net:FireClient(player, "Fade", "You fall asleep in the parking lot.")
 	task.delay(0.8, function()
 		if round == r and status[player] == "Active" then
@@ -259,6 +269,7 @@ local function escape(player: Player, r: Round)
 	Data.recordEscape(player)
 	Data.badge(player, "FirstEscape")
 	Data.funnel(player, 4, "First escape")
+	progressTask(player, "escape")
 	local escapes = player:GetAttribute("Escapes")
 	if type(escapes) == "number" and escapes >= 10 then
 		Data.badge(player, "Sleepwalker")
@@ -381,6 +392,7 @@ local function awardStamp(r: Round, kind: string, text: string)
 		if value == "Active" then
 			Data.reward(player, Config.REWARD.stamp * r.rewardScale)
 			Data.funnel(player, 3, "First stamp")
+			progressTask(player, "stamps")
 		end
 	end
 	net:FireAllClients("Stamp", index)
@@ -526,6 +538,76 @@ local function shift(r: Round)
 	end)
 end
 
+-- Mannequins: each one edges toward a shopper standing in its store, but only
+-- while no shopper anywhere near is facing it. Called a few times a second, so
+-- they move in small jumps, never while you look.
+local function creep(r: Round, dt: number)
+	local settings = Config.MANNEQUIN
+	if not settings.enabled then
+		return
+	end
+	local shoppers: { BasePart } = {}
+	local owners: { Player } = {}
+	for player, value in status do
+		local root = rootOf(player)
+		if value == "Active" and root and not player:GetAttribute("Hidden") then
+			table.insert(shoppers, root)
+			table.insert(owners, player)
+		end
+	end
+	if #shoppers == 0 then
+		return
+	end
+	local now = os.clock()
+	local limit = Layout.CELL / 2 - 3
+	for _, m in r.mall.mannequins do
+		if (r.mannequinRest[m] or 0) > now then
+			continue
+		end
+		local pos = m.model:GetPivot().Position
+		local prey: number? = nil
+		local nearest = math.huge
+		local watched = false
+		for i, root in shoppers do
+			local to = Vector3.new(pos.X - root.Position.X, 0, pos.Z - root.Position.Z)
+			local distance = to.Magnitude
+			-- Only shoppers in or right outside its store can hold it still by looking;
+			-- someone facing this way from the far side of a wall does not count.
+			local fromStore = (root.Position - m.origin).Magnitude
+			if distance > 0.1 and fromStore < settings.range + 10 and root.CFrame.LookVector:Dot(to.Unit) > 0.3 then
+				watched = true
+			end
+			if distance < nearest and fromStore < settings.range then
+				nearest = distance
+				prey = i
+			end
+		end
+		if prey and not watched then
+			local root = shoppers[prey]
+			if nearest <= settings.touch then
+				local player = owners[prey]
+				r.mannequinRest[m] = now + settings.cooldown
+				m.model:PivotTo(m.spots[1])
+				player:SetAttribute("Battery", 0)
+				setFlash(player, false)
+				for _, manager in r.managers do
+					manager.alert(root.Position)
+				end
+				toast(player, "A mannequin was standing right behind you. Your flashlight is dead, and something heard.", "bad")
+			else
+				local heading = Vector3.new(root.Position.X - pos.X, 0, root.Position.Z - pos.Z).Unit
+				local step = pos + heading * math.min(settings.speed * dt, nearest)
+				local inside = Vector3.new(
+					math.clamp(step.X, m.origin.X - limit, m.origin.X + limit),
+					pos.Y,
+					math.clamp(step.Z, m.origin.Z - limit, m.origin.Z + limit)
+				)
+				m.model:PivotTo(CFrame.lookAt(inside, inside + heading))
+			end
+		end
+	end
+end
+
 -------------------------------------------------------------------------------
 -- Starting a round: build the mall and wire up everything in it
 -------------------------------------------------------------------------------
@@ -596,6 +678,7 @@ local function startRound(): Round
 		nextRing = now + 20,
 		punched = {},
 		punchEnds = 0,
+		mannequinRest = {},
 		bonusDone = false,
 		codeCooldown = {},
 		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX) * (if modifier.id == "stocktake" then 0.5 else 1),
@@ -742,6 +825,7 @@ local function startRound(): Round
 			setLamp(phone, nil)
 			phone.light:SetAttribute("Ringing", false)
 			r.phonesAnswered += 1
+			progressTask(player, "phones")
 			state:SetAttribute("Phones", r.phonesAnswered)
 			state:SetAttribute("PhoneHint", "")
 			if r.phonesAnswered >= Config.PHONES_TO_ANSWER then
@@ -874,6 +958,7 @@ local function startRound(): Round
 					end
 				end
 				toast(nil, string.format("%s returned the %s. Lost & Found pays everyone a finder's fee.", player.DisplayName, carried.name), "good")
+				progressTask(player, "lostitem")
 			else
 				dropItem(player)
 				for _, manager in r.managers do
@@ -893,6 +978,7 @@ local function startRound(): Round
 		end
 		if freed > 0 then
 			Data.badge(player, "Rescuer")
+			progressTask(player, "rescue")
 			toast(nil, string.format("%s claimed %d lost shopper%s.", player.DisplayName, freed, if freed == 1 then "" else "s"), "good")
 		elseif not carried then
 			toast(player, "Nobody is waiting in Lost & Found.")
@@ -931,6 +1017,7 @@ local function update(r: Round, dt: number): string?
 	state:SetAttribute("ManagerPos", r.managers[1].position())
 	local second = r.managers[2]
 	state:SetAttribute("ManagerPos2", if second then second.position() else nil)
+	creep(r, dt)
 
 	local activeCount, lostCount = 0, 0
 	for player, value in status do

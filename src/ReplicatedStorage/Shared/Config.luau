@@ -66,6 +66,29 @@ Config.MANAGER = {
 	secondAt = 4, -- a second Night Manager walks the floor when this many players start a dream
 }
 
+-- Mannequins creep toward a shopper in their store while nobody is looking at
+-- them. One that reaches you drains your flashlight and calls the Night Manager.
+Config.MANNEQUIN = {
+	enabled = true,
+	speed = 5, -- studs per second, only while unwatched
+	range = 26, -- how close to the middle of its store a shopper must be to draw it
+	touch = 3.5,
+	cooldown = 20, -- seconds a mannequin rests after reaching someone
+}
+
+-- Daily shift tasks: three are drawn each day (the same three for everyone) and
+-- pay Mall Tokens the moment they are completed.
+export type DailyTask = { id: string, text: string, goal: number, reward: number }
+local dailyTasks: { DailyTask } = {
+	{ id = "stamps", text = "Collect 3 stamps", goal = 3, reward = 40 },
+	{ id = "escape", text = "Wake up once", goal = 1, reward = 60 },
+	{ id = "dreams", text = "Enter 2 dreams", goal = 2, reward = 25 },
+	{ id = "rescue", text = "Claim a teammate from Lost & Found", goal = 1, reward = 50 },
+	{ id = "lostitem", text = "Return the lost property", goal = 1, reward = 40 },
+	{ id = "phones", text = "Answer a ringing pay phone", goal = 1, reward = 30 },
+}
+Config.DailyTasks = dailyTasks
+
 -- Mall Tokens (soft currency)
 Config.REWARD = {
 	stamp = 15,
@@ -150,6 +173,9 @@ Config.Beams = {
 	{ id = "beam_mint", name = "Mint", cost = 150, color = Color3.fromRGB(160, 255, 200) },
 	{ id = "beam_sodium", name = "Sodium", cost = 150, color = Color3.fromRGB(255, 170, 70) },
 	{ id = "beam_violet", name = "Violet", cost = 250, color = Color3.fromRGB(190, 140, 255) },
+	{ id = "beam_arcade", name = "Arcade Magenta", cost = 350, color = Color3.fromRGB(255, 70, 210) },
+	{ id = "beam_freezer", name = "Freezer Aisle", cost = 350, color = Color3.fromRGB(120, 240, 255) },
+	{ id = "beam_emergency", name = "Emergency Red", cost = 500, color = Color3.fromRGB(255, 70, 60) },
 	{ id = "beam_rose", name = "Rose", cost = -1, color = Color3.fromRGB(255, 130, 170) },
 	{ id = "beam_gold", name = "Gold", cost = -1, color = Color3.fromRGB(255, 205, 90) },
 }
@@ -159,6 +185,8 @@ Config.Trails = {
 	{ id = "trail_ember", name = "Ember Trail", cost = 300, color = Color3.fromRGB(255, 120, 50) },
 	{ id = "trail_frost", name = "Frost Trail", cost = 300, color = Color3.fromRGB(150, 220, 255) },
 	{ id = "trail_static", name = "Static Trail", cost = 450, color = Color3.fromRGB(200, 255, 170) },
+	{ id = "trail_neon", name = "Neon Sign Trail", cost = 600, color = Color3.fromRGB(255, 120, 170) },
+	{ id = "trail_exit", name = "Exit Sign Trail", cost = 800, color = Color3.fromRGB(120, 255, 150) },
 	{ id = "trail_gilded", name = "Gilded Trail", cost = -1, color = Color3.fromRGB(255, 205, 90) },
 }
 Config.Titles = {
@@ -166,7 +194,10 @@ Config.Titles = {
 	{ id = "title_regular", name = "Regular", cost = 200, need = 0 },
 	{ id = "title_nightowl", name = "Night Owl", cost = 400, need = 0 },
 	{ id = "title_mallrat", name = "Mallrat", cost = 600, need = 0 },
+	{ id = "title_keyholder", name = "Keyholder", cost = 900, need = 0 },
+	{ id = "title_closer", name = "Closing Shift", cost = 1200, need = 0 },
 	{ id = "title_woke", name = "Woke Up Once", cost = -2, need = 1 }, -- earned: 1 escape
+	{ id = "title_employee", name = "Employee of the Month", cost = -2, need = 25 }, -- earned: 25 escapes
 	{ id = "title_sleepwalker", name = "Sleepwalker", cost = -2, need = 10 }, -- earned: 10 escapes
 	{ id = "title_member", name = "Lifetime Member", cost = -1, need = 0 },
 }
@@ -259,6 +290,7 @@ Config.Announcements = {
 	"Pleasant Goods thanks you for shopping. Pleasant Goods has always thanked you.",
 	"The Night Manager is on the floor and happy to help.",
 	"If you recognise this hallway, please keep that to yourself.",
+	"Shoppers are reminded not to turn their backs on the displays.",
 }
 
 return Config

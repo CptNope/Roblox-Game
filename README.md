@@ -36,6 +36,9 @@ Working against you:
   it reaches to Lost & Found. Photo booths are hiding places.
 - **The mall shifts.** Every 75 to 110 seconds the lights stutter, a different
   set of security shutters drops, and the mannequins have moved.
+- **The mannequins.** One in the same store as you edges closer whenever
+  nobody is looking at it. If it reaches you, your flashlight dies and the
+  Night Manager is called to the spot.
 - **The battery.** The flashlight drains. Batteries are scattered in stores.
 - **Every dream is different.** Store order, doors, puzzle locations, the
   shopping list and the code are generated per round.
@@ -95,9 +98,9 @@ validated on the server.
 | Light Sleeper | Game pass | One free wake-up every dream | 199 R$ |
 
 Also in place: Mall Tokens earned by playing (stamps, escapes, the bonus job, a
-daily streak), a token-priced Wake-Up Token so non-payers have a route, seven
-flashlight beams, seven titles and four trails (which other players see) to
-spend on, a 10% token bonus for Roblox
+daily streak), a token-priced Wake-Up Token so non-payers have a route,
+flashlight beams, titles and trails (which other players see) to spend on,
+priced from 100 to 1,200 Mall Tokens, a 10% token bonus for Roblox
 Premium members, and saved progress.
 
 Growth levers, also in `Config.luau` and also off until filled in:
@@ -108,6 +111,7 @@ Growth levers, also in `Config.luau` and also off until filled in:
 | Group perk | `Config.GROUP_ID` | Group members get a free Wake-Up Token with each daily reward, a reason to join the group. |
 | Badges | `Config.Badges` | Six badges (first dream, full card, first escape, ten escapes, rescuer, caught). |
 | Leaderboard | automatic once published | "Most escapes" board on the front of the mall. |
+| Daily shift tasks | `Config.DailyTasks` | Three tasks a day, the same for everyone, paying Mall Tokens on completion. Listed at the top of the shop. |
 | Analytics | automatic once published | Onboarding funnel, Mall Token sources and sinks, and how each dream ended, in Creator Hub > Analytics. |
 
 The server checks that a player is really standing at a prompt or the exit
