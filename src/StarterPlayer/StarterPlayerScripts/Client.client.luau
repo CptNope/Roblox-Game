@@ -1029,6 +1029,10 @@ local function refresh()
 		if type(carrying) == "string" and carrying ~= "" then
 			bonus ..= "\nCarrying: " .. carrying
 		end
+		local coffee = attr(player, "CoffeeEndsAt")
+		if type(coffee) == "number" and coffee > workspace:GetServerTimeNow() then
+			bonus ..= string.format("\nCoffee: %d s", math.ceil(coffee - workspace:GetServerTimeNow()))
+		end
 		bonusLabel.Text = bonus
 		if attr(state, "ExitOpen") == true then
 			listLabel.Text = "All stamps collected.\nGet to the EXIT."

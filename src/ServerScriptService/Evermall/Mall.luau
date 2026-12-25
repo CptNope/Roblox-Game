@@ -26,6 +26,8 @@ export type LostItem = { name: string, part: Part, prompt: ProximityPrompt, stor
 export type Hatch = { store: string, part: Part, light: PointLight, prompt: ProximityPrompt, done: boolean }
 -- A pay phone or a time clock: a post, its light, its prompt, and (phones) where it is.
 export type Station = { part: Part, light: Part, prompt: ProximityPrompt, hint: string }
+-- A vending machine: which Config.Vending item it sells, and its prompt.
+export type Vendor = { item: Config.Vend, part: Part, prompt: ProximityPrompt }
 export type Built = {
 	folder: Folder,
 	layout: Layout.MallLayout,
@@ -51,6 +53,7 @@ export type Built = {
 	lostItems: { LostItem },
 	parcels: { LostItem },
 	hatches: { Hatch },
+	vending: { Vendor },
 	cartPos: Vector3,
 	phones: { Station },
 	timeclocks: { Station },
@@ -211,6 +214,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 	local mannequins: { Mannequin } = {}
 	local lostItems: { LostItem } = {}
 	local parcels: { LostItem } = {}
+	local vending: { Vendor } = {}
 	local hatches: { Hatch } = {}
 	local phones: { Station } = {}
 	local timeclocks: { Station } = {}
@@ -515,6 +519,23 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 				CollectionService:AddTag(phone.light, "PayPhone") -- clients ring the one whose Ringing attribute is set
 				table.insert(phones, phone)
 			end
+		end
+
+		-- Vending machines take the next corridor cells, backs to a corner, facing the middle.
+		for i, item in Config.Vending do
+			local c = spots[#Config.LostItems + 6 + i]
+			local o = originOf(c)
+			local corner = CORNERS[rng:NextInteger(1, #CORNERS)]
+			local pos = o + corner * (9 / 13)
+			local frame = CFrame.lookAt(pos + Vector3.new(0, 3.3, 0), Vector3.new(o.X, 3.3, o.Z))
+			local body = Build.block(folder, "VendingMachine", Vector3.new(3.6, 6.6, 2.4), frame, DARK, Enum.Material.Metal)
+			body:SetAttribute("Item", item.id)
+			local front = Build.neon(folder, "VendingFront", Vector3.new(3, 4.4, 0.2), frame * CFrame.new(0, 0.7, -1.25), item.color)
+			front.CanCollide = false
+			Build.label(front, Enum.NormalId.Front, string.format("%s\n%s\n%d TOKENS", item.name, item.pitch, item.cost), Color3.fromRGB(16, 16, 18), nil)
+			Build.light(front, item.color, 0.7, 12, false)
+			local buy = Build.prompt(body, string.format("Buy (%d Mall Tokens)", item.cost), item.name, 0.5, 9)
+			table.insert(vending, { item = item, part = body, prompt = buy })
 		end
 
 		-- Time clocks stand at the four corner junctions, so punching them all means crossing the mall.
@@ -871,6 +892,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		lostItems = lostItems,
 		parcels = parcels,
 		hatches = hatches,
+		vending = vending,
 		cartPos = cartPos,
 		phones = phones,
 		timeclocks = timeclocks,

@@ -167,6 +167,23 @@ Config.LEADERBOARD_STORE = "Evermall_Escapes_v1"
 Config.LEADERBOARD_REFRESH = 90
 Config.REVIVE_TOKEN_COST = 150 -- Mall Tokens for one wake-up token
 
+-- Vending machines stand in the corridors of every dream and sell one boost
+-- each for Mall Tokens. They give tokens something to be spent on in play.
+--   coffee   run faster for a while
+--   battery  flashlight back to full
+--   toy      a wind-up toy that brings the Night Manager to the machine a few seconds later
+export type Vend = { id: string, name: string, pitch: string, cost: number, color: Color3 }
+local vending: { Vend } = {
+	{ id = "coffee", name = "NIGHT SHIFT COFFEE", pitch = "run faster", cost = 40, color = Color3.fromRGB(255, 170, 90) },
+	{ id = "battery", name = "BATTERIES", pitch = "flashlight to full", cost = 25, color = Color3.fromRGB(110, 255, 150) },
+	{ id = "toy", name = "WIND-UP TOYS", pitch = "something to chase", cost = 30, color = Color3.fromRGB(255, 120, 170) },
+}
+Config.Vending = vending
+Config.WALK_SPEED = 16 -- Roblox's default
+Config.COFFEE_SPEED = 20
+Config.COFFEE_SECONDS = 25
+Config.TOY_DELAY = 5 -- seconds before the toy goes off
+
 export type Pass = { id: number, name: string, desc: string, suggestedRobux: number }
 export type Product = { id: number, name: string, revives: number, tokens: number, suggestedRobux: number }
 
@@ -1436,6 +1453,18 @@ function Data.buyReviveWithTokens(player: Player): string
 	return "Wake-Up Token added."
 end
 
+-- Take Mall Tokens for something bought in play. False if the player cannot afford it.
+function Data.spend(player: Player, amount: number, sku: string): boolean
+	local profile = profiles[player]
+	if not profile or amount <= 0 or profile.tokens < amount then
+		return false
+	end
+	profile.tokens -= amount
+	Analytics.spent(player, amount, profile.tokens, sku)
+	Data.sync(player)
+	return true
+end
+
 function Data.spendRevive(player: Player): boolean
 	local profile = profiles[player]
 	if not profile or profile.revives < 1 then
@@ -1763,6 +1792,7 @@ local round: Round? = nil
 local status: { [Player]: string } = {} -- "Lobby" | "Active" | "Lost" | "Escaped"
 local lastAction: { [Player]: number } = {}
 local dreamsRun = 0
+local coffeeUntil: { [Player]: number } = {} -- when each player's coffee wears off (server time)
 local depth = 0 -- how far down this server's next dream is (see Config.DEPTH)
 local function nextDepth(): number
 	return if Config.FORCE_DEPTH >= 0 then math.min(Config.FORCE_DEPTH, Config.DEPTH.max) else depth
@@ -1892,6 +1922,25 @@ local function dropItem(player: Player)
 			r.carrying[player] = nil
 			item.part.Transparency = 0
 			item.prompt.Enabled = true
+		end
+	end
+end
+
+-- Coffee from the vending machine: walk faster until it wears off.
+local function setWalkSpeed(player: Player, speed: number)
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if humanoid then
+		humanoid.WalkSpeed = speed
+	end
+end
+local function endCoffee(player: Player, tell: boolean)
+	if coffeeUntil[player] then
+		coffeeUntil[player] = nil
+		player:SetAttribute("CoffeeEndsAt", 0)
+		setWalkSpeed(player, Config.WALK_SPEED)
+		if tell then
+			toast(player, "The coffee has worn off.")
 		end
 	end
 end
@@ -2715,6 +2764,47 @@ local function startRound(): Round
 		end)
 	end
 
+	-- Vending machines: boosts for Mall Tokens. Nothing is charged unless the boost is given.
+	for _, machine in mall.vending do
+		on(machine.prompt, function(player: Player)
+			if not active(player) then
+				return
+			end
+			local item = machine.item
+			local level = player:GetAttribute("Battery")
+			if item.id == "battery" and type(level) == "number" and level >= 99 then
+				toast(player, "Your flashlight is already full.")
+				return
+			elseif item.id == "coffee" and coffeeUntil[player] then
+				toast(player, "You are still buzzing from the last one.")
+				return
+			end
+			if not Data.spend(player, item.cost, "vend_" .. item.id) then
+				toast(player, string.format("%s costs %d Mall Tokens. You do not have enough.", item.name, item.cost))
+				return
+			end
+			if item.id == "battery" then
+				player:SetAttribute("Battery", 100)
+				toast(player, "Fresh batteries. Flashlight is full.", "good")
+			elseif item.id == "coffee" then
+				local ends = workspace:GetServerTimeNow() + Config.COFFEE_SECONDS
+				coffeeUntil[player] = ends
+				player:SetAttribute("CoffeeEndsAt", ends)
+				setWalkSpeed(player, Config.COFFEE_SPEED)
+				toast(player, string.format("Night shift coffee. You run faster for %d seconds.", Config.COFFEE_SECONDS), "good")
+			elseif item.id == "toy" then
+				toast(nil, string.format("%s wound up a toy. In %d seconds the Night Manager will come to look at it.", player.DisplayName, Config.TOY_DELAY), "pa")
+				task.delay(Config.TOY_DELAY, function()
+					if round == r and not r.over then
+						for _, manager in r.managers do
+							manager.alert(machine.part.Position)
+						end
+					end
+				end)
+			end
+		end)
+	end
+
 	-- Lost and Found
 	on(mall.lostPrompt, function(player: Player)
 		if not active(player) then
@@ -2793,6 +2883,13 @@ local function update(r: Round, dt: number): string?
 	local second = r.managers[2]
 	state:SetAttribute("ManagerPos2", if second then second.position() else nil)
 	creep(r, dt)
+
+	-- Coffee wears off, and ends at once for anyone no longer in play.
+	for player, ends in coffeeUntil do
+		if now >= ends or status[player] ~= "Active" then
+			endCoffee(player, status[player] == "Active")
+		end
+	end
 
 	-- Guide markers: where each unfinished stamp is handed in (never where its
 	-- hidden pieces are), and the exit once it is open. The client decides
@@ -2934,6 +3031,9 @@ local function finish(r: Round, reason: string)
 		message = "The dream ends. Some of you woke up."
 	end
 	state:SetAttribute("Phase", "Results")
+	for player in coffeeUntil do
+		endCoffee(player, false)
+	end
 	state:SetAttribute("GraceEndsAt", 0)
 	toast(nil, message, if reason == "escaped" then "good" else "bad")
 
@@ -3129,6 +3229,7 @@ Players.PlayerRemoving:Connect(function(player: Player)
 	end
 	status[player] = nil
 	lastAction[player] = nil
+	coffeeUntil[player] = nil
 	Data.unload(player)
 end)
 
@@ -3286,6 +3387,8 @@ export type LostItem = { name: string, part: Part, prompt: ProximityPrompt, stor
 export type Hatch = { store: string, part: Part, light: PointLight, prompt: ProximityPrompt, done: boolean }
 -- A pay phone or a time clock: a post, its light, its prompt, and (phones) where it is.
 export type Station = { part: Part, light: Part, prompt: ProximityPrompt, hint: string }
+-- A vending machine: which Config.Vending item it sells, and its prompt.
+export type Vendor = { item: Config.Vend, part: Part, prompt: ProximityPrompt }
 export type Built = {
 	folder: Folder,
 	layout: Layout.MallLayout,
@@ -3311,6 +3414,7 @@ export type Built = {
 	lostItems: { LostItem },
 	parcels: { LostItem },
 	hatches: { Hatch },
+	vending: { Vendor },
 	cartPos: Vector3,
 	phones: { Station },
 	timeclocks: { Station },
@@ -3471,6 +3575,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 	local mannequins: { Mannequin } = {}
 	local lostItems: { LostItem } = {}
 	local parcels: { LostItem } = {}
+	local vending: { Vendor } = {}
 	local hatches: { Hatch } = {}
 	local phones: { Station } = {}
 	local timeclocks: { Station } = {}
@@ -3775,6 +3880,23 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 				CollectionService:AddTag(phone.light, "PayPhone") -- clients ring the one whose Ringing attribute is set
 				table.insert(phones, phone)
 			end
+		end
+
+		-- Vending machines take the next corridor cells, backs to a corner, facing the middle.
+		for i, item in Config.Vending do
+			local c = spots[#Config.LostItems + 6 + i]
+			local o = originOf(c)
+			local corner = CORNERS[rng:NextInteger(1, #CORNERS)]
+			local pos = o + corner * (9 / 13)
+			local frame = CFrame.lookAt(pos + Vector3.new(0, 3.3, 0), Vector3.new(o.X, 3.3, o.Z))
+			local body = Build.block(folder, "VendingMachine", Vector3.new(3.6, 6.6, 2.4), frame, DARK, Enum.Material.Metal)
+			body:SetAttribute("Item", item.id)
+			local front = Build.neon(folder, "VendingFront", Vector3.new(3, 4.4, 0.2), frame * CFrame.new(0, 0.7, -1.25), item.color)
+			front.CanCollide = false
+			Build.label(front, Enum.NormalId.Front, string.format("%s\n%s\n%d TOKENS", item.name, item.pitch, item.cost), Color3.fromRGB(16, 16, 18), nil)
+			Build.light(front, item.color, 0.7, 12, false)
+			local buy = Build.prompt(body, string.format("Buy (%d Mall Tokens)", item.cost), item.name, 0.5, 9)
+			table.insert(vending, { item = item, part = body, prompt = buy })
 		end
 
 		-- Time clocks stand at the four corner junctions, so punching them all means crossing the mall.
@@ -4131,6 +4253,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		lostItems = lostItems,
 		parcels = parcels,
 		hatches = hatches,
+		vending = vending,
 		cartPos = cartPos,
 		phones = phones,
 		timeclocks = timeclocks,
@@ -5502,6 +5625,10 @@ local function refresh()
 		end
 		if type(carrying) == "string" and carrying ~= "" then
 			bonus ..= "\nCarrying: " .. carrying
+		end
+		local coffee = attr(player, "CoffeeEndsAt")
+		if type(coffee) == "number" and coffee > workspace:GetServerTimeNow() then
+			bonus ..= string.format("\nCoffee: %d s", math.ceil(coffee - workspace:GetServerTimeNow()))
 		end
 		bonusLabel.Text = bonus
 		if attr(state, "ExitOpen") == true then

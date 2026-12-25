@@ -82,6 +82,7 @@ local round: Round? = nil
 local status: { [Player]: string } = {} -- "Lobby" | "Active" | "Lost" | "Escaped"
 local lastAction: { [Player]: number } = {}
 local dreamsRun = 0
+local coffeeUntil: { [Player]: number } = {} -- when each player's coffee wears off (server time)
 local depth = 0 -- how far down this server's next dream is (see Config.DEPTH)
 local function nextDepth(): number
 	return if Config.FORCE_DEPTH >= 0 then math.min(Config.FORCE_DEPTH, Config.DEPTH.max) else depth
@@ -211,6 +212,25 @@ local function dropItem(player: Player)
 			r.carrying[player] = nil
 			item.part.Transparency = 0
 			item.prompt.Enabled = true
+		end
+	end
+end
+
+-- Coffee from the vending machine: walk faster until it wears off.
+local function setWalkSpeed(player: Player, speed: number)
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if humanoid then
+		humanoid.WalkSpeed = speed
+	end
+end
+local function endCoffee(player: Player, tell: boolean)
+	if coffeeUntil[player] then
+		coffeeUntil[player] = nil
+		player:SetAttribute("CoffeeEndsAt", 0)
+		setWalkSpeed(player, Config.WALK_SPEED)
+		if tell then
+			toast(player, "The coffee has worn off.")
 		end
 	end
 end
@@ -1034,6 +1054,47 @@ local function startRound(): Round
 		end)
 	end
 
+	-- Vending machines: boosts for Mall Tokens. Nothing is charged unless the boost is given.
+	for _, machine in mall.vending do
+		on(machine.prompt, function(player: Player)
+			if not active(player) then
+				return
+			end
+			local item = machine.item
+			local level = player:GetAttribute("Battery")
+			if item.id == "battery" and type(level) == "number" and level >= 99 then
+				toast(player, "Your flashlight is already full.")
+				return
+			elseif item.id == "coffee" and coffeeUntil[player] then
+				toast(player, "You are still buzzing from the last one.")
+				return
+			end
+			if not Data.spend(player, item.cost, "vend_" .. item.id) then
+				toast(player, string.format("%s costs %d Mall Tokens. You do not have enough.", item.name, item.cost))
+				return
+			end
+			if item.id == "battery" then
+				player:SetAttribute("Battery", 100)
+				toast(player, "Fresh batteries. Flashlight is full.", "good")
+			elseif item.id == "coffee" then
+				local ends = workspace:GetServerTimeNow() + Config.COFFEE_SECONDS
+				coffeeUntil[player] = ends
+				player:SetAttribute("CoffeeEndsAt", ends)
+				setWalkSpeed(player, Config.COFFEE_SPEED)
+				toast(player, string.format("Night shift coffee. You run faster for %d seconds.", Config.COFFEE_SECONDS), "good")
+			elseif item.id == "toy" then
+				toast(nil, string.format("%s wound up a toy. In %d seconds the Night Manager will come to look at it.", player.DisplayName, Config.TOY_DELAY), "pa")
+				task.delay(Config.TOY_DELAY, function()
+					if round == r and not r.over then
+						for _, manager in r.managers do
+							manager.alert(machine.part.Position)
+						end
+					end
+				end)
+			end
+		end)
+	end
+
 	-- Lost and Found
 	on(mall.lostPrompt, function(player: Player)
 		if not active(player) then
@@ -1112,6 +1173,13 @@ local function update(r: Round, dt: number): string?
 	local second = r.managers[2]
 	state:SetAttribute("ManagerPos2", if second then second.position() else nil)
 	creep(r, dt)
+
+	-- Coffee wears off, and ends at once for anyone no longer in play.
+	for player, ends in coffeeUntil do
+		if now >= ends or status[player] ~= "Active" then
+			endCoffee(player, status[player] == "Active")
+		end
+	end
 
 	-- Guide markers: where each unfinished stamp is handed in (never where its
 	-- hidden pieces are), and the exit once it is open. The client decides
@@ -1253,6 +1321,9 @@ local function finish(r: Round, reason: string)
 		message = "The dream ends. Some of you woke up."
 	end
 	state:SetAttribute("Phase", "Results")
+	for player in coffeeUntil do
+		endCoffee(player, false)
+	end
 	state:SetAttribute("GraceEndsAt", 0)
 	toast(nil, message, if reason == "escaped" then "good" else "bad")
 
@@ -1448,6 +1519,7 @@ Players.PlayerRemoving:Connect(function(player: Player)
 	end
 	status[player] = nil
 	lastAction[player] = nil
+	coffeeUntil[player] = nil
 	Data.unload(player)
 end)
 

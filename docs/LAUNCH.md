@@ -100,7 +100,7 @@ You receive 70% of the Robux spent on passes and developer products.
 | --- | --- | --- | --- |
 | `Revive1` | 1 Wake-Up Token | Get back up after the Night Manager catches you. | 25 R$ |
 | `Revive5` | 5 Wake-Up Tokens | Five wake-ups for the price of four. | 99 R$ |
-| `Tokens250` | 250 Mall Tokens | Spend on flashlight beams, titles and trails. | 49 R$ |
+| `Tokens250` | 250 Mall Tokens | Spend on flashlight beams, titles, trails and the vending machines in the mall. | 49 R$ |
 | `Tokens1000` | 1,000 Mall Tokens | Best for a trail and a beam. | 149 R$ |
 | `Tokens3000` | 3,000 Mall Tokens | Everything in the shop, with change. | 399 R$ |
 

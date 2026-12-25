@@ -821,6 +821,7 @@ expect(waitFor(60, function()
 	return state:GetAttribute("Phase") == "Dream"
 end) ~= nil, "round 2 starts")
 Mock.advance(1.5)
+local roundTwoMark = #Mock.sent - 40 -- the modifier is announced five seconds in; look back from here
 expect(status(alice) == "Active" and cellOf(alice) == "4,4", "round 2 drops players in the atrium")
 expect(state:GetAttribute("Stamp1") == false and state:GetAttribute("ExitOpen") == false, "objectives reset")
 expect(ui("Top/Tonight").Text == "LEVEL B1  +25% TOKENS  ·  TONIGHT: POWER SAVING" and state:GetAttribute("Depth") == 1, "after an escape the next dream is one level down and the HUD names level and tonight's modifier, shows '" .. ui("Top/Tonight").Text .. "'")
@@ -887,6 +888,47 @@ end
 expect(state:GetAttribute("Stamp3") == true and bob:GetAttribute("Tokens") == bobBefore + 19, "three returns earn the stamp, paid at level B1 rates: " .. (bob:GetAttribute("Tokens") - bobBefore))
 Mock.advance(0.3)
 expect(state:GetAttribute("Guide3") == nil, "a finished stamp has no guide marker")
+
+-- Vending machines: one boost each, paid for in Mall Tokens.
+local machineOf = {}
+for _, machinePart in named("VendingMachine") do
+	machineOf[machinePart:GetAttribute("Item")] = machinePart
+end
+expect(#named("VendingMachine") == 3 and machineOf.coffee ~= nil and machineOf.battery ~= nil and machineOf.toy ~= nil, "three vending machines stand in the mall")
+local bobHumanoid = bob.Character:FindFirstChildOfClass("Humanoid")
+local wallet = bob:GetAttribute("Tokens")
+mark = #Mock.sent
+bob:SetAttribute("Battery", 100)
+use(bob, machineOf.battery)
+expect(bob:GetAttribute("Tokens") == wallet and toasted("already full", mark), "a full flashlight is not charged for batteries")
+bob:SetAttribute("Battery", 12)
+use(bob, machineOf.battery)
+expect(bob:GetAttribute("Battery") == 100 and bob:GetAttribute("Tokens") == wallet - 25, "batteries refill the flashlight for 25 tokens")
+Config.COFFEE_SECONDS = 2
+use(bob, machineOf.coffee)
+expect(bobHumanoid.WalkSpeed == Config.COFFEE_SPEED and bob:GetAttribute("Tokens") == wallet - 65, "coffee makes the player faster for 40 tokens")
+local aliceWallet = alice:GetAttribute("Tokens")
+use(alice, machineOf.coffee)
+Mock.advance(0.3)
+expect(alice:GetAttribute("Tokens") == aliceWallet - 40 and string.find(ui("Side/Card/Bonus").Text, "Coffee: ", 1, true) ~= nil, "the card counts the coffee down: " .. ui("Side/Card/Bonus").Text)
+use(bob, machineOf.coffee)
+expect(bob:GetAttribute("Tokens") == wallet - 65 and toasted("still buzzing", mark), "a second coffee is refused and not charged")
+Mock.advance(2.6)
+expect(bobHumanoid.WalkSpeed == Config.WALK_SPEED and toasted("worn off", mark), "the coffee wears off")
+Config.COFFEE_SECONDS = 25
+Config.Vending[3].cost = 1000000
+use(bob, machineOf.toy)
+expect(bob:GetAttribute("Tokens") == wallet - 65 and toasted("do not have enough", mark), "a player who cannot afford it is told and keeps their tokens")
+Config.Vending[3].cost = 30
+use(bob, machineOf.toy)
+expect(bob:GetAttribute("Tokens") == wallet - 95 and toasted("wound up a toy", mark), "the wind-up toy is sold and announced")
+local vendSpent = 0
+for _, e in Mock.analytics do
+	if e.kind == "economy" and e.player == bob and e.flow == "Sink" and string.sub(tostring(e.sku), 1, 5) == "vend_" then
+		vendSpent += e.amount
+	end
+end
+expect(vendSpent == 95, "vending purchases are in the economy log: " .. vendSpent)
 expect(litCorridors == 1 and darkCorridors == 20, "Power Saving leaves only the atrium lit: " .. litCorridors .. " lit, " .. darkCorridors .. " dark")
 send(alice, "Flash")
 send(bob, "Flash")
@@ -900,7 +942,7 @@ expect(strongestFear < 0.9, "the screen reddens as the Night Manager closes in")
 expect(plays("Thump") >= 3, "the heartbeat thumps as it closes in, " .. plays("Thump") .. " thumps")
 Mock.advance(1) -- let the server notice nobody is left and the HUD refresh
 expect(ui("Lost").Visible == true, "the Lost & Found panel appears")
-expect(toasted("Tonight: Power Saving", mark), "the modifier is announced")
+expect(toasted("Tonight: Power Saving", math.max(0, roundTwoMark)), "the modifier is announced")
 click("Lost/WatchButton") -- nobody to watch: must not error or move the camera
 expect(workspace.CurrentCamera.CameraSubject == nil or workspace.CurrentCamera.CameraSubject == alice.Character:FindFirstChild("Humanoid"), "with nobody to watch the camera stays on the player")
 expect(string.find(ui("Lost/LostText").Text, "dream ends in", 1, true) ~= nil, "the panel counts down when nobody is left")

@@ -153,6 +153,23 @@ Config.LEADERBOARD_STORE = "Evermall_Escapes_v1"
 Config.LEADERBOARD_REFRESH = 90
 Config.REVIVE_TOKEN_COST = 150 -- Mall Tokens for one wake-up token
 
+-- Vending machines stand in the corridors of every dream and sell one boost
+-- each for Mall Tokens. They give tokens something to be spent on in play.
+--   coffee   run faster for a while
+--   battery  flashlight back to full
+--   toy      a wind-up toy that brings the Night Manager to the machine a few seconds later
+export type Vend = { id: string, name: string, pitch: string, cost: number, color: Color3 }
+local vending: { Vend } = {
+	{ id = "coffee", name = "NIGHT SHIFT COFFEE", pitch = "run faster", cost = 40, color = Color3.fromRGB(255, 170, 90) },
+	{ id = "battery", name = "BATTERIES", pitch = "flashlight to full", cost = 25, color = Color3.fromRGB(110, 255, 150) },
+	{ id = "toy", name = "WIND-UP TOYS", pitch = "something to chase", cost = 30, color = Color3.fromRGB(255, 120, 170) },
+}
+Config.Vending = vending
+Config.WALK_SPEED = 16 -- Roblox's default
+Config.COFFEE_SPEED = 20
+Config.COFFEE_SECONDS = 25
+Config.TOY_DELAY = 5 -- seconds before the toy goes off
+
 export type Pass = { id: number, name: string, desc: string, suggestedRobux: number }
 export type Product = { id: number, name: string, revives: number, tokens: number, suggestedRobux: number }
 

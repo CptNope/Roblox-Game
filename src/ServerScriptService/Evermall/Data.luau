@@ -601,6 +601,18 @@ function Data.buyReviveWithTokens(player: Player): string
 	return "Wake-Up Token added."
 end
 
+-- Take Mall Tokens for something bought in play. False if the player cannot afford it.
+function Data.spend(player: Player, amount: number, sku: string): boolean
+	local profile = profiles[player]
+	if not profile or amount <= 0 or profile.tokens < amount then
+		return false
+	end
+	profile.tokens -= amount
+	Analytics.spent(player, amount, profile.tokens, sku)
+	Data.sync(player)
+	return true
+end
+
 function Data.spendRevive(player: Player): boolean
 	local profile = profiles[player]
 	if not profile or profile.revives < 1 then
