@@ -44,6 +44,7 @@ local clientScript = child("LocalScript", "Client", game:GetService("StarterPlay
 local Config = require(shared.Config)
 local Layout = require(shared.Layout)
 local Mall = require(evermall.Mall)
+local Manager = require(evermall.Manager)
 
 local CELL = Layout.CELL
 
@@ -244,6 +245,44 @@ print(string.format("geometry: %d seeds, about %d parts per mall, %d checks so f
 -------------------------------------------------------------------------------
 -- Part 2: boot the real server and play
 -------------------------------------------------------------------------------
+-- The Night Manager on its own: called somewhere, it walks there; deeper levels make it faster.
+do
+	local built = Mall.build(424242)
+	built.folder.Parent = workspace
+	local startAt = Vector3.new(Layout.center(4, 0), 0, select(2, Layout.center(4, 0)))
+	local target, farthest = nil, 0
+	for _, machine in built.vending do
+		local d = (machine.part.Position - startAt).Magnitude
+		if d > farthest then
+			target, farthest = machine.part.Position, d
+		end
+	end
+	local function walk(scale)
+		local manager = Manager.spawn(built, "4,0", function()
+			return false
+		end, function() end, scale)
+		manager.alert(target)
+		Mock.advance(8) -- its head-start pause
+		local began = Mock.now()
+		local arrived = nil
+		for _ = 1, 1200 do
+			Mock.advance(0.05)
+			local p = manager.position()
+			if math.sqrt((p.X - target.X) ^ 2 + (p.Z - target.Z) ^ 2) < 0.5 then
+				arrived = Mock.now() - began
+				break
+			end
+		end
+		manager.destroy()
+		return arrived
+	end
+	local ground = walk(nil)
+	local deep = walk(1 + 4 * Config.DEPTH.speedPerLevel)
+	expect(ground ~= nil and ground > 5, "called to a far vending machine, the Night Manager walks there, in " .. tostring(ground) .. " s")
+	expect(deep ~= nil and ground ~= nil and math.abs(ground / deep - (1 + 4 * Config.DEPTH.speedPerLevel)) < 0.02, "on level B4 it covers the same route 8% faster: " .. tostring(ground) .. " s against " .. tostring(deep) .. " s")
+	built.folder:Destroy()
+end
+
 task.spawn(modules.Main, mainScript)
 
 local state = ReplicatedStorage:FindFirstChild("GameState")
@@ -431,6 +470,19 @@ for _, panelPart in named("LightPanel") do
 	groundBrightness[2] = math.max(groundBrightness[2], b)
 end
 expect(#named("Phone") == 0 and #named("TimeClock") == 0, "puzzles that are not on tonight's card are not built")
+
+-- Staff memos: two on the floor, everyone in the dream collects the one that is read.
+local sheetParts = named("Memo")
+expect(#sheetParts == Config.MEMOS_PER_DREAM and alice:GetAttribute("Memos") == 0, "two staff memos lie in the mall and nobody has one yet")
+local firstMemo = sheetParts[1]:GetAttribute("Memo")
+local memoTokens = { alice:GetAttribute("Tokens"), bob:GetAttribute("Tokens") }
+mark = #Mock.sent
+use(alice, sheetParts[1])
+expect(#named("Memo") == 1 and toasted("found a staff memo", mark), "reading a memo picks it up and shares its text")
+expect(alice:GetAttribute("Memos") == 1 and bob:GetAttribute("Memos") == 1, "everyone in the dream collects it")
+expect(alice:GetAttribute("Tokens") == memoTokens[1] + Config.REWARD.memo and bob:GetAttribute("Tokens") == memoTokens[2] + Config.REWARD.memo, "a new memo pays each of them")
+Mock.advance(0.3)
+expect(string.find(ui("Side/Wallet/Revives").Text, "Memos 1/12", 1, true) ~= nil, "the wallet counts the collection: " .. ui("Side/Wallet/Revives").Text)
 expect(#named("NightManager") == 1, "one Night Manager for a small group")
 expect(state:GetAttribute("Modifier") == "" and ui("Top/Tonight").Text == "", "the first dream on a server has no modifier")
 expect(ui("Side/Card").Visible == true, "loyalty card shows inside the dream")
@@ -812,6 +864,11 @@ send(alice, "Product", "Revive1") -- id 0: must not error
 ------------------------------ Round 2: returns, then everyone lost -----------
 Config.FORCE_MODIFIER = "blackout"
 Config.FORCE_OBJECTIVES = { "groceries", "security", "returns" }
+for i = #Config.Memos, 1, -1 do
+	if Config.Memos[i].id ~= firstMemo and #Config.Memos > 2 then
+		table.remove(Config.Memos, i)
+	end
+end
 expect(toasted("Next dream: LEVEL B1", 0), "after an escape the next level is announced")
 Mock.advance(0.5)
 expect(ui("Top/Tonight").Text == "NEXT: LEVEL B1  +25% TOKENS", "the HUD shows the coming level in the lot: " .. ui("Top/Tonight").Text)
@@ -888,6 +945,24 @@ end
 expect(state:GetAttribute("Stamp3") == true and bob:GetAttribute("Tokens") == bobBefore + 19, "three returns earn the stamp, paid at level B1 rates: " .. (bob:GetAttribute("Tokens") - bobBefore))
 Mock.advance(0.3)
 expect(state:GetAttribute("Guide3") == nil, "a finished stamp has no guide marker")
+
+-- Staff memos again: the set is now the one from round 1 and one more.
+local oldSheet, newSheet
+for _, sheetPart in named("Memo") do
+	if sheetPart:GetAttribute("Memo") == firstMemo then
+		oldSheet = sheetPart
+	else
+		newSheet = sheetPart
+	end
+end
+expect(oldSheet ~= nil and newSheet ~= nil and #Config.Memos == 2, "round 2 lays out both memos of the shortened set")
+local beforeOld = bob:GetAttribute("Tokens")
+use(bob, oldSheet)
+expect(bob:GetAttribute("Tokens") == beforeOld and bob:GetAttribute("Memos") == 1, "a memo already in the collection pays nothing")
+mark = #Mock.sent
+use(bob, newSheet)
+expect(bob:GetAttribute("Memos") == 2 and bob:GetAttribute("Tokens") == beforeOld + Config.REWARD.memo + Config.REWARD.memoSet, "the last memo pays the set bonus")
+expect(toasted("has read every staff memo", mark), "finishing the set is announced")
 
 -- Vending machines: one boost each, paid for in Mall Tokens.
 local machineOf = {}
@@ -1124,7 +1199,7 @@ expect(ended == 3 and repeats == 4, "one dream-end event per dream and no repeat
 
 -- Progress was written to the data store.
 local saved = Mock.stores[Config.DATASTORE].data["u_" .. alice.UserId]
-expect(saved ~= nil and saved.escapes == 1 and saved.owned.beam_ice == true and saved.codes.WELCOME == true, "progress is saved")
+expect(saved ~= nil and saved.escapes == 1 and saved.owned.beam_ice == true and saved.codes.WELCOME == true and saved.memos[firstMemo] == true, "progress is saved")
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))
 if #Mock.failures > 0 then

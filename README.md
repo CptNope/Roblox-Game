@@ -60,6 +60,11 @@ Working against you:
   (flashlight to full, 25) and a wind-up toy (the Night Manager comes to the
   machine five seconds later, 30). Nothing is charged unless the boost is
   given. Items and prices are in `Config.Vending`.
+- **Staff memos.** Two sheets of paper lie on corridor floors in every dream,
+  drawn from a set of twelve. Reading one adds it to the collection of
+  everyone in the dream (saved, counted in the wallet) and pays 20 Mall
+  Tokens the first time; the full set pays 300 and a badge. The set is
+  `Config.Memos`; add lines to grow it.
 - **Tonight's special.** After the first dream on a server, each dream may draw
   a modifier: Power Saving (corridor lights off, batteries last longer), Double
   Shift (two Night Managers), Clearance Event (shorter dream, double pay) or
@@ -172,7 +177,7 @@ Not in Roblox Studio. It was checked two ways without it:
    on the client the HUD, shop purchases, promo codes, the keypad and the
    Lost & Found panel, the guide marker, sound hooks, analytics, the
    far-away-prompt checks, and the level going down after an escape and back
-   up after a wipe). About 22,400 checks. The test engine also fails any run
+   up after a wipe). About 22,600 checks. One of them runs the Night Manager on its own: called to a far vending machine it walks there, and on level B4 it covers the same route 8% faster. The test engine also fails any run
    in which a model ends up at an invalid position.
    `python3 tools/run_tests.py /path/to/luau` runs it.
 
@@ -183,10 +188,6 @@ What that cannot tell you: how it looks and sounds, how the character physics
 feel, whether the Night Manager is too fast or too slow for real players, and
 how the HUD is laid out on a real screen (the tests press its buttons, they do
 not look at it).
-
-Not covered by a test: that the Night Manager really moves faster on deeper
-levels (the three multiplications were read, not measured), and that it
-actually walks to a wind-up toy (the sale and the announcement are tested).
 
 Known rough edges: the Night Manager is moved by the server every frame, so it
 may look slightly steppy on a slow connection, and when it chases someone

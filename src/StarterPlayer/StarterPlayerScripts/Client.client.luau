@@ -1047,7 +1047,8 @@ local function refresh()
 	local revives = attr(player, "Revives")
 	local reviveCount: number = if type(revives) == "number" then revives else 0
 	tokensLabel.Text = string.format("%d Mall Tokens", if type(tokens) == "number" then tokens else 0)
-	revivesLabel.Text = string.format("%d Wake-Up Token%s", reviveCount, if reviveCount == 1 then "" else "s")
+	local memoCount = attr(player, "Memos")
+	revivesLabel.Text = string.format("%d Wake-Up Token%s  ·  Memos %d/%d", reviveCount, if reviveCount == 1 then "" else "s", if type(memoCount) == "number" then memoCount else 0, #Config.Memos)
 
 	local battery = attr(player, "Battery")
 	local charge: number = if type(battery) == "number" then battery else 100

@@ -114,6 +114,8 @@ Config.REWARD = {
 	escape = 60,
 	lostItem = 40, -- bonus job: return the reported item to Lost & Found
 	consolation = 5,
+	memo = 20, -- a staff memo this player has not found before
+	memoSet = 300, -- finding the last one
 	dailyBase = 25,
 	dailyStreakBonus = 10, -- per streak day, up to 6
 	vipMultiplier = 2,
@@ -145,6 +147,7 @@ local badges: { [string]: number } = {
 	Rescuer = 0, -- claimed someone from Lost & Found
 	CustomerService = 0, -- was helped by the Night Manager
 	Basement = 0, -- woke up from level B2 or deeper
+	Archivist = 0, -- found every staff memo
 }
 Config.Badges = badges
 
@@ -152,6 +155,28 @@ Config.Badges = badges
 Config.LEADERBOARD_STORE = "Evermall_Escapes_v1"
 Config.LEADERBOARD_REFRESH = 90
 Config.REVIVE_TOKEN_COST = 150 -- Mall Tokens for one wake-up token
+
+-- Staff memos: collectibles. Two lie on corridor floors in every dream, picked
+-- at random, and everyone in the dream gets credit when one is found. A
+-- player's collection is saved; finding them all pays Config.REWARD.memoSet.
+-- Add lines to grow the set (keep the ids, they are what is saved).
+export type Memo = { id: string, text: string }
+local memos: { Memo } = {
+	{ id = "m01", text = "Staff are reminded that the mall has always had seven exits. Do not count them." },
+	{ id = "m02", text = "If a mannequin is facing you, it was already facing you." },
+	{ id = "m03", text = "The food court has moved. Please stop asking where." },
+	{ id = "m04", text = "Lost children go to Lost & Found. Lost adults stay there." },
+	{ id = "m05", text = "The Night Manager is not a member of staff. Staff are asked not to check." },
+	{ id = "m06", text = "Closing time is twelve minutes after you arrive. It always has been." },
+	{ id = "m07", text = "Do not answer the pay phones. (Revised: answer the pay phones.)" },
+	{ id = "m08", text = "Level 2 is closed for refurbishment. There is no Level 2." },
+	{ id = "m09", text = "The fountain was removed in 1994. Please do not throw coins into it." },
+	{ id = "m10", text = "Loyalty cards are non-transferable. So are cardholders." },
+	{ id = "m11", text = "All sales are final. All customers are final." },
+	{ id = "m12", text = "You are dreaming. This is not company policy. Go back to sleep." },
+}
+Config.Memos = memos
+Config.MEMOS_PER_DREAM = 2
 
 -- Vending machines stand in the corridors of every dream and sell one boost
 -- each for Mall Tokens. They give tokens something to be spent on in play.

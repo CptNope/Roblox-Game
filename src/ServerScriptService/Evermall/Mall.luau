@@ -28,6 +28,8 @@ export type Hatch = { store: string, part: Part, light: PointLight, prompt: Prox
 export type Station = { part: Part, light: Part, prompt: ProximityPrompt, hint: string }
 -- A vending machine: which Config.Vending item it sells, and its prompt.
 export type Vendor = { item: Config.Vend, part: Part, prompt: ProximityPrompt }
+-- A staff memo lying on the floor.
+export type MemoSheet = { memo: Config.Memo, part: Part, prompt: ProximityPrompt }
 export type Built = {
 	folder: Folder,
 	layout: Layout.MallLayout,
@@ -54,6 +56,7 @@ export type Built = {
 	parcels: { LostItem },
 	hatches: { Hatch },
 	vending: { Vendor },
+	memos: { MemoSheet },
 	cartPos: Vector3,
 	phones: { Station },
 	timeclocks: { Station },
@@ -215,6 +218,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 	local lostItems: { LostItem } = {}
 	local parcels: { LostItem } = {}
 	local vending: { Vendor } = {}
+	local memos: { MemoSheet } = {}
 	local hatches: { Hatch } = {}
 	local phones: { Station } = {}
 	local timeclocks: { Station } = {}
@@ -536,6 +540,21 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 			Build.light(front, item.color, 0.7, 12, false)
 			local buy = Build.prompt(body, string.format("Buy (%d Mall Tokens)", item.cost), item.name, 0.5, 9)
 			table.insert(vending, { item = item, part = body, prompt = buy })
+		end
+
+		-- Staff memos: sheets of paper on the floor of the next corridor cells.
+		local sheets = table.clone(Config.Memos)
+		Layout.shuffle(sheets, rng :: any)
+		for i = 1, math.min(Config.MEMOS_PER_DREAM, #sheets) do
+			local c = spots[#Config.LostItems + 6 + #Config.Vending + i]
+			local corner = CORNERS[rng:NextInteger(1, #CORNERS)]
+			local pos = originOf(c) + corner * (4 / 13) + Vector3.new(0, 0.12, 0)
+			local sheet = Build.neon(folder, "Memo", Vector3.new(1.7, 0.08, 2.2), CFrame.new(pos) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), Color3.fromRGB(240, 236, 220))
+			sheet.CanCollide = false
+			sheet:SetAttribute("Memo", sheets[i].id)
+			Build.light(sheet, Color3.fromRGB(240, 236, 220), 0.5, 8, false)
+			local read = Build.prompt(sheet, "Read", "Staff memo", 0, 8)
+			table.insert(memos, { memo = sheets[i], part = sheet, prompt = read })
 		end
 
 		-- Time clocks stand at the four corner junctions, so punching them all means crossing the mall.
@@ -893,6 +912,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		parcels = parcels,
 		hatches = hatches,
 		vending = vending,
+		memos = memos,
 		cartPos = cartPos,
 		phones = phones,
 		timeclocks = timeclocks,

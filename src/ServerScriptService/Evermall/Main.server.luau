@@ -1054,6 +1054,32 @@ local function startRound(): Round
 		end)
 	end
 
+	-- Staff memos: whoever reads one, everyone in the dream collects it.
+	for _, sheet in mall.memos do
+		on(sheet.prompt, function(player: Player)
+			if not active(player) or not sheet.part.Parent then
+				return
+			end
+			sheet.part:Destroy()
+			toast(nil, string.format("%s found a staff memo: \"%s\"", player.DisplayName, sheet.memo.text), "tip")
+			for other, value in status do
+				if value == "Active" then
+					local new, complete = Data.memo(other, sheet.memo.id)
+					if new then
+						local got = Data.reward(other, Config.REWARD.memo)
+						local have = other:GetAttribute("Memos")
+						toast(other, string.format("New memo for your collection: %d of %d. (+%d Mall Tokens)", if type(have) == "number" then have else 0, #Config.Memos, got), "good")
+					end
+					if complete then
+						Data.badge(other, "Archivist")
+						local bonus = Data.reward(other, Config.REWARD.memoSet)
+						toast(nil, string.format("%s has read every staff memo. (+%d Mall Tokens)", other.DisplayName, bonus), "good")
+					end
+				end
+			end
+		end)
+	end
+
 	-- Vending machines: boosts for Mall Tokens. Nothing is charged unless the boost is given.
 	for _, machine in mall.vending do
 		on(machine.prompt, function(player: Player)

@@ -128,6 +128,8 @@ Config.REWARD = {
 	escape = 60,
 	lostItem = 40, -- bonus job: return the reported item to Lost & Found
 	consolation = 5,
+	memo = 20, -- a staff memo this player has not found before
+	memoSet = 300, -- finding the last one
 	dailyBase = 25,
 	dailyStreakBonus = 10, -- per streak day, up to 6
 	vipMultiplier = 2,
@@ -159,6 +161,7 @@ local badges: { [string]: number } = {
 	Rescuer = 0, -- claimed someone from Lost & Found
 	CustomerService = 0, -- was helped by the Night Manager
 	Basement = 0, -- woke up from level B2 or deeper
+	Archivist = 0, -- found every staff memo
 }
 Config.Badges = badges
 
@@ -166,6 +169,28 @@ Config.Badges = badges
 Config.LEADERBOARD_STORE = "Evermall_Escapes_v1"
 Config.LEADERBOARD_REFRESH = 90
 Config.REVIVE_TOKEN_COST = 150 -- Mall Tokens for one wake-up token
+
+-- Staff memos: collectibles. Two lie on corridor floors in every dream, picked
+-- at random, and everyone in the dream gets credit when one is found. A
+-- player's collection is saved; finding them all pays Config.REWARD.memoSet.
+-- Add lines to grow the set (keep the ids, they are what is saved).
+export type Memo = { id: string, text: string }
+local memos: { Memo } = {
+	{ id = "m01", text = "Staff are reminded that the mall has always had seven exits. Do not count them." },
+	{ id = "m02", text = "If a mannequin is facing you, it was already facing you." },
+	{ id = "m03", text = "The food court has moved. Please stop asking where." },
+	{ id = "m04", text = "Lost children go to Lost & Found. Lost adults stay there." },
+	{ id = "m05", text = "The Night Manager is not a member of staff. Staff are asked not to check." },
+	{ id = "m06", text = "Closing time is twelve minutes after you arrive. It always has been." },
+	{ id = "m07", text = "Do not answer the pay phones. (Revised: answer the pay phones.)" },
+	{ id = "m08", text = "Level 2 is closed for refurbishment. There is no Level 2." },
+	{ id = "m09", text = "The fountain was removed in 1994. Please do not throw coins into it." },
+	{ id = "m10", text = "Loyalty cards are non-transferable. So are cardholders." },
+	{ id = "m11", text = "All sales are final. All customers are final." },
+	{ id = "m12", text = "You are dreaming. This is not company policy. Go back to sleep." },
+}
+Config.Memos = memos
+Config.MEMOS_PER_DREAM = 2
 
 -- Vending machines stand in the corridors of every dream and sell one boost
 -- each for Mall Tokens. They give tokens something to be spent on in play.
@@ -881,6 +906,7 @@ export type Profile = {
 	streak: number,
 	receipts: { string },
 	codes: { [string]: boolean },
+	memos: { [string]: boolean },
 	funnel: number, -- highest onboarding step already reported
 	taskDay: number,
 	taskProgress: { [string]: number },
@@ -930,6 +956,7 @@ local function defaultProfile(): Profile
 		streak = 0,
 		receipts = {},
 		codes = {},
+		memos = {},
 		funnel = 0,
 		taskDay = 0,
 		taskProgress = {},
@@ -981,6 +1008,13 @@ local function sanitize(raw: any): Profile
 		for code, used in raw.codes do
 			if type(code) == "string" and used == true then
 				p.codes[code] = true
+			end
+		end
+	end
+	if type(raw.memos) == "table" then
+		for id, found in raw.memos do
+			if type(id) == "string" and found == true then
+				p.memos[id] = true
 			end
 		end
 	end
@@ -1070,6 +1104,13 @@ function Data.sync(player: Player)
 	player:SetAttribute("Escapes", profile.escapes)
 	player:SetAttribute("Dreams", profile.dreams)
 	player:SetAttribute("Deepest", profile.deepest)
+	local memoCount = 0
+	for _, memo in Config.Memos do
+		if profile.memos[memo.id] then
+			memoCount += 1
+		end
+	end
+	player:SetAttribute("Memos", memoCount)
 	player:SetAttribute("Beam", profile.beam)
 	player:SetAttribute("Title", profile.title)
 	player:SetAttribute("Trail", profile.trail)
@@ -1296,6 +1337,25 @@ function Data.recordEscape(player: Player)
 		unlockEarned(player, profile)
 		Data.sync(player)
 	end
+end
+
+-- Add a staff memo to the player's collection. Returns whether it was new to
+-- them, and whether it completed the set.
+function Data.memo(player: Player, id: string): (boolean, boolean)
+	local profile = profiles[player]
+	if not profile or profile.memos[id] then
+		return false, false
+	end
+	profile.memos[id] = true
+	local complete = true
+	for _, memo in Config.Memos do
+		if not profile.memos[memo.id] then
+			complete = false
+			break
+		end
+	end
+	Data.sync(player)
+	return true, complete
 end
 
 -- Remember the deepest level this player has woken up from.
@@ -2764,6 +2824,32 @@ local function startRound(): Round
 		end)
 	end
 
+	-- Staff memos: whoever reads one, everyone in the dream collects it.
+	for _, sheet in mall.memos do
+		on(sheet.prompt, function(player: Player)
+			if not active(player) or not sheet.part.Parent then
+				return
+			end
+			sheet.part:Destroy()
+			toast(nil, string.format("%s found a staff memo: \"%s\"", player.DisplayName, sheet.memo.text), "tip")
+			for other, value in status do
+				if value == "Active" then
+					local new, complete = Data.memo(other, sheet.memo.id)
+					if new then
+						local got = Data.reward(other, Config.REWARD.memo)
+						local have = other:GetAttribute("Memos")
+						toast(other, string.format("New memo for your collection: %d of %d. (+%d Mall Tokens)", if type(have) == "number" then have else 0, #Config.Memos, got), "good")
+					end
+					if complete then
+						Data.badge(other, "Archivist")
+						local bonus = Data.reward(other, Config.REWARD.memoSet)
+						toast(nil, string.format("%s has read every staff memo. (+%d Mall Tokens)", other.DisplayName, bonus), "good")
+					end
+				end
+			end
+		end)
+	end
+
 	-- Vending machines: boosts for Mall Tokens. Nothing is charged unless the boost is given.
 	for _, machine in mall.vending do
 		on(machine.prompt, function(player: Player)
@@ -3389,6 +3475,8 @@ export type Hatch = { store: string, part: Part, light: PointLight, prompt: Prox
 export type Station = { part: Part, light: Part, prompt: ProximityPrompt, hint: string }
 -- A vending machine: which Config.Vending item it sells, and its prompt.
 export type Vendor = { item: Config.Vend, part: Part, prompt: ProximityPrompt }
+-- A staff memo lying on the floor.
+export type MemoSheet = { memo: Config.Memo, part: Part, prompt: ProximityPrompt }
 export type Built = {
 	folder: Folder,
 	layout: Layout.MallLayout,
@@ -3415,6 +3503,7 @@ export type Built = {
 	parcels: { LostItem },
 	hatches: { Hatch },
 	vending: { Vendor },
+	memos: { MemoSheet },
 	cartPos: Vector3,
 	phones: { Station },
 	timeclocks: { Station },
@@ -3576,6 +3665,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 	local lostItems: { LostItem } = {}
 	local parcels: { LostItem } = {}
 	local vending: { Vendor } = {}
+	local memos: { MemoSheet } = {}
 	local hatches: { Hatch } = {}
 	local phones: { Station } = {}
 	local timeclocks: { Station } = {}
@@ -3897,6 +3987,21 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 			Build.light(front, item.color, 0.7, 12, false)
 			local buy = Build.prompt(body, string.format("Buy (%d Mall Tokens)", item.cost), item.name, 0.5, 9)
 			table.insert(vending, { item = item, part = body, prompt = buy })
+		end
+
+		-- Staff memos: sheets of paper on the floor of the next corridor cells.
+		local sheets = table.clone(Config.Memos)
+		Layout.shuffle(sheets, rng :: any)
+		for i = 1, math.min(Config.MEMOS_PER_DREAM, #sheets) do
+			local c = spots[#Config.LostItems + 6 + #Config.Vending + i]
+			local corner = CORNERS[rng:NextInteger(1, #CORNERS)]
+			local pos = originOf(c) + corner * (4 / 13) + Vector3.new(0, 0.12, 0)
+			local sheet = Build.neon(folder, "Memo", Vector3.new(1.7, 0.08, 2.2), CFrame.new(pos) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), Color3.fromRGB(240, 236, 220))
+			sheet.CanCollide = false
+			sheet:SetAttribute("Memo", sheets[i].id)
+			Build.light(sheet, Color3.fromRGB(240, 236, 220), 0.5, 8, false)
+			local read = Build.prompt(sheet, "Read", "Staff memo", 0, 8)
+			table.insert(memos, { memo = sheets[i], part = sheet, prompt = read })
 		end
 
 		-- Time clocks stand at the four corner junctions, so punching them all means crossing the mall.
@@ -4254,6 +4359,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		parcels = parcels,
 		hatches = hatches,
 		vending = vending,
+		memos = memos,
 		cartPos = cartPos,
 		phones = phones,
 		timeclocks = timeclocks,
@@ -5644,7 +5750,8 @@ local function refresh()
 	local revives = attr(player, "Revives")
 	local reviveCount: number = if type(revives) == "number" then revives else 0
 	tokensLabel.Text = string.format("%d Mall Tokens", if type(tokens) == "number" then tokens else 0)
-	revivesLabel.Text = string.format("%d Wake-Up Token%s", reviveCount, if reviveCount == 1 then "" else "s")
+	local memoCount = attr(player, "Memos")
+	revivesLabel.Text = string.format("%d Wake-Up Token%s  ·  Memos %d/%d", reviveCount, if reviveCount == 1 then "" else "s", if type(memoCount) == "number" then memoCount else 0, #Config.Memos)
 
 	local battery = attr(player, "Battery")
 	local charge: number = if type(battery) == "number" then battery else 100

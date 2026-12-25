@@ -29,6 +29,7 @@ export type Profile = {
 	streak: number,
 	receipts: { string },
 	codes: { [string]: boolean },
+	memos: { [string]: boolean },
 	funnel: number, -- highest onboarding step already reported
 	taskDay: number,
 	taskProgress: { [string]: number },
@@ -78,6 +79,7 @@ local function defaultProfile(): Profile
 		streak = 0,
 		receipts = {},
 		codes = {},
+		memos = {},
 		funnel = 0,
 		taskDay = 0,
 		taskProgress = {},
@@ -129,6 +131,13 @@ local function sanitize(raw: any): Profile
 		for code, used in raw.codes do
 			if type(code) == "string" and used == true then
 				p.codes[code] = true
+			end
+		end
+	end
+	if type(raw.memos) == "table" then
+		for id, found in raw.memos do
+			if type(id) == "string" and found == true then
+				p.memos[id] = true
 			end
 		end
 	end
@@ -218,6 +227,13 @@ function Data.sync(player: Player)
 	player:SetAttribute("Escapes", profile.escapes)
 	player:SetAttribute("Dreams", profile.dreams)
 	player:SetAttribute("Deepest", profile.deepest)
+	local memoCount = 0
+	for _, memo in Config.Memos do
+		if profile.memos[memo.id] then
+			memoCount += 1
+		end
+	end
+	player:SetAttribute("Memos", memoCount)
 	player:SetAttribute("Beam", profile.beam)
 	player:SetAttribute("Title", profile.title)
 	player:SetAttribute("Trail", profile.trail)
@@ -444,6 +460,25 @@ function Data.recordEscape(player: Player)
 		unlockEarned(player, profile)
 		Data.sync(player)
 	end
+end
+
+-- Add a staff memo to the player's collection. Returns whether it was new to
+-- them, and whether it completed the set.
+function Data.memo(player: Player, id: string): (boolean, boolean)
+	local profile = profiles[player]
+	if not profile or profile.memos[id] then
+		return false, false
+	end
+	profile.memos[id] = true
+	local complete = true
+	for _, memo in Config.Memos do
+		if not profile.memos[memo.id] then
+			complete = false
+			break
+		end
+	end
+	Data.sync(player)
+	return true, complete
 end
 
 -- Remember the deepest level this player has woken up from.
