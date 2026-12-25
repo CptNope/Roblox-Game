@@ -67,6 +67,22 @@ Config.TIMECLOCK_SECONDS = 75
 Config.BATTERY_SECONDS = 200 -- a full battery lasts this long switched on
 Config.BATTERY_PICKUP = 50
 
+-- Going deeper. Every dream somebody wakes up from sends this server's next
+-- dream one level further down; a dream nobody wakes from goes back to the
+-- ground floor. Deeper levels pay more and are harder.
+Config.DEPTH = {
+	max = 4, -- B4 is the deepest level
+	rewardPerLevel = 0.25, -- +25% Mall Tokens per level
+	speedPerLevel = 0.02, -- the Night Manager patrols and chases 2% faster per level (still slower than a player)
+	shiftPerLevel = 0.1, -- the mall rearranges 10% sooner per level
+	dimPerLevel = 0.08, -- the lights are 8% dimmer per level
+	badgeAt = 2, -- waking up from this level or deeper earns the Basement badge
+}
+Config.FORCE_DEPTH = -1 -- 0 to 4 pins every dream to that level (events, testing); -1 is normal play
+function Config.levelName(depth: number): string
+	return if depth <= 0 then "GROUND FLOOR" else "LEVEL B" .. tostring(depth)
+end
+
 -- The Night Manager
 Config.MANAGER = {
 	patrolSpeed = 9,
@@ -139,6 +155,7 @@ local badges: { [string]: number } = {
 	Sleepwalker = 0, -- woke up 10 times
 	Rescuer = 0, -- claimed someone from Lost & Found
 	CustomerService = 0, -- was helped by the Night Manager
+	Basement = 0, -- woke up from level B2 or deeper
 }
 Config.Badges = badges
 
@@ -607,14 +624,18 @@ function Layout.pickClosedGates(layout: MallLayout, rng: Rng, count: number): { 
 	for _, g in layout.gates do
 		table.insert(edges, g.edge)
 	end
-	for _ = 1, 40 do
-		Layout.shuffle(edges, rng)
-		local closed: { [string]: boolean } = {}
-		for i = 1, math.min(count, #edges) do
-			closed[edges[i]] = true
-		end
-		if Layout.corridorsConnected(layout, closed) then
-			return closed
+	-- If that many cannot be closed without cutting the corridors apart, close
+	-- as many as can be.
+	for wanted = math.min(count, #edges), 1, -1 do
+		for _ = 1, 40 do
+			Layout.shuffle(edges, rng)
+			local closed: { [string]: boolean } = {}
+			for i = 1, wanted do
+				closed[edges[i]] = true
+			end
+			if Layout.corridorsConnected(layout, closed) then
+				return closed
+			end
 		end
 	end
 	return {}
@@ -835,6 +856,7 @@ export type Profile = {
 	trail: string,
 	escapes: number,
 	dreams: number,
+	deepest: number,
 	lastDay: number,
 	streak: number,
 	receipts: { string },
@@ -883,6 +905,7 @@ local function defaultProfile(): Profile
 		trail = "trail_none",
 		escapes = 0,
 		dreams = 0,
+		deepest = 0,
 		lastDay = 0,
 		streak = 0,
 		receipts = {},
@@ -913,7 +936,7 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "lastDay", "streak", "funnel", "taskDay" } do
+	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
@@ -1025,6 +1048,8 @@ function Data.sync(player: Player)
 	player:SetAttribute("Tokens", profile.tokens)
 	player:SetAttribute("Revives", profile.revives)
 	player:SetAttribute("Escapes", profile.escapes)
+	player:SetAttribute("Dreams", profile.dreams)
+	player:SetAttribute("Deepest", profile.deepest)
 	player:SetAttribute("Beam", profile.beam)
 	player:SetAttribute("Title", profile.title)
 	player:SetAttribute("Trail", profile.trail)
@@ -1249,6 +1274,15 @@ function Data.recordEscape(player: Player)
 	if profile then
 		profile.escapes += 1
 		unlockEarned(player, profile)
+		Data.sync(player)
+	end
+end
+
+-- Remember the deepest level this player has woken up from.
+function Data.recordDepth(player: Player, level: number)
+	local profile = profiles[player]
+	if profile and level > profile.deepest then
+		profile.deepest = level
 		Data.sync(player)
 	end
 end
@@ -1696,6 +1730,7 @@ type Round = {
 	rewardScale: number,
 	drainScale: number,
 	shiftScale: number,
+	depth: number,
 	entered: { [Player]: boolean },
 	sleeperUsed: { [Player]: boolean },
 	immuneUntil: { [Player]: number },
@@ -1724,6 +1759,11 @@ local round: Round? = nil
 local status: { [Player]: string } = {} -- "Lobby" | "Active" | "Lost" | "Escaped"
 local lastAction: { [Player]: number } = {}
 local dreamsRun = 0
+local depth = 0 -- how far down this server's next dream is (see Config.DEPTH)
+local function nextDepth(): number
+	return if Config.FORCE_DEPTH >= 0 then math.min(Config.FORCE_DEPTH, Config.DEPTH.max) else depth
+end
+state:SetAttribute("Depth", nextDepth())
 
 local TIPS = {
 	"Tip: press F for your flashlight. It helps you see, and it helps the Night Manager see you.",
@@ -1917,6 +1957,10 @@ local function escape(player: Player, r: Round)
 	local escapes = player:GetAttribute("Escapes")
 	if type(escapes) == "number" and escapes >= 10 then
 		Data.badge(player, "Sleepwalker")
+	end
+	Data.recordDepth(player, r.depth)
+	if r.depth >= Config.DEPTH.badgeAt then
+		Data.badge(player, "Basement")
 	end
 	local got = Data.reward(player, Config.REWARD.escape * r.rewardScale)
 	net:FireClient(player, "Fade", "You wake up in your car.")
@@ -2274,9 +2318,25 @@ local function startRound(): Round
 	local mall = Mall.build(rng:NextInteger(1, 2000000000), chosen)
 	local modifier = pickModifier()
 	dreamsRun += 1
-	local managers = { Manager.spawn(mall, "4,0", canTarget, onCaught) }
+
+	-- Deeper levels: faster Night Manager, quicker shifts, dimmer lights, better pay.
+	-- (The shutter count stays the same: closing a fifth always cuts the corridors apart.)
+	local level = nextDepth()
+	local deep = Config.DEPTH
+	local speedScale = 1 + level * deep.speedPerLevel
+	local shiftScale = (if modifier.id == "stocktake" then 0.5 else 1) * math.max(0.5, 1 - level * deep.shiftPerLevel)
+	if level > 0 then
+		local dim = math.max(0.4, 1 - level * deep.dimPerLevel)
+		for _, item in mall.folder:GetDescendants() do
+			if item:IsA("PointLight") then
+				item.Brightness *= dim
+			end
+		end
+	end
+
+	local managers = { Manager.spawn(mall, "4,0", canTarget, onCaught, speedScale) }
 	if #Players:GetPlayers() >= Config.MANAGER.secondAt or modifier.id == "doubleshift" then
-		table.insert(managers, Manager.spawn(mall, "6,6", canTarget, onCaught))
+		table.insert(managers, Manager.spawn(mall, "6,6", canTarget, onCaught, speedScale))
 	end
 
 	local names: { string } = {}
@@ -2306,9 +2366,10 @@ local function startRound(): Round
 		endsAt = now + Config.ROUND_LENGTH * (if modifier.id == "clearance" then 0.75 else 1),
 		startedAt = now,
 		modifier = modifier.id,
-		rewardScale = if modifier.id == "clearance" then 2 else 1,
+		rewardScale = (if modifier.id == "clearance" then 2 else 1) * (1 + level * deep.rewardPerLevel),
 		drainScale = if modifier.id == "blackout" then 0.6 else 1,
-		shiftScale = if modifier.id == "stocktake" then 0.5 else 1,
+		shiftScale = shiftScale,
+		depth = level,
 		entered = {},
 		sleeperUsed = {},
 		immuneUntil = {},
@@ -2325,7 +2386,7 @@ local function startRound(): Round
 		mannequinRest = {},
 		bonusDone = false,
 		codeCooldown = {},
-		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX) * (if modifier.id == "stocktake" then 0.5 else 1),
+		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX) * shiftScale,
 		nextAnnouncement = now + 40,
 		emptySince = nil,
 		anyEscaped = false,
@@ -2348,6 +2409,14 @@ local function startRound(): Round
 	state:SetAttribute("Cart", "")
 	state:SetAttribute("List", table.concat(riddles, "\n"))
 	state:SetAttribute("Modifier", modifier.name)
+	state:SetAttribute("Depth", level)
+	if level > 0 then
+		task.delay(2, function()
+			if round == r and not r.over then
+				toast(nil, string.format("%s. The escalator only went down. (+%d%% Mall Tokens)", Config.levelName(level), math.floor(level * deep.rewardPerLevel * 100 + 0.5)), "pa")
+			end
+		end)
+	end
 	if modifier.id ~= "none" then
 		task.delay(5, function()
 			if round == r and not r.over then
@@ -2663,6 +2732,37 @@ local function update(r: Round, dt: number): string?
 	state:SetAttribute("ManagerPos2", if second then second.position() else nil)
 	creep(r, dt)
 
+	-- Guide markers: where each unfinished stamp is handed in (never where its
+	-- hidden pieces are), and the exit once it is open. The client decides
+	-- whether to show them; new players get them by default.
+	for i, kind in r.objectives do
+		local where: Vector3? = nil
+		if not r.stamps[i] then
+			if kind == "groceries" then
+				local till = r.mall.registers[1].Parent
+				where = if till and till:IsA("BasePart") then till.Position else nil
+			elseif kind == "security" then
+				local desk = r.mall.stampDesk.Parent
+				where = if r.unlocked and desk and desk:IsA("BasePart") then desk.Position else r.mall.keypadPos
+			elseif kind == "fuses" then
+				local box = r.mall.breaker.Parent
+				where = if box and box:IsA("BasePart") then box.Position else nil
+			elseif kind == "phones" then
+				local ringing = r.ringing
+				where = if ringing then ringing.part.Position else nil
+			elseif kind == "timeclock" then
+				for _, clock in r.mall.timeclocks do
+					if not r.punched[clock] then
+						where = clock.part.Position
+						break
+					end
+				end
+			end
+		end
+		state:SetAttribute("Guide" .. tostring(i), where)
+	end
+	state:SetAttribute("GuideExit", if r.exitOpen then r.mall.exitTrigger.Position else nil)
+
 	local activeCount, lostCount = 0, 0
 	for player, value in status do
 		if value == "Active" then
@@ -2766,6 +2866,17 @@ local function finish(r: Round, reason: string)
 	state:SetAttribute("Phase", "Results")
 	state:SetAttribute("GraceEndsAt", 0)
 	toast(nil, message, if reason == "escaped" then "good" else "bad")
+
+	-- Somebody woke up: the next dream is one level further down. Nobody did:
+	-- back to the ground floor.
+	depth = if r.anyEscaped then math.min(r.depth + 1, Config.DEPTH.max) else 0
+	local coming = nextDepth()
+	state:SetAttribute("Depth", coming)
+	if coming > r.depth then
+		toast(nil, "Next dream: " .. Config.levelName(coming) .. ".", "pa")
+	elseif coming < r.depth then
+		toast(nil, "Next dream: back on the " .. string.lower(Config.levelName(coming)) .. ".", "pa")
+	end
 
 	local stampCount = 0
 	for _, done in r.stamps do
@@ -3051,7 +3162,8 @@ while true do
 	local opensAt = workspace:GetServerTimeNow() + Config.INTERMISSION
 	state:SetAttribute("EndsAt", opensAt)
 	while workspace:GetServerTimeNow() < opensAt do
-		lobby.status.Text = string.format("DOORS OPEN IN %d", math.max(0, math.ceil(opensAt - workspace:GetServerTimeNow())))
+		state:SetAttribute("Depth", nextDepth())
+		lobby.status.Text = string.format("%sDOORS OPEN IN %d", if nextDepth() > 0 then Config.levelName(nextDepth()) .. " · " else "", math.max(0, math.ceil(opensAt - workspace:GetServerTimeNow())))
 		task.wait(0.5)
 	end
 
@@ -3980,10 +4092,12 @@ function Manager.spawn(
 	mall: Mall.Built,
 	startKey: string,
 	canTarget: (player: Player) -> boolean,
-	onCatch: (player: Player) -> ()
+	onCatch: (player: Player) -> (),
+	speedScale: number?
 ): Handle
 	local layout = mall.layout
 	local settings = Config.MANAGER
+	local scale = speedScale or 1 -- patrol and chase only; the exit sprint is not scaled
 	local rng = Random.new()
 
 	local function centerOf(key: string): Vector3
@@ -4165,13 +4279,13 @@ function Manager.spawn(
 			think(now)
 		end
 
-		local speed = settings.patrolSpeed
+		local speed = settings.patrolSpeed * scale
 		if state == "chase" then
-			speed = if boosted then settings.exitSpeed else settings.chaseSpeed
+			speed = if boosted then settings.exitSpeed else settings.chaseSpeed * scale
 		elseif state == "investigate" then
-			speed = settings.chaseSpeed
+			speed = settings.chaseSpeed * scale
 		elseif boosted then
-			speed = settings.patrolSpeed + 3
+			speed = settings.patrolSpeed * scale + 3
 		end
 
 		local goal = waypoints[1]
@@ -4468,6 +4582,99 @@ listLabel.Name = "List"
 local bonusLabel = text(card, UDim2.new(1, -24, 0, 52), UDim2.fromOffset(12, 262), "", 13, GOLD)
 bonusLabel.TextYAlignment = Enum.TextYAlignment.Top
 bonusLabel.Name = "Bonus"
+
+-- Guide: one on-screen marker pointing at the nearest place a stamp is handed
+-- in. On by default for a player's first few dreams; the button turns it off.
+local guideChoice: boolean? = nil -- nil until the player presses the button
+local guideButton = button(card, UDim2.fromOffset(96, 22), UDim2.new(1, -108, 0, 8), "GUIDE: ON", PALE)
+guideButton.Name = "GuideButton"
+guideButton.TextSize = 12
+local guideMarker = Instance.new("TextLabel")
+guideMarker.Name = "Guide"
+guideMarker.Size = UDim2.fromOffset(150, 40)
+guideMarker.AnchorPoint = Vector2.new(0.5, 0.5)
+guideMarker.BackgroundColor3 = BG
+guideMarker.BackgroundTransparency = 0.25
+guideMarker.BorderSizePixel = 0
+guideMarker.TextColor3 = PALE
+guideMarker.TextSize = 13
+guideMarker.Font = Enum.Font.GothamBold
+guideMarker.Visible = false
+round(guideMarker, 6)
+guideMarker.Parent = gui
+
+local GUIDE_NAMES: { [string]: string } = {
+	groceries = "REGISTER",
+	security = "SECURITY",
+	fuses = "BREAKER",
+	phones = "PHONE",
+	timeclock = "TIME CLOCK",
+}
+local function guideOn(): boolean
+	if guideChoice ~= nil then
+		return guideChoice
+	end
+	local dreams = player:GetAttribute("Dreams")
+	return type(dreams) ~= "number" or dreams <= 3
+end
+guideButton.MouseButton1Click:Connect(function()
+	guideChoice = not guideOn()
+end)
+
+-- Called every frame: keep the marker over its target, or pinned to the screen
+-- edge in the target's direction when it is off screen or behind the camera.
+local function updateGuide()
+	local camera = workspace.CurrentCamera
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	local on = guideOn()
+	guideButton.Text = if on then "GUIDE: ON" else "GUIDE: OFF"
+	if not (on and camera and root and root:IsA("BasePart") and player:GetAttribute("Status") == "Active" and state:GetAttribute("Phase") == "Dream") then
+		guideMarker.Visible = false
+		return
+	end
+	local target: Vector3? = nil
+	local name = ""
+	local exit = state:GetAttribute("GuideExit")
+	if typeof(exit) == "Vector3" then
+		target = exit
+		name = "EXIT"
+	else
+		local best = math.huge
+		for i = 1, 3 do
+			local pos = state:GetAttribute("Guide" .. tostring(i))
+			local kind = state:GetAttribute("Obj" .. tostring(i))
+			if typeof(pos) == "Vector3" and type(kind) == "string" then
+				local distance = (pos - root.Position).Magnitude
+				if distance < best then
+					best = distance
+					target = pos
+					name = GUIDE_NAMES[kind] or "STAMP"
+				end
+			end
+		end
+	end
+	if not target then
+		guideMarker.Visible = false
+		return
+	end
+	local view = camera.ViewportSize
+	local point, onScreen = camera:WorldToViewportPoint(target + Vector3.new(0, 5, 0))
+	local x, y = point.X, point.Y
+	if not onScreen or point.Z < 0 then
+		-- Off screen: push the marker out to the edge along the direction to the target.
+		local dx, dy = x - view.X / 2, y - view.Y / 2
+		if point.Z < 0 then
+			dx, dy = -dx, -dy
+		end
+		local length = math.max(math.sqrt(dx * dx + dy * dy), 1)
+		x = view.X / 2 + dx / length * view.X * 0.42
+		y = view.Y / 2 + dy / length * view.Y * 0.38
+	end
+	guideMarker.Position = UDim2.fromOffset(math.clamp(x, 90, view.X - 90), math.clamp(y, 110, view.Y - 90))
+	guideMarker.Text = string.format("%s\n%d studs", name, math.floor((target - root.Position).Magnitude))
+	guideMarker.Visible = true
+end
 
 local wallet = panel(side, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, 0), Vector2.new(0, 0), false)
 local tokensLabel = text(wallet, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "0 Mall Tokens", 15, GOLD)
@@ -5104,8 +5311,18 @@ local function refresh()
 		clockLabel.TextColor3 = DIM
 	end
 
+	-- Under the clock: how deep this dream is, and tonight's modifier.
 	local tonight = attr(state, "Modifier")
-	tonightLabel.Text = if phase == "Dream" and type(tonight) == "string" and tonight ~= "" then "TONIGHT: " .. string.upper(tonight) else ""
+	local level = attr(state, "Depth")
+	local lines: { string } = {}
+	if type(level) == "number" and level > 0 then
+		local bonus = math.floor(level * Config.DEPTH.rewardPerLevel * 100 + 0.5)
+		table.insert(lines, string.format("%s%s  +%d%% TOKENS", if phase == "Dream" then "" else "NEXT: ", Config.levelName(level), bonus))
+	end
+	if phase == "Dream" and type(tonight) == "string" and tonight ~= "" then
+		table.insert(lines, "TONIGHT: " .. string.upper(tonight))
+	end
+	tonightLabel.Text = table.concat(lines, "  ·  ")
 
 	-- Stop watching a teammate once we are back in play or they are out of it.
 	local watched = watching
@@ -5181,9 +5398,9 @@ local function refresh()
 	revivesLabel.Text = string.format("%d Wake-Up Token%s", reviveCount, if reviveCount == 1 then "" else "s")
 
 	local battery = attr(player, "Battery")
-	local level: number = if type(battery) == "number" then battery else 100
-	batteryFill.Size = UDim2.fromScale(math.clamp(level / 100, 0, 1), 1)
-	batteryFill.BackgroundColor3 = if level < 25 then BAD else GOOD
+	local charge: number = if type(battery) == "number" then battery else 100
+	batteryFill.Size = UDim2.fromScale(math.clamp(charge / 100, 0, 1), 1)
+	batteryFill.BackgroundColor3 = if charge < 25 then BAD else GOOD
 	flashButton.BackgroundColor3 = if attr(player, "FlashOn") == true then GOLD else INK
 
 	local lost = phase == "Dream" and status == "Lost"
@@ -5250,6 +5467,8 @@ RunService.RenderStepped:Connect(function(dt: number)
 		nextThump = os.clock() + 1.2 - 0.8 * strength
 		play("Thump", 0.7, 0.2 + 0.6 * strength)
 	end
+
+	updateGuide()
 
 	elapsed += dt
 	if elapsed >= 0.2 then

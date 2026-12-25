@@ -53,6 +53,22 @@ Config.TIMECLOCK_SECONDS = 75
 Config.BATTERY_SECONDS = 200 -- a full battery lasts this long switched on
 Config.BATTERY_PICKUP = 50
 
+-- Going deeper. Every dream somebody wakes up from sends this server's next
+-- dream one level further down; a dream nobody wakes from goes back to the
+-- ground floor. Deeper levels pay more and are harder.
+Config.DEPTH = {
+	max = 4, -- B4 is the deepest level
+	rewardPerLevel = 0.25, -- +25% Mall Tokens per level
+	speedPerLevel = 0.02, -- the Night Manager patrols and chases 2% faster per level (still slower than a player)
+	shiftPerLevel = 0.1, -- the mall rearranges 10% sooner per level
+	dimPerLevel = 0.08, -- the lights are 8% dimmer per level
+	badgeAt = 2, -- waking up from this level or deeper earns the Basement badge
+}
+Config.FORCE_DEPTH = -1 -- 0 to 4 pins every dream to that level (events, testing); -1 is normal play
+function Config.levelName(depth: number): string
+	return if depth <= 0 then "GROUND FLOOR" else "LEVEL B" .. tostring(depth)
+end
+
 -- The Night Manager
 Config.MANAGER = {
 	patrolSpeed = 9,
@@ -125,6 +141,7 @@ local badges: { [string]: number } = {
 	Sleepwalker = 0, -- woke up 10 times
 	Rescuer = 0, -- claimed someone from Lost & Found
 	CustomerService = 0, -- was helped by the Night Manager
+	Basement = 0, -- woke up from level B2 or deeper
 }
 Config.Badges = badges
 

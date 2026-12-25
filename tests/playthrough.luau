@@ -200,6 +200,13 @@ for seed = 1, SEEDS do
 			expect(Layout.path(layout, layout.atrium, store.key, closed) ~= nil, tag .. "store cut off by shutters")
 		end
 	end
+	-- Asking for more than can be closed still closes some and never splits the mall.
+	local most = Layout.pickClosedGates(layout, rng, 12)
+	local mostCount = 0
+	for _ in most do
+		mostCount += 1
+	end
+	expect(mostCount >= 1 and mostCount < 12 and Layout.corridorsConnected(layout, most), tag .. "asking for every shutter closed " .. mostCount)
 
 	-- Everything with a prompt can be stood next to: there is a free spot within
 	-- reach that has a clear straight walk to the middle of its room.
@@ -416,12 +423,25 @@ Mock.advance(1.5)
 expect(status(alice) == "Active" and status(bob) == "Active", "both bots are in the dream")
 expect(cellOf(alice) == "4,4" and cellOf(bob) == "4,4", "bots were moved to the atrium, got " .. cellOf(alice))
 expect(#named("Shutter") == 12, "shutters built")
+local groundBrightness = { 0, 0 } -- corridor and atrium ceiling lights on the ground floor
+for _, panelPart in named("LightPanel") do
+	local b = panelPart:FindFirstChildOfClass("PointLight").Brightness
+	groundBrightness[1] = if groundBrightness[1] == 0 then b else math.min(groundBrightness[1], b)
+	groundBrightness[2] = math.max(groundBrightness[2], b)
+end
 expect(#named("Phone") == 0 and #named("TimeClock") == 0, "puzzles that are not on tonight's card are not built")
 expect(#named("NightManager") == 1, "one Night Manager for a small group")
 expect(state:GetAttribute("Modifier") == "" and ui("Top/Tonight").Text == "", "the first dream on a server has no modifier")
 expect(ui("Side/Card").Visible == true, "loyalty card shows inside the dream")
 expect(string.find(ui("Side/Card/StampText1").Text, "Cart: empty", 1, true) ~= nil, "HUD shows the empty cart")
 expect(string.find(ui("Top/Phase").Text, "CLOSES IN", 1, true) ~= nil, "HUD shows the closing countdown")
+Mock.advance(0.3)
+expect(ui("Guide").Visible == true and string.find(ui("Guide").Text, "studs", 1, true) ~= nil, "a new player gets a guide marker with a distance: " .. tostring(ui("Guide").Text))
+expect(string.match(ui("Guide").Text, "^[A-Z ]+") ~= "EXIT", "the guide points at a stamp, not the exit, while the exit is shut")
+click("Side/Card/GuideButton")
+expect(ui("Guide").Visible == false and ui("Side/Card/GuideButton").Text == "GUIDE: OFF", "the guide can be switched off")
+click("Side/Card/GuideButton")
+expect(ui("Guide").Visible == true, "and back on")
 click("Power/FlashButton")
 expect(alice:GetAttribute("FlashOn") == true, "the HUD light button switches the flashlight on")
 expect(plays("Click") >= 1, "buttons click")
@@ -532,6 +552,8 @@ use(alice, breaker)
 expect(state:GetAttribute("Stamp3") == true, "stamp 3 from the breaker")
 expect(state:GetAttribute("ExitOpen") == true, "exit opens with three stamps")
 expect(named("ExitDoor")[1].CanCollide == false, "exit door lets players through")
+Mock.advance(0.5)
+expect(string.sub(ui("Guide").Text, 1, 4) == "EXIT", "once the exit opens the guide points to it: " .. tostring(ui("Guide").Text))
 
 -- Bonus job: the HUD hint leads to one of the lost items.
 local hint = state:GetAttribute("Wanted")
@@ -788,13 +810,18 @@ send(alice, "Product", "Revive1") -- id 0: must not error
 
 ------------------------------ Round 2: everyone lost -------------------------
 Config.FORCE_MODIFIER = "blackout"
+expect(toasted("Next dream: LEVEL B1", 0), "after an escape the next level is announced")
+Mock.advance(0.5)
+expect(ui("Top/Tonight").Text == "NEXT: LEVEL B1  +25% TOKENS", "the HUD shows the coming level in the lot: " .. ui("Top/Tonight").Text)
+expect(string.find(workspace.ParkingLot:FindFirstChild("StatusBoard"):FindFirstChild("Text", true).Text, "LEVEL B1", 1, true) ~= nil, "so does the board on the mall")
+expect(alice:GetAttribute("Deepest") == 0, "waking up on the ground floor is depth 0")
 expect(waitFor(60, function()
 	return state:GetAttribute("Phase") == "Dream"
 end) ~= nil, "round 2 starts")
 Mock.advance(1.5)
 expect(status(alice) == "Active" and cellOf(alice) == "4,4", "round 2 drops players in the atrium")
 expect(state:GetAttribute("Stamp1") == false and state:GetAttribute("ExitOpen") == false, "objectives reset")
-expect(ui("Top/Tonight").Text == "TONIGHT: POWER SAVING", "the HUD names tonight's modifier, shows '" .. ui("Top/Tonight").Text .. "'")
+expect(ui("Top/Tonight").Text == "LEVEL B1  +25% TOKENS  ·  TONIGHT: POWER SAVING" and state:GetAttribute("Depth") == 1, "after an escape the next dream is one level down and the HUD names level and tonight's modifier, shows '" .. ui("Top/Tonight").Text .. "'")
 local litCorridors, darkCorridors = 0, 0
 for _, panelPart in named("LightPanel") do
 	if panelPart:FindFirstChildOfClass("PointLight").Enabled then
@@ -803,6 +830,13 @@ for _, panelPart in named("LightPanel") do
 		darkCorridors += 1
 	end
 end
+local dimmed = true
+for _, panelPart in named("LightPanel") do
+	local now = panelPart:FindFirstChildOfClass("PointLight").Brightness
+	local keep = 1 - Config.DEPTH.dimPerLevel
+	dimmed = dimmed and (math.abs(now - groundBrightness[1] * keep) < 0.001 or math.abs(now - groundBrightness[2] * keep) < 0.001)
+end
+expect(dimmed, "level B1 is dimmer than the ground floor")
 expect(litCorridors == 1 and darkCorridors == 20, "Power Saving leaves only the atrium lit: " .. litCorridors .. " lit, " .. darkCorridors .. " dark")
 send(alice, "Flash")
 send(bob, "Flash")
@@ -824,6 +858,7 @@ expect(waitFor(Config.EMPTY_GRACE + 10, function()
 	return state:GetAttribute("Phase") ~= "Dream"
 end) ~= nil, "the dream ends when nobody is left to help")
 expect(toasted("Everyone is in Lost & Found", mark), "players are told why the dream ended")
+expect(state:GetAttribute("Depth") == 0 and toasted("back on the ground floor", mark), "a dream nobody wakes from resets the level")
 expect(waitFor(20, function()
 	return state:GetAttribute("Phase") == "Intermission"
 end) ~= nil, "back to intermission after a lost round")
@@ -832,6 +867,7 @@ end) ~= nil, "back to intermission after a lost round")
 Config.ROUND_LENGTH = 320
 Config.FORCE_MODIFIER = "clearance"
 Config.FORCE_OBJECTIVES = { "timeclock", "fuses", "phones" }
+Config.FORCE_DEPTH = 2
 Config.GROUP_ID = 4242
 local dave = addBot("Dave")
 Mock.groups[nextId + 1] = 4242
@@ -843,6 +879,7 @@ expect(waitFor(60, function()
 end) ~= nil, "round 3 starts")
 Mock.advance(1.5)
 expect(math.abs((state:GetAttribute("EndsAt") - Mock.now()) - 238.5) < 3, "Clearance Event shortens the dream to three quarters")
+expect(state:GetAttribute("Depth") == 2 and ui("Top/Tonight").Text == "LEVEL B2  +50% TOKENS  ·  TONIGHT: CLEARANCE EVENT", "a pinned level shows on the HUD: " .. ui("Top/Tonight").Text)
 place(bob, cellCenter("4,7")) -- the exit vestibule is out of the Night Manager's reach
 place(dave, cellCenter("4,7"))
 place(erin, cellCenter("4,7"))
@@ -905,7 +942,7 @@ for _, clockPart in clocks do
 	use(bob, clockPart)
 end
 expect(state:GetAttribute("Stamp3") == true, "punching all four in time earns the stamp")
-expect(bob:GetAttribute("Tokens") == bobTokens + Config.REWARD.stamp * 2, "Clearance Event doubles the stamp reward")
+expect(bob:GetAttribute("Tokens") == bobTokens + Config.REWARD.stamp * 2 * 1.5, "Clearance Event doubles the stamp reward and level B2 adds half again")
 
 -- Pay phones: three rings, three answers.
 for answer = 1, Config.PHONES_TO_ANSWER do
@@ -954,6 +991,13 @@ end
 use(bob, named("Breaker")[1])
 expect(state:GetAttribute("ExitOpen") == true, "a card of fuses, phones and time clocks opens the exit")
 
+-- Erin walks out from level B2; the others stay for closing time.
+Config.FORCE_DEPTH = -1
+local erinTokens = erin:GetAttribute("Tokens")
+named("ExitLight")[1].Touched:Fire(rootOf(erin))
+expect(status(erin) == "Escaped" and erin:GetAttribute("Deepest") == 2, "waking up on level B2 is remembered")
+expect(erin:GetAttribute("Tokens") == erinTokens + Config.REWARD.escape * 2 * 1.5, "the escape reward is scaled by the level too")
+
 -- Carol leaves the game.
 Players.PlayerRemoving:Fire(carol)
 carol.Character:Destroy()
@@ -964,6 +1008,7 @@ expect(waitFor(260, function()
 	return state:GetAttribute("Phase") ~= "Dream"
 end) ~= nil, "the dream ends at closing time")
 expect(toasted("The mall is closed", mark), "closing time is announced")
+expect(state:GetAttribute("Depth") == 3 and toasted("Next dream: LEVEL B3", mark), "somebody woke up, so the next dream is one level further down")
 expect(waitFor(20, function()
 	return state:GetAttribute("Phase") == "Intermission"
 end) ~= nil, "back to intermission after closing time")

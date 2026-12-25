@@ -24,6 +24,7 @@ export type Profile = {
 	trail: string,
 	escapes: number,
 	dreams: number,
+	deepest: number,
 	lastDay: number,
 	streak: number,
 	receipts: { string },
@@ -72,6 +73,7 @@ local function defaultProfile(): Profile
 		trail = "trail_none",
 		escapes = 0,
 		dreams = 0,
+		deepest = 0,
 		lastDay = 0,
 		streak = 0,
 		receipts = {},
@@ -102,7 +104,7 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "lastDay", "streak", "funnel", "taskDay" } do
+	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
@@ -214,6 +216,8 @@ function Data.sync(player: Player)
 	player:SetAttribute("Tokens", profile.tokens)
 	player:SetAttribute("Revives", profile.revives)
 	player:SetAttribute("Escapes", profile.escapes)
+	player:SetAttribute("Dreams", profile.dreams)
+	player:SetAttribute("Deepest", profile.deepest)
 	player:SetAttribute("Beam", profile.beam)
 	player:SetAttribute("Title", profile.title)
 	player:SetAttribute("Trail", profile.trail)
@@ -438,6 +442,15 @@ function Data.recordEscape(player: Player)
 	if profile then
 		profile.escapes += 1
 		unlockEarned(player, profile)
+		Data.sync(player)
+	end
+end
+
+-- Remember the deepest level this player has woken up from.
+function Data.recordDepth(player: Player, level: number)
+	local profile = profiles[player]
+	if profile and level > profile.deepest then
+		profile.deepest = level
 		Data.sync(player)
 	end
 end

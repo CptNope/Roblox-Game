@@ -291,14 +291,18 @@ function Layout.pickClosedGates(layout: MallLayout, rng: Rng, count: number): { 
 	for _, g in layout.gates do
 		table.insert(edges, g.edge)
 	end
-	for _ = 1, 40 do
-		Layout.shuffle(edges, rng)
-		local closed: { [string]: boolean } = {}
-		for i = 1, math.min(count, #edges) do
-			closed[edges[i]] = true
-		end
-		if Layout.corridorsConnected(layout, closed) then
-			return closed
+	-- If that many cannot be closed without cutting the corridors apart, close
+	-- as many as can be.
+	for wanted = math.min(count, #edges), 1, -1 do
+		for _ = 1, 40 do
+			Layout.shuffle(edges, rng)
+			local closed: { [string]: boolean } = {}
+			for i = 1, wanted do
+				closed[edges[i]] = true
+			end
+			if Layout.corridorsConnected(layout, closed) then
+				return closed
+			end
 		end
 	end
 	return {}

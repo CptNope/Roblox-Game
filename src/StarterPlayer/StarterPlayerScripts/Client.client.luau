@@ -227,6 +227,99 @@ local bonusLabel = text(card, UDim2.new(1, -24, 0, 52), UDim2.fromOffset(12, 262
 bonusLabel.TextYAlignment = Enum.TextYAlignment.Top
 bonusLabel.Name = "Bonus"
 
+-- Guide: one on-screen marker pointing at the nearest place a stamp is handed
+-- in. On by default for a player's first few dreams; the button turns it off.
+local guideChoice: boolean? = nil -- nil until the player presses the button
+local guideButton = button(card, UDim2.fromOffset(96, 22), UDim2.new(1, -108, 0, 8), "GUIDE: ON", PALE)
+guideButton.Name = "GuideButton"
+guideButton.TextSize = 12
+local guideMarker = Instance.new("TextLabel")
+guideMarker.Name = "Guide"
+guideMarker.Size = UDim2.fromOffset(150, 40)
+guideMarker.AnchorPoint = Vector2.new(0.5, 0.5)
+guideMarker.BackgroundColor3 = BG
+guideMarker.BackgroundTransparency = 0.25
+guideMarker.BorderSizePixel = 0
+guideMarker.TextColor3 = PALE
+guideMarker.TextSize = 13
+guideMarker.Font = Enum.Font.GothamBold
+guideMarker.Visible = false
+round(guideMarker, 6)
+guideMarker.Parent = gui
+
+local GUIDE_NAMES: { [string]: string } = {
+	groceries = "REGISTER",
+	security = "SECURITY",
+	fuses = "BREAKER",
+	phones = "PHONE",
+	timeclock = "TIME CLOCK",
+}
+local function guideOn(): boolean
+	if guideChoice ~= nil then
+		return guideChoice
+	end
+	local dreams = player:GetAttribute("Dreams")
+	return type(dreams) ~= "number" or dreams <= 3
+end
+guideButton.MouseButton1Click:Connect(function()
+	guideChoice = not guideOn()
+end)
+
+-- Called every frame: keep the marker over its target, or pinned to the screen
+-- edge in the target's direction when it is off screen or behind the camera.
+local function updateGuide()
+	local camera = workspace.CurrentCamera
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	local on = guideOn()
+	guideButton.Text = if on then "GUIDE: ON" else "GUIDE: OFF"
+	if not (on and camera and root and root:IsA("BasePart") and player:GetAttribute("Status") == "Active" and state:GetAttribute("Phase") == "Dream") then
+		guideMarker.Visible = false
+		return
+	end
+	local target: Vector3? = nil
+	local name = ""
+	local exit = state:GetAttribute("GuideExit")
+	if typeof(exit) == "Vector3" then
+		target = exit
+		name = "EXIT"
+	else
+		local best = math.huge
+		for i = 1, 3 do
+			local pos = state:GetAttribute("Guide" .. tostring(i))
+			local kind = state:GetAttribute("Obj" .. tostring(i))
+			if typeof(pos) == "Vector3" and type(kind) == "string" then
+				local distance = (pos - root.Position).Magnitude
+				if distance < best then
+					best = distance
+					target = pos
+					name = GUIDE_NAMES[kind] or "STAMP"
+				end
+			end
+		end
+	end
+	if not target then
+		guideMarker.Visible = false
+		return
+	end
+	local view = camera.ViewportSize
+	local point, onScreen = camera:WorldToViewportPoint(target + Vector3.new(0, 5, 0))
+	local x, y = point.X, point.Y
+	if not onScreen or point.Z < 0 then
+		-- Off screen: push the marker out to the edge along the direction to the target.
+		local dx, dy = x - view.X / 2, y - view.Y / 2
+		if point.Z < 0 then
+			dx, dy = -dx, -dy
+		end
+		local length = math.max(math.sqrt(dx * dx + dy * dy), 1)
+		x = view.X / 2 + dx / length * view.X * 0.42
+		y = view.Y / 2 + dy / length * view.Y * 0.38
+	end
+	guideMarker.Position = UDim2.fromOffset(math.clamp(x, 90, view.X - 90), math.clamp(y, 110, view.Y - 90))
+	guideMarker.Text = string.format("%s\n%d studs", name, math.floor((target - root.Position).Magnitude))
+	guideMarker.Visible = true
+end
+
 local wallet = panel(side, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, 0), Vector2.new(0, 0), false)
 local tokensLabel = text(wallet, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "0 Mall Tokens", 15, GOLD)
 local revivesLabel = text(wallet, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 30), "0 Wake-Up Tokens", 13, INK)
@@ -862,8 +955,18 @@ local function refresh()
 		clockLabel.TextColor3 = DIM
 	end
 
+	-- Under the clock: how deep this dream is, and tonight's modifier.
 	local tonight = attr(state, "Modifier")
-	tonightLabel.Text = if phase == "Dream" and type(tonight) == "string" and tonight ~= "" then "TONIGHT: " .. string.upper(tonight) else ""
+	local level = attr(state, "Depth")
+	local lines: { string } = {}
+	if type(level) == "number" and level > 0 then
+		local bonus = math.floor(level * Config.DEPTH.rewardPerLevel * 100 + 0.5)
+		table.insert(lines, string.format("%s%s  +%d%% TOKENS", if phase == "Dream" then "" else "NEXT: ", Config.levelName(level), bonus))
+	end
+	if phase == "Dream" and type(tonight) == "string" and tonight ~= "" then
+		table.insert(lines, "TONIGHT: " .. string.upper(tonight))
+	end
+	tonightLabel.Text = table.concat(lines, "  ·  ")
 
 	-- Stop watching a teammate once we are back in play or they are out of it.
 	local watched = watching
@@ -939,9 +1042,9 @@ local function refresh()
 	revivesLabel.Text = string.format("%d Wake-Up Token%s", reviveCount, if reviveCount == 1 then "" else "s")
 
 	local battery = attr(player, "Battery")
-	local level: number = if type(battery) == "number" then battery else 100
-	batteryFill.Size = UDim2.fromScale(math.clamp(level / 100, 0, 1), 1)
-	batteryFill.BackgroundColor3 = if level < 25 then BAD else GOOD
+	local charge: number = if type(battery) == "number" then battery else 100
+	batteryFill.Size = UDim2.fromScale(math.clamp(charge / 100, 0, 1), 1)
+	batteryFill.BackgroundColor3 = if charge < 25 then BAD else GOOD
 	flashButton.BackgroundColor3 = if attr(player, "FlashOn") == true then GOLD else INK
 
 	local lost = phase == "Dream" and status == "Lost"
@@ -1008,6 +1111,8 @@ RunService.RenderStepped:Connect(function(dt: number)
 		nextThump = os.clock() + 1.2 - 0.8 * strength
 		play("Thump", 0.7, 0.2 + 0.6 * strength)
 	end
+
+	updateGuide()
 
 	elapsed += dt
 	if elapsed >= 0.2 then

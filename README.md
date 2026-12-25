@@ -29,6 +29,11 @@ these five puzzles, and only their pieces are built, so the card changes:
 
 `Config.FORCE_OBJECTIVES` pins a set of three.
 
+New players get a guide: an on-screen marker pointing at the nearest place a
+stamp is handed in (never at the hidden pieces), then at the exit once it
+opens. It is on for a player's first three dreams and has an on/off button on
+the loyalty card.
+
 Working against you:
 
 - **The Night Manager** walks the floor. It sees further when your flashlight
@@ -44,6 +49,11 @@ Working against you:
   shopping list and the code are generated per round.
 - **Bigger groups, more trouble.** A second Night Manager joins when four or
   more players start a dream.
+- **It goes down.** Every dream somebody wakes up from sends that server's
+  next dream one level deeper (B1 to B4): the Night Manager is a little
+  faster, the mall shifts sooner, the lights are dimmer and Mall Tokens pay
+  25% more per level. A dream nobody wakes from goes back to the ground floor.
+  Settings are in `Config.DEPTH`; `Config.FORCE_DEPTH` pins a level.
 - **Tonight's special.** After the first dream on a server, each dream may draw
   a modifier: Power Saving (corridor lights off, batteries last longer), Double
   Shift (two Night Managers), Clearance Event (shorter dream, double pay) or
@@ -154,8 +164,9 @@ Not in Roblox Studio. It was checked two ways without it:
    script (all five stamp puzzles, escaping, the bonus job, everyone caught,
    closing time, late join, death, a player leaving, a four-player dream; and
    on the client the HUD, shop purchases, promo codes, the keypad and the
-   Lost & Found panel, sound hooks, analytics and the far-away-prompt checks).
-   About 21,600 checks.
+   Lost & Found panel, the guide marker, sound hooks, analytics, the
+   far-away-prompt checks, and the level going down after an escape and back
+   up after a wipe). About 21,700 checks.
    `python3 tools/run_tests.py /path/to/luau` runs it.
 
 3. The place file is opened with rbx-dom, the Roblox file library Rojo is built
@@ -165,6 +176,9 @@ What that cannot tell you: how it looks and sounds, how the character physics
 feel, whether the Night Manager is too fast or too slow for real players, and
 how the HUD is laid out on a real screen (the tests press its buttons, they do
 not look at it).
+
+Not covered by a test: that the Night Manager really moves faster on deeper
+levels (the three multiplications were read, not measured).
 
 Known rough edges: the Night Manager is moved by the server every frame, so it
 may look slightly steppy on a slow connection, and when it chases someone

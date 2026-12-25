@@ -52,6 +52,7 @@ type Round = {
 	rewardScale: number,
 	drainScale: number,
 	shiftScale: number,
+	depth: number,
 	entered: { [Player]: boolean },
 	sleeperUsed: { [Player]: boolean },
 	immuneUntil: { [Player]: number },
@@ -80,6 +81,11 @@ local round: Round? = nil
 local status: { [Player]: string } = {} -- "Lobby" | "Active" | "Lost" | "Escaped"
 local lastAction: { [Player]: number } = {}
 local dreamsRun = 0
+local depth = 0 -- how far down this server's next dream is (see Config.DEPTH)
+local function nextDepth(): number
+	return if Config.FORCE_DEPTH >= 0 then math.min(Config.FORCE_DEPTH, Config.DEPTH.max) else depth
+end
+state:SetAttribute("Depth", nextDepth())
 
 local TIPS = {
 	"Tip: press F for your flashlight. It helps you see, and it helps the Night Manager see you.",
@@ -273,6 +279,10 @@ local function escape(player: Player, r: Round)
 	local escapes = player:GetAttribute("Escapes")
 	if type(escapes) == "number" and escapes >= 10 then
 		Data.badge(player, "Sleepwalker")
+	end
+	Data.recordDepth(player, r.depth)
+	if r.depth >= Config.DEPTH.badgeAt then
+		Data.badge(player, "Basement")
 	end
 	local got = Data.reward(player, Config.REWARD.escape * r.rewardScale)
 	net:FireClient(player, "Fade", "You wake up in your car.")
@@ -630,9 +640,25 @@ local function startRound(): Round
 	local mall = Mall.build(rng:NextInteger(1, 2000000000), chosen)
 	local modifier = pickModifier()
 	dreamsRun += 1
-	local managers = { Manager.spawn(mall, "4,0", canTarget, onCaught) }
+
+	-- Deeper levels: faster Night Manager, quicker shifts, dimmer lights, better pay.
+	-- (The shutter count stays the same: closing a fifth always cuts the corridors apart.)
+	local level = nextDepth()
+	local deep = Config.DEPTH
+	local speedScale = 1 + level * deep.speedPerLevel
+	local shiftScale = (if modifier.id == "stocktake" then 0.5 else 1) * math.max(0.5, 1 - level * deep.shiftPerLevel)
+	if level > 0 then
+		local dim = math.max(0.4, 1 - level * deep.dimPerLevel)
+		for _, item in mall.folder:GetDescendants() do
+			if item:IsA("PointLight") then
+				item.Brightness *= dim
+			end
+		end
+	end
+
+	local managers = { Manager.spawn(mall, "4,0", canTarget, onCaught, speedScale) }
 	if #Players:GetPlayers() >= Config.MANAGER.secondAt or modifier.id == "doubleshift" then
-		table.insert(managers, Manager.spawn(mall, "6,6", canTarget, onCaught))
+		table.insert(managers, Manager.spawn(mall, "6,6", canTarget, onCaught, speedScale))
 	end
 
 	local names: { string } = {}
@@ -662,9 +688,10 @@ local function startRound(): Round
 		endsAt = now + Config.ROUND_LENGTH * (if modifier.id == "clearance" then 0.75 else 1),
 		startedAt = now,
 		modifier = modifier.id,
-		rewardScale = if modifier.id == "clearance" then 2 else 1,
+		rewardScale = (if modifier.id == "clearance" then 2 else 1) * (1 + level * deep.rewardPerLevel),
 		drainScale = if modifier.id == "blackout" then 0.6 else 1,
-		shiftScale = if modifier.id == "stocktake" then 0.5 else 1,
+		shiftScale = shiftScale,
+		depth = level,
 		entered = {},
 		sleeperUsed = {},
 		immuneUntil = {},
@@ -681,7 +708,7 @@ local function startRound(): Round
 		mannequinRest = {},
 		bonusDone = false,
 		codeCooldown = {},
-		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX) * (if modifier.id == "stocktake" then 0.5 else 1),
+		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX) * shiftScale,
 		nextAnnouncement = now + 40,
 		emptySince = nil,
 		anyEscaped = false,
@@ -704,6 +731,14 @@ local function startRound(): Round
 	state:SetAttribute("Cart", "")
 	state:SetAttribute("List", table.concat(riddles, "\n"))
 	state:SetAttribute("Modifier", modifier.name)
+	state:SetAttribute("Depth", level)
+	if level > 0 then
+		task.delay(2, function()
+			if round == r and not r.over then
+				toast(nil, string.format("%s. The escalator only went down. (+%d%% Mall Tokens)", Config.levelName(level), math.floor(level * deep.rewardPerLevel * 100 + 0.5)), "pa")
+			end
+		end)
+	end
 	if modifier.id ~= "none" then
 		task.delay(5, function()
 			if round == r and not r.over then
@@ -1019,6 +1054,37 @@ local function update(r: Round, dt: number): string?
 	state:SetAttribute("ManagerPos2", if second then second.position() else nil)
 	creep(r, dt)
 
+	-- Guide markers: where each unfinished stamp is handed in (never where its
+	-- hidden pieces are), and the exit once it is open. The client decides
+	-- whether to show them; new players get them by default.
+	for i, kind in r.objectives do
+		local where: Vector3? = nil
+		if not r.stamps[i] then
+			if kind == "groceries" then
+				local till = r.mall.registers[1].Parent
+				where = if till and till:IsA("BasePart") then till.Position else nil
+			elseif kind == "security" then
+				local desk = r.mall.stampDesk.Parent
+				where = if r.unlocked and desk and desk:IsA("BasePart") then desk.Position else r.mall.keypadPos
+			elseif kind == "fuses" then
+				local box = r.mall.breaker.Parent
+				where = if box and box:IsA("BasePart") then box.Position else nil
+			elseif kind == "phones" then
+				local ringing = r.ringing
+				where = if ringing then ringing.part.Position else nil
+			elseif kind == "timeclock" then
+				for _, clock in r.mall.timeclocks do
+					if not r.punched[clock] then
+						where = clock.part.Position
+						break
+					end
+				end
+			end
+		end
+		state:SetAttribute("Guide" .. tostring(i), where)
+	end
+	state:SetAttribute("GuideExit", if r.exitOpen then r.mall.exitTrigger.Position else nil)
+
 	local activeCount, lostCount = 0, 0
 	for player, value in status do
 		if value == "Active" then
@@ -1122,6 +1188,17 @@ local function finish(r: Round, reason: string)
 	state:SetAttribute("Phase", "Results")
 	state:SetAttribute("GraceEndsAt", 0)
 	toast(nil, message, if reason == "escaped" then "good" else "bad")
+
+	-- Somebody woke up: the next dream is one level further down. Nobody did:
+	-- back to the ground floor.
+	depth = if r.anyEscaped then math.min(r.depth + 1, Config.DEPTH.max) else 0
+	local coming = nextDepth()
+	state:SetAttribute("Depth", coming)
+	if coming > r.depth then
+		toast(nil, "Next dream: " .. Config.levelName(coming) .. ".", "pa")
+	elseif coming < r.depth then
+		toast(nil, "Next dream: back on the " .. string.lower(Config.levelName(coming)) .. ".", "pa")
+	end
 
 	local stampCount = 0
 	for _, done in r.stamps do
@@ -1407,7 +1484,8 @@ while true do
 	local opensAt = workspace:GetServerTimeNow() + Config.INTERMISSION
 	state:SetAttribute("EndsAt", opensAt)
 	while workspace:GetServerTimeNow() < opensAt do
-		lobby.status.Text = string.format("DOORS OPEN IN %d", math.max(0, math.ceil(opensAt - workspace:GetServerTimeNow())))
+		state:SetAttribute("Depth", nextDepth())
+		lobby.status.Text = string.format("%sDOORS OPEN IN %d", if nextDepth() > 0 then Config.levelName(nextDepth()) .. " · " else "", math.max(0, math.ceil(opensAt - workspace:GetServerTimeNow())))
 		task.wait(0.5)
 	end
 

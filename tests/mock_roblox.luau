@@ -547,6 +547,10 @@ function methods.PivotTo(self, target)
 		end
 	end
 end
+-- A stand-in projection: everything is "on screen" in the middle of the view.
+function methods.WorldToViewportPoint(self, point)
+	return vec(640, 360, 10), true
+end
 function methods.GetPivot(self)
 	local primary = self.PrimaryPart
 	return primary.CFrame * (primary.PivotOffset or CFrame.new())

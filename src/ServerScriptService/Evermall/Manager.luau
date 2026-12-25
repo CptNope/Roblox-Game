@@ -62,10 +62,12 @@ function Manager.spawn(
 	mall: Mall.Built,
 	startKey: string,
 	canTarget: (player: Player) -> boolean,
-	onCatch: (player: Player) -> ()
+	onCatch: (player: Player) -> (),
+	speedScale: number?
 ): Handle
 	local layout = mall.layout
 	local settings = Config.MANAGER
+	local scale = speedScale or 1 -- patrol and chase only; the exit sprint is not scaled
 	local rng = Random.new()
 
 	local function centerOf(key: string): Vector3
@@ -247,13 +249,13 @@ function Manager.spawn(
 			think(now)
 		end
 
-		local speed = settings.patrolSpeed
+		local speed = settings.patrolSpeed * scale
 		if state == "chase" then
-			speed = if boosted then settings.exitSpeed else settings.chaseSpeed
+			speed = if boosted then settings.exitSpeed else settings.chaseSpeed * scale
 		elseif state == "investigate" then
-			speed = settings.chaseSpeed
+			speed = settings.chaseSpeed * scale
 		elseif boosted then
-			speed = settings.patrolSpeed + 3
+			speed = settings.patrolSpeed * scale + 3
 		end
 
 		local goal = waypoints[1]

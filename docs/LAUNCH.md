@@ -116,10 +116,13 @@ Prices are starting points, not research. Change them after a week of data.
 | `Sleepwalker` | Sleepwalker | Reached the exit ten times. |
 | `Rescuer` | Claimed | Collected a teammate from Lost & Found. |
 | `CustomerService` | Customer Service | Was helped by the Night Manager. |
+| `Basement` | Basement Level | Reached the exit on level B2 or deeper. |
 
 ### Other settings
 
 - `Config.GROUP_ID`: your Roblox group, if you make one for the game.
+- `Config.FORCE_DEPTH`: set 1 to 4 to pin every dream to a basement level for
+  an event ("Basement weekend"); leave at -1 for normal play.
 - `Config.Codes`: `WELCOME` and `MALLWORLD` exist. Put `WELCOME` in the
   description; save `MALLWORLD` for a Discord or TikTok post.
 
