@@ -58,6 +58,9 @@ A teammate can free everyone in Lost & Found from the claim desk outside it.
 Solo players, or a whole team that is caught, have 15 seconds to use a
 Wake-Up Token.
 
+**Launching:** `docs/LAUNCH.md` has the gates to clear before going public,
+the store page copy, and the exact passes, products and badges to create.
+
 ## Open it
 
 1. Roblox Studio > File > Open from File > `build/Evermall.rbxl` (Studio's own
@@ -99,6 +102,11 @@ Growth levers, also in `Config.luau` and also off until filled in:
 | Group perk | `Config.GROUP_ID` | Group members get a free Wake-Up Token with each daily reward, a reason to join the group. |
 | Badges | `Config.Badges` | Six badges (first dream, full card, first escape, ten escapes, rescuer, caught). |
 | Leaderboard | automatic once published | "Most escapes" board on the front of the mall. |
+| Analytics | automatic once published | Onboarding funnel, Mall Token sources and sinks, and how each dream ended, in Creator Hub > Analytics. |
+
+The server checks that a player is really standing at a prompt or the exit
+before acting on it, so a modified client cannot set off every puzzle from the
+atrium to farm Mall Tokens.
  Not code, but worth doing in Creator Hub: set a private server
 price, and fill in the Maturity & Compliance questionnaire (the game has
 repeated scary moments and no blood or violence).
@@ -134,7 +142,8 @@ Not in Roblox Studio. It was checked two ways without it:
    script (all five stamp puzzles, escaping, the bonus job, everyone caught,
    closing time, late join, death, a player leaving, a four-player dream; and
    on the client the HUD, shop purchases, promo codes, the keypad and the
-   Lost & Found panel). About 21,600 checks.
+   Lost & Found panel, sound hooks, analytics and the far-away-prompt checks).
+   About 21,600 checks.
    `python3 tools/run_tests.py /path/to/luau` runs it.
 
 3. The place file is opened with rbx-dom, the Roblox file library Rojo is built

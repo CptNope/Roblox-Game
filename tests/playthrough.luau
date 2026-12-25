@@ -35,7 +35,7 @@ local shared = child("Folder", "Shared", ReplicatedStorage)
 child("ModuleScript", "Config", shared)
 child("ModuleScript", "Layout", shared)
 local evermall = child("Folder", "Evermall", ServerScriptService)
-for _, name in { "Build", "Data", "Lobby", "Mall", "Manager" } do
+for _, name in { "Analytics", "Build", "Data", "Lobby", "Mall", "Manager" } do
 	child("ModuleScript", name, evermall)
 end
 local mainScript = child("Script", "Main", evermall)
@@ -310,6 +310,21 @@ end
 local function promptOf(part)
 	return part:FindFirstChildOfClass("ProximityPrompt")
 end
+-- Walk a bot up to something and trigger its prompt, then put the bot back
+-- (unless the prompt itself moved the bot, as a hiding booth does).
+local function use(p, target)
+	local prompt = if target.ClassName == "ProximityPrompt" then target else promptOf(target)
+	local part = prompt.Parent
+	local root = rootOf(p)
+	local before = root.CFrame
+	local spot = Vector3.new(part.Position.X, 3, part.Position.Z)
+	p.Character:PivotTo(CFrame.new(spot))
+	prompt.Triggered:Fire(p)
+	local now = rootOf(p)
+	if now == root and (root.Position - spot).Magnitude < 0.01 then
+		p.Character:PivotTo(before)
+	end
+end
 local function toasted(fragment, sinceIndex)
 	for i = sinceIndex + 1, #Mock.sent do
 		local args = Mock.sent[i].args
@@ -431,23 +446,26 @@ for _, part in named("Grocery") do
 	shelves[promptOf(part).ObjectText] = part
 end
 local mark = #Mock.sent
-place(alice, cellCenter("4,1"))
+-- A prompt set off from across the mall (a modified client) is ignored.
 promptOf(shelves[unwanted]).Triggered:Fire(alice)
+expect(state:GetAttribute("Cart") == "" and shelves[unwanted].Transparency == 0, "prompts triggered from far away are ignored")
+place(alice, cellCenter("4,1"))
+use(alice, shelves[unwanted])
 for name in wanted do
-	promptOf(shelves[name]).Triggered:Fire(alice)
+	use(alice, shelves[name])
 end
 expect(shelves[unwanted].Transparency == 1, "picked items leave the shelf")
 local register = named("Register")[1]
-promptOf(register).Triggered:Fire(alice)
+use(alice, register)
 expect(state:GetAttribute("Cart") == "", "a wrong cart is emptied")
 expect(shelves[unwanted].Transparency == 0 and promptOf(shelves[unwanted]).Enabled, "wrong cart is restocked")
 expect(toasted("restocked", mark), "players are told the cart was wrong")
 expect(state:GetAttribute("Stamp1") ~= true, "no stamp for a wrong cart")
 for name in wanted do
-	promptOf(shelves[name]).Triggered:Fire(bob)
+	use(bob, shelves[name])
 end
 local tokensBefore = alice:GetAttribute("Tokens")
-promptOf(register).Triggered:Fire(alice)
+use(alice, register)
 expect(state:GetAttribute("Stamp1") == true, "stamp 1 from a correct cart")
 Mock.advance(0.3)
 expect(plays("Chime") >= 2, "a stamp plays the two-note chime")
@@ -475,7 +493,7 @@ expect(#code == 4, "sale tags give a four digit code, got '" .. code .. "'")
 local keypadPart = named("Keypad")[1]
 local door = named("SecurityDoor")[1]
 mark = #Mock.sent
-promptOf(keypadPart).Triggered:Fire(alice)
+use(alice, keypadPart)
 expect(sawMessage("Keypad", mark), "keypad opens for the player")
 expect(ui("Keypad").Visible == true, "keypad panel appears on screen")
 local wrong = if code == "0000" then "1111" else "0000"
@@ -498,19 +516,19 @@ click("Keypad/KeyOK")
 expect(door.CanCollide == false, "right code typed on the keypad opens the security office")
 expect(ui("Keypad").Visible == false, "keypad closes after entering a code")
 local machine = named("StampMachine")[1]
-promptOf(machine).Triggered:Fire(alice)
+use(alice, machine)
 expect(state:GetAttribute("Stamp2") == true, "stamp 2 from the security desk")
 
 -- Stamp 3: fuses.
 local breaker = named("Breaker")[1]
-promptOf(breaker).Triggered:Fire(alice)
+use(alice, breaker)
 expect(state:GetAttribute("Stamp3") ~= true, "breaker needs fuses")
 for _, fuse in named("Fuse") do
-	promptOf(fuse).Triggered:Fire(bob)
+	use(bob, fuse)
 end
 expect(state:GetAttribute("Fuses") == 3 and #named("Fuse") == 0, "three fuses collected")
 expect(state:GetAttribute("ExitOpen") ~= true, "exit stays shut until the last stamp")
-promptOf(breaker).Triggered:Fire(alice)
+use(alice, breaker)
 expect(state:GetAttribute("Stamp3") == true, "stamp 3 from the breaker")
 expect(state:GetAttribute("ExitOpen") == true, "exit opens with three stamps")
 expect(named("ExitDoor")[1].CanCollide == false, "exit door lets players through")
@@ -532,26 +550,26 @@ for _, part in named("LostItem") do
 end
 local claim = promptOf(named("ClaimDesk")[1])
 mark = #Mock.sent
-promptOf(property[otherName]).Triggered:Fire(alice)
+use(alice, property[otherName])
 expect(alice:GetAttribute("Carrying") == otherName and property[otherName].Transparency == 1, "a lost item can be carried")
-promptOf(property[wantedName]).Triggered:Fire(alice)
+use(alice, property[wantedName])
 expect(alice:GetAttribute("Carrying") == otherName, "only one item can be carried")
 Mock.advance(0.3)
 expect(string.find(ui("Side/Card/Bonus").Text, "Carrying: " .. otherName, 1, true) ~= nil, "HUD shows what is being carried")
-claim.Triggered:Fire(alice)
+use(alice, claim)
 expect(alice:GetAttribute("Carrying") == "" and property[otherName].Transparency == 0, "the wrong item goes back where it was")
 expect(toasted("did not want", mark), "handing in the wrong item is announced")
 local bobBefore = bob:GetAttribute("Tokens")
-promptOf(property[wantedName]).Triggered:Fire(alice)
-claim.Triggered:Fire(alice)
+use(alice, property[wantedName])
+use(alice, claim)
 expect(bob:GetAttribute("Tokens") == bobBefore + Config.REWARD.lostItem, "returning the right item pays the whole team")
 expect(state:GetAttribute("Wanted") == "", "the bonus job is marked done")
-promptOf(property[otherName]).Triggered:Fire(bob)
+use(bob, property[otherName])
 expect(bob:GetAttribute("Carrying") == otherName, "Bob picks something up before being caught")
 
 -- Battery pickup and flashlight.
 bob:SetAttribute("Battery", 20)
-promptOf(named("Battery")[1]).Triggered:Fire(bob)
+use(bob, named("Battery")[1])
 expect(bob:GetAttribute("Battery") == 20 + Config.BATTERY_PICKUP, "battery pickup tops up")
 send(bob, "Flash")
 expect(bob:GetAttribute("FlashOn") == true, "flashlight switches on")
@@ -571,18 +589,18 @@ expect(bob:GetAttribute("Battery") < 70, "battery drains while the light is on")
 print(string.format("  Night Manager caught Bob after %.0f s", caughtAfter or -1))
 
 -- Rescue from Lost & Found.
-promptOf(named("ClaimDesk")[1]).Triggered:Fire(alice)
+use(alice, named("ClaimDesk")[1])
 Mock.advance(0.3)
 expect(status(bob) == "Active" and cellOf(bob) == "6,4", "claiming frees the lost player into the corridor, got " .. cellOf(bob))
 
 -- Hiding: the Night Manager walks the floor for two minutes and Bob stays safe.
 local boothPart = named("BoothCurtain")[1]
 place(bob, boothPart.Position - Vector3.new(0, boothPart.Position.Y, 0))
-promptOf(boothPart).Triggered:Fire(bob)
+use(bob, boothPart)
 expect(bob:GetAttribute("Hidden") == true and rootOf(bob).Anchored == true, "player hides in a booth")
 Mock.advance(120)
 expect(status(bob) == "Active", "a hidden player is not caught")
-promptOf(boothPart).Triggered:Fire(bob)
+use(bob, boothPart)
 expect(bob:GetAttribute("Hidden") == false and rootOf(bob).Anchored == false, "player steps out of the booth")
 
 -- New players get the three tips, once.
@@ -620,6 +638,10 @@ expect(cellOf(bob) == "4,4", "revived players return to the atrium")
 local exitLight = named("ExitLight")[1]
 tokensBefore = alice:GetAttribute("Tokens")
 exitLight.Touched:Fire(rootOf(alice))
+expect(status(alice) == "Active", "a faked exit touch from across the mall is ignored")
+place(alice, cellCenter("4,7"))
+place(bob, cellCenter("4,7"))
+exitLight.Touched:Fire(rootOf(alice))
 expect(status(alice) == "Escaped", "touching the exit light wakes the player")
 expect(plays("Wake") == 1 and plays("Rumble") >= 1 and plays("Take") >= 2, "escape, shift and pick-up sounds have played")
 expect(alice:GetAttribute("Escapes") == 1 and alice:GetAttribute("Tokens") == tokensBefore + Config.REWARD.escape, "escape is recorded and paid")
@@ -642,6 +664,24 @@ end
 expect(hasBadge(alice, 777) and hasBadge(bob, 777), "escaping awards the badge when its ID is set")
 expect(hasBadge(alice, 778) and not hasBadge(bob, 778), "the rescuer badge goes to the rescuer only")
 expect(#Mock.badges == 3, "badges with no ID are not awarded, got " .. #Mock.badges)
+-- Analytics: the onboarding funnel fired once per step, in order.
+local steps = {}
+for _, e in Mock.analytics do
+	if e.kind == "onboarding" and e.player == alice then
+		table.insert(steps, e.step)
+	end
+end
+expect(table.concat(steps, ",") == "1,2,3,4", "onboarding funnel logs joined, first dream, first stamp, first escape; got " .. table.concat(steps, ","))
+local function tokenLedger(p)
+	local total = 0
+	for _, e in Mock.analytics do
+		if e.kind == "economy" and e.player == p and e.currency == "MallTokens" then
+			total += if e.flow == "Source" then e.amount else -e.amount
+		end
+	end
+	return total
+end
+expect(tokenLedger(alice) == alice:GetAttribute("Tokens"), "every Mall Token earned is in the economy log")
 local owned = alice:GetAttribute("Owned")
 expect(string.find(owned, "title_woke", 1, true) ~= nil, "first escape unlocks its title")
 
@@ -768,7 +808,7 @@ local carol = addBot("Carol")
 expect(status(carol) == "Lobby", "a late player waits in the lobby")
 local lobbyDoors = promptOf(workspace.ParkingLot:FindFirstChild("Doors"))
 expect(lobbyDoors.Enabled == true, "mall doors are open during a dream")
-lobbyDoors.Triggered:Fire(carol)
+use(carol, lobbyDoors)
 Mock.advance(1.5)
 expect(status(carol) == "Active" and cellOf(carol) == "4,4", "a late player can walk in")
 place(carol, cellCenter("4,7"))
@@ -808,8 +848,8 @@ expect(string.find(ui("Side/Card/StampText3").Text, "Time clocks", 1, true) ~= n
 -- Time clocks: too slow resets, four in time earns the stamp at double pay.
 local clocks = named("TimeClock")
 mark = #Mock.sent
-promptOf(clocks[1]).Triggered:Fire(bob)
-promptOf(clocks[1]).Triggered:Fire(bob)
+use(bob, clocks[1])
+use(bob, clocks[1])
 expect(state:GetAttribute("Punches") == 1 and state:GetAttribute("PunchEndsAt") > Mock.now(), "the first punch starts the countdown")
 Mock.advance(1)
 expect(string.find(ui("Side/Card/StampText3").Text, "s left", 1, true) ~= nil, "the HUD counts the time clocks down")
@@ -817,7 +857,7 @@ Mock.advance(Config.TIMECLOCK_SECONDS + 1)
 expect(state:GetAttribute("Punches") == 0 and toasted("Too slow", mark), "running out of time resets the clocks")
 local bobTokens = bob:GetAttribute("Tokens")
 for _, clockPart in clocks do
-	promptOf(clockPart).Triggered:Fire(bob)
+	use(bob, clockPart)
 end
 expect(state:GetAttribute("Stamp3") == true, "punching all four in time earns the stamp")
 expect(bob:GetAttribute("Tokens") == bobTokens + Config.REWARD.stamp * 2, "Clearance Event doubles the stamp reward")
@@ -854,19 +894,19 @@ for answer = 1, Config.PHONES_TO_ANSWER do
 	end
 	if answer == 1 then
 		expect(string.find(ui("Side/Card/StampText2").Text, "Ringing near", 1, true) ~= nil, "the HUD says where it is ringing")
-		promptOf(silent).Triggered:Fire(bob)
+		use(bob, silent)
 		expect(state:GetAttribute("Phones") == 0, "answering a silent phone does nothing")
 	end
 	if ringing then
-		promptOf(ringing).Triggered:Fire(bob)
+		use(bob, ringing)
 	end
 	expect(state:GetAttribute("Phones") == answer, "answering the ringing phone counts")
 end
 expect(state:GetAttribute("Stamp2") == true, "three answered calls earn the stamp")
 for _, fuse in named("Fuse") do
-	promptOf(fuse).Triggered:Fire(bob)
+	use(bob, fuse)
 end
-promptOf(named("Breaker")[1]).Triggered:Fire(bob)
+use(bob, named("Breaker")[1])
 expect(state:GetAttribute("ExitOpen") == true, "a card of fuses, phones and time clocks opens the exit")
 
 -- Carol leaves the game.
@@ -887,6 +927,18 @@ expect(status(bob) == "Lobby" and rootOf(bob).Position.Z < -1000, "players still
 -- The global board has caught up with round 1.
 local boardLabel = workspace.ParkingLot:FindFirstChild("TopShoppers"):FindFirstChild("Text", true)
 expect(string.find(boardLabel.Text, "Alice", 1, true) ~= nil, "leaderboard lists players who escaped, shows: " .. boardLabel.Text)
+
+-- Analytics still balances after shop purchases, codes and three dreams.
+expect(tokenLedger(alice) == alice:GetAttribute("Tokens") and tokenLedger(bob) == bob:GetAttribute("Tokens"), "the economy log matches every balance at the end")
+local ended, repeats = 0, 0
+for _, e in Mock.analytics do
+	if e.kind == "custom" and e.player == alice and string.sub(e.name, 1, 11) == "DreamEnded_" then
+		ended += 1
+	elseif e.kind == "onboarding" and e.player == alice then
+		repeats += 1
+	end
+end
+expect(ended == 3 and repeats == 4, "one dream-end event per dream and no repeated funnel steps: " .. ended .. ", " .. repeats)
 
 -- Progress was written to the data store.
 local saved = Mock.stores[Config.DATASTORE].data["u_" .. alice.UserId]

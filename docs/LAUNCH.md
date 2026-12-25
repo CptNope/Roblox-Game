@@ -1,0 +1,156 @@
+# EVERMALL launch kit
+
+What "launch ready" means for this game, where it stands today, and everything
+to paste into Roblox on the day. Tick the gates in order; each one can send you
+back to fix something.
+
+## Where it stands (25 Dec 2026)
+
+| | Status |
+| --- | --- |
+| Game code | Complete for a first release |
+| Automated checks | Passing: strict type check against the Roblox API, bots playing full rounds in a simulated engine, place file opens in the Rojo file library |
+| Run in real Roblox | **Never.** Roblox Studio was not installed on the build machine. Nothing below gate 1 can start until it is |
+| Art | Plain blocks |
+| Sound | Placeholder built-in effects, unconfirmed; no ambience or music |
+| Store page, passes, products, badges | Not created (copy and prices are below) |
+
+So it is not launch ready yet. The honest blocker is gate 1.
+
+## Gates
+
+1. **It runs.** Install Roblox Studio, sign in, open `build/Evermall.rbxl`, press
+   Play. Finish one round solo. Then Test > Start (2 players) and have one
+   player get caught and claimed from Lost & Found. Read the Output window for
+   red errors.
+2. **Fix what that finds.** Expect some: layout of the HUD on a real screen,
+   Night Manager speed, lighting levels and the built-in sound names are the
+   likeliest.
+3. **Publish privately.** File > Publish to Roblox, keep it Private. Game
+   Settings > Security > Enable Studio Access to API Services. Play, quit, play
+   again: tokens and unlocks should still be there.
+4. **Money plumbing.** Create the passes, products and badges below, paste the
+   IDs into `src/ReplicatedStorage/Shared/Config.luau`, run
+   `python3 tools/build_place.py`, publish again. Buy each one in Studio (test
+   purchases cost nothing) and check it is granted.
+5. **Sound.** Confirm the placeholder effects play. Add an ambience loop to
+   `Config.Sounds` from audio you have rights to. A horror game without a
+   soundscape will not hold players.
+6. **Store page.** Icon, thumbnails, description, and the Maturity & Compliance
+   questionnaire (below).
+7. **Phone.** Studio's device emulator, at least one phone size: can you reach
+   the light button, the shop, and the keypad?
+8. **Soft launch.** Set it Public, invite the Discord, watch the analytics
+   below for a few days before spending effort on promotion.
+
+Going Public is the one step that cannot be taken back quietly. Do it yourself
+or say so explicitly.
+
+## Store page copy
+
+**Name:** EVERMALL
+(Check the name is free on Roblox before making art for it. Fallback:
+EVERMALL: Closing Time.)
+
+**Description:**
+
+> You fell asleep in the parking lot. Now you're inside the mall everyone
+> dreams about, and it closed years ago.
+>
+> 🛒 1-6 players. Collect three stamps on your loyalty card and reach the EXIT
+> before closing time.
+> 🔦 The Night Manager is still on shift. It sees your flashlight. Hide in the
+> photo booths.
+> 🧩 Riddle shopping lists, door codes hidden on sale tags, ringing pay phones,
+> blown fuses, staff time clocks. Every dream draws a different three.
+> 🏬 The mall rearranges itself. The mannequins move when the lights flicker.
+> 🤝 Caught? Your team can claim you from Lost & Found.
+>
+> No two dreams have the same floor plan.
+>
+> ⚠ Flashing lights and scary moments. No blood or violence.
+
+**Genre:** horror (survival horror if the list offers it).
+**Players per server:** 6. **Private servers:** on, 50 to 100 R$ a month.
+
+**Icon** (square, at least 512 x 512): a single flickering EXIT sign reflected
+in a polished mall floor, one tall thin silhouette under it. Dark, one accent
+colour (the pink of the mall sign). No text beyond the name; it has to read at
+150 px.
+
+**Thumbnails** (16:9, ideally 1920 x 1080, under 3 MB each):
+1. The supermarket aisle, over-lit, a figure at the far end.
+2. Three players' flashlights in a dark corridor, shutters half down.
+3. The atrium directory with the four coloured squares, mannequins nearby.
+
+## Things to create in Creator Hub
+
+You receive 70% of the Robux spent on passes and developer products.
+
+### Game passes
+
+| Config key | Name | Description | Price |
+| --- | --- | --- | --- |
+| `VIP` | Lifetime Member | Double Mall Tokens forever, a gold title over your head, and the Rose, Gold and Gilded cosmetics. | 299 R$ |
+| `LightSleeper` | Light Sleeper | The first time the Night Manager catches you in each dream, you wake straight back up in the atrium. | 199 R$ |
+
+### Developer products
+
+| Config key | Name | Description | Price |
+| --- | --- | --- | --- |
+| `Revive1` | 1 Wake-Up Token | Get back up after the Night Manager catches you. | 25 R$ |
+| `Revive5` | 5 Wake-Up Tokens | Five wake-ups for the price of four. | 99 R$ |
+| `Tokens250` | 250 Mall Tokens | Spend on flashlight beams, titles and trails. | 49 R$ |
+| `Tokens1000` | 1,000 Mall Tokens | Best for a trail and a beam. | 149 R$ |
+| `Tokens3000` | 3,000 Mall Tokens | Everything in the shop, with change. | 399 R$ |
+
+Prices are starting points, not research. Change them after a week of data.
+
+### Badges
+
+| Config key | Name | Description |
+| --- | --- | --- |
+| `FirstDream` | Doors Open | Walked into the mall for the first time. |
+| `FullCard` | Full Card | Was inside when the third stamp was collected. |
+| `FirstEscape` | Woke Up | Reached the exit. |
+| `Sleepwalker` | Sleepwalker | Reached the exit ten times. |
+| `Rescuer` | Claimed | Collected a teammate from Lost & Found. |
+| `CustomerService` | Customer Service | Was helped by the Night Manager. |
+
+### Other settings
+
+- `Config.GROUP_ID`: your Roblox group, if you make one for the game.
+- `Config.Codes`: `WELCOME` and `MALLWORLD` exist. Put `WELCOME` in the
+  description; save `MALLWORLD` for a Discord or TikTok post.
+
+## Maturity & Compliance questionnaire
+
+Answer for what is actually in the game:
+
+- Fear: yes, repeated scary moments (a pursuer, darkness, flickering lights,
+  a caught screen). Not gory or graphic.
+- Violence, blood, crude humour, gambling, alcohol, romance: none.
+- Paid random items: none. Everything in the shop says exactly what you get.
+- Flashing lights: yes (the lights stutter when the mall shifts).
+
+That should land on a Mild or Moderate label. Do not understate the fear to get
+a lower one; Roblox reviews answers and can pull the label.
+
+## What to watch after launch
+
+Creator Hub > Analytics, all logged by the game with no extra setup:
+
+| Look at | Healthy sign | If not |
+| --- | --- | --- |
+| Onboarding funnel: Joined > Entered first dream > First stamp > First escape | Most players who enter get a first stamp | Big drop before the first stamp: the puzzles are unclear. Add tips, shorten the intermission (`Config.INTERMISSION`) |
+| Custom events `DreamEnded_Escaped / _Lost / _Active`, valued by stamps | A real share of dreams end in an escape | Almost none: slow the Night Manager (`Config.MANAGER.chaseSpeed`) or lengthen the dream (`Config.ROUND_LENGTH`) |
+| Custom event `Caught` | Rises with player count | Flat and tiny: it is too easy, speed it up |
+| Economy, MallTokens: sources vs sinks | Players earn and spend | Balances pile up unspent: add things to buy. Nobody can afford anything: raise `Config.REWARD` |
+| Monetization: which product sells | Wake-Up Tokens lead | Nothing sells: the revive prompt is the first place to look, it appears exactly when a player wants one |
+
+## Sources for the figures above
+
+- 70% share on passes and developer products: https://create.roblox.com/docs/get-started/monetization
+- Icon size: https://create.roblox.com/docs/production/publishing/experience-icons
+- Thumbnail size and limit: https://create.roblox.com/docs/production/promotion/thumbnails
+- Maturity labels: https://create.roblox.com/docs/production/promotion/content-maturity

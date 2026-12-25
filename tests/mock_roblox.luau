@@ -719,6 +719,17 @@ function methods.GetNameFromUserIdAsync(self, id)
 	local p = self:GetPlayerByUserId(id)
 	return p and p.Name or ("User" .. id)
 end
+local analytics = {}
+service("AnalyticsService")
+function methods.LogOnboardingFunnelStepEvent(self, player, step, name)
+	table.insert(analytics, { kind = "onboarding", player = player, step = step, name = name })
+end
+function methods.LogEconomyEvent(self, player, flow, currency, amount, balance, transaction, sku)
+	table.insert(analytics, { kind = "economy", player = player, flow = flow.Name, currency = currency, amount = amount, balance = balance, transaction = transaction, sku = sku })
+end
+function methods.LogCustomEvent(self, player, name, value)
+	table.insert(analytics, { kind = "custom", player = player, name = name, value = value })
+end
 service("MarketplaceService")
 function methods.UserOwnsGamePassAsync()
 	return false
@@ -822,7 +833,7 @@ end
 -------------------------------------------------------------------------------
 -- Driving the simulation
 -------------------------------------------------------------------------------
-local Mock = { failures = failures, fail = fail, sent = sent, solidAt = solidAt, newSignal = newSignal, stores = dataStores, badges = badges, groups = groups }
+local Mock = { failures = failures, fail = fail, sent = sent, solidAt = solidAt, newSignal = newSignal, stores = dataStores, badges = badges, groups = groups, analytics = analytics }
 
 function Mock.now()
 	return NOW

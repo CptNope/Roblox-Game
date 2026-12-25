@@ -11,6 +11,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Analytics = require(script.Parent:WaitForChild("Analytics"))
 
 local Data = {}
 
@@ -27,6 +28,7 @@ export type Profile = {
 	streak: number,
 	receipts: { string },
 	codes: { [string]: boolean },
+	funnel: number, -- highest onboarding step already reported
 }
 
 local store: DataStore? = nil
@@ -71,6 +73,7 @@ local function defaultProfile(): Profile
 		streak = 0,
 		receipts = {},
 		codes = {},
+		funnel = 0,
 	}
 end
 
@@ -79,7 +82,7 @@ local function sanitize(raw: any): Profile
 	if type(raw) ~= "table" then
 		return p
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "lastDay", "streak" } do
+	for _, field in { "tokens", "revives", "escapes", "dreams", "lastDay", "streak", "funnel" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
@@ -282,12 +285,22 @@ function Data.redeem(player: Player, raw: string): string
 	profile.codes[code] = true
 	profile.tokens += reward.tokens
 	profile.revives += reward.revives
+	Analytics.earned(player, reward.tokens, profile.tokens, "PromoCode", code)
 	Data.sync(player)
 	return string.format("Code accepted: +%d Mall Tokens, +%d Wake-Up Tokens.", reward.tokens, reward.revives)
 end
 
+-- Report an onboarding step the first time this player reaches it.
+function Data.funnel(player: Player, step: number, name: string)
+	local profile = profiles[player]
+	if profile and profile.funnel < step then
+		profile.funnel = step
+		Analytics.onboarding(player, step, name)
+	end
+end
+
 -- Mall Tokens earned through play get the VIP and Premium multipliers.
-function Data.reward(player: Player, base: number): number
+function Data.reward(player: Player, base: number, kind: string?): number
 	local profile = profiles[player]
 	if not profile then
 		return 0
@@ -301,6 +314,7 @@ function Data.reward(player: Player, base: number): number
 	end
 	amount = math.floor(amount + 0.5)
 	profile.tokens += amount
+	Analytics.earned(player, amount, profile.tokens, kind or Enum.AnalyticsEconomyTransactionType.Gameplay.Name)
 	Data.sync(player)
 	return amount
 end
@@ -404,7 +418,7 @@ function Data.load(player: Player): string?
 		profile.streak = if today == profile.lastDay + 1 then profile.streak + 1 else 1
 		profile.lastDay = today
 		local base = Config.REWARD.dailyBase + Config.REWARD.dailyStreakBonus * math.min(profile.streak - 1, 6)
-		local got = Data.reward(player, base)
+		local got = Data.reward(player, base, Enum.AnalyticsEconomyTransactionType.TimedReward.Name)
 		message = string.format("Welcome back. Day %d: +%d Mall Tokens.", profile.streak, got)
 		if groupMember[player] then
 			profile.revives += Config.GROUP_DAILY_REVIVES
@@ -412,6 +426,7 @@ function Data.load(player: Player): string?
 		end
 	end
 	Data.sync(player)
+	Data.funnel(player, 1, "Joined")
 	return message
 end
 
@@ -459,6 +474,7 @@ function Data.buyCosmetic(player: Player, id: string): string
 	end
 	profile.tokens -= cost
 	profile.owned[id] = true
+	Analytics.spent(player, cost, profile.tokens, id)
 	Data.sync(player)
 	return "Purchased."
 end
@@ -491,6 +507,7 @@ function Data.buyReviveWithTokens(player: Player): string
 	end
 	profile.tokens -= Config.REVIVE_TOKEN_COST
 	profile.revives += 1
+	Analytics.spent(player, Config.REVIVE_TOKEN_COST, profile.tokens, "wakeup_token")
 	Data.sync(player)
 	return "Wake-Up Token added."
 end
@@ -545,10 +562,11 @@ function Data.init()
 		if table.find(profile.receipts, purchaseId) then
 			return Enum.ProductPurchaseDecision.PurchaseGranted
 		end
-		for _, product in Config.Products do
+		for key, product in Config.Products do
 			if product.id > 0 and product.id == info.ProductId then
 				profile.tokens += product.tokens
 				profile.revives += product.revives
+				Analytics.earned(player, product.tokens, profile.tokens, Enum.AnalyticsEconomyTransactionType.IAP.Name, key)
 				table.insert(profile.receipts, purchaseId)
 				while #profile.receipts > 40 do
 					table.remove(profile.receipts, 1)

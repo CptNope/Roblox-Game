@@ -15,6 +15,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Layout = require(Shared:WaitForChild("Layout"))
+local Analytics = require(script.Parent:WaitForChild("Analytics"))
 local Data = require(script.Parent:WaitForChild("Data"))
 local Lobby = require(script.Parent:WaitForChild("Lobby"))
 local Mall = require(script.Parent:WaitForChild("Mall"))
@@ -240,6 +241,7 @@ local function enterDream(player: Player, r: Round)
 		end
 	end
 	Data.badge(player, "FirstDream")
+	Data.funnel(player, 2, "Entered first dream")
 	net:FireClient(player, "Fade", "You fall asleep in the parking lot.")
 	task.delay(0.8, function()
 		if round == r and status[player] == "Active" then
@@ -256,6 +258,7 @@ local function escape(player: Player, r: Round)
 	r.anyEscaped = true
 	Data.recordEscape(player)
 	Data.badge(player, "FirstEscape")
+	Data.funnel(player, 4, "First escape")
 	local escapes = player:GetAttribute("Escapes")
 	if type(escapes) == "number" and escapes >= 10 then
 		Data.badge(player, "Sleepwalker")
@@ -286,6 +289,7 @@ local function onCaught(player: Player)
 	end
 	net:FireClient(player, "Caught")
 	Data.badge(player, "CustomerService")
+	Analytics.event(player, "Caught")
 	if Data.ownsPass(player, "LightSleeper") and not r.sleeperUsed[player] then
 		r.sleeperUsed[player] = true
 		r.immuneUntil[player] = os.clock() + Config.MANAGER.reviveImmunity + 2
@@ -376,6 +380,7 @@ local function awardStamp(r: Round, kind: string, text: string)
 	for player, value in status do
 		if value == "Active" then
 			Data.reward(player, Config.REWARD.stamp * r.rewardScale)
+			Data.funnel(player, 3, "First stamp")
 		end
 	end
 	net:FireAllClients("Stamp", index)
@@ -648,9 +653,22 @@ local function startRound(): Round
 		return round == r and not r.over and status[player] == "Active"
 	end
 
+	-- A prompt only counts when the player is really standing by it. Roblox
+	-- enforces prompt range on honest clients; this stops a modified client
+	-- from setting off every puzzle from the atrium and farming Mall Tokens.
+	local function on(prompt: ProximityPrompt, handler: (player: Player) -> ())
+		prompt.Triggered:Connect(function(player: Player)
+			local root = rootOf(player)
+			local part = prompt.Parent
+			if root and part and part:IsA("BasePart") and (root.Position - part.Position).Magnitude <= prompt.MaxActivationDistance + 8 then
+				handler(player)
+			end
+		end)
+	end
+
 	-- Stamp 1: groceries
 	for _, product in mall.products do
-		product.prompt.Triggered:Connect(function(player: Player)
+		on(product.prompt, function(player: Player)
 			if not active(player) or not open(r, "groceries") then
 				return
 			end
@@ -661,7 +679,7 @@ local function startRound(): Round
 		end)
 	end
 	for _, register in mall.registers do
-		register.Triggered:Connect(function(player: Player)
+		on(register, function(player: Player)
 			if active(player) then
 				local parent = register.Parent
 				local pos = if parent and parent:IsA("BasePart") then parent.Position else mall.spawn
@@ -671,12 +689,12 @@ local function startRound(): Round
 	end
 
 	-- Stamp 2: security code
-	mall.keypad.Triggered:Connect(function(player: Player)
+	on(mall.keypad, function(player: Player)
 		if active(player) and not r.unlocked and open(r, "security") then
 			net:FireClient(player, "Keypad")
 		end
 	end)
-	mall.stampDesk.Triggered:Connect(function(player: Player)
+	on(mall.stampDesk, function(player: Player)
 		if active(player) and r.unlocked then
 			awardStamp(r, "security", "Stamp: security. Someone has been watching the cameras.")
 		end
@@ -684,7 +702,7 @@ local function startRound(): Round
 
 	-- Stamp 3: fuses
 	for _, fuse in mall.fuses do
-		fuse.Triggered:Connect(function(player: Player)
+		on(fuse, function(player: Player)
 			if not active(player) then
 				return
 			end
@@ -698,7 +716,7 @@ local function startRound(): Round
 			toast(nil, string.format("%s found a fuse (%d of 3).", player.DisplayName, r.fuses))
 		end)
 	end
-	mall.breaker.Triggered:Connect(function(player: Player)
+	on(mall.breaker, function(player: Player)
 		if not active(player) or not open(r, "fuses") then
 			return
 		end
@@ -712,7 +730,7 @@ local function startRound(): Round
 
 	-- Pay phones: answer the one that is ringing, three times.
 	for _, phone in mall.phones do
-		phone.prompt.Triggered:Connect(function(player: Player)
+		on(phone.prompt, function(player: Player)
 			if not active(player) or not open(r, "phones") then
 				return
 			end
@@ -737,7 +755,7 @@ local function startRound(): Round
 
 	-- Time clocks: all four inside one countdown.
 	for _, clock in mall.timeclocks do
-		clock.prompt.Triggered:Connect(function(player: Player)
+		on(clock.prompt, function(player: Player)
 			if not active(player) or not open(r, "timeclock") then
 				return
 			end
@@ -766,7 +784,7 @@ local function startRound(): Round
 
 	-- Batteries
 	for _, battery in mall.batteries do
-		battery.Triggered:Connect(function(player: Player)
+		on(battery, function(player: Player)
 			if not active(player) then
 				return
 			end
@@ -783,7 +801,7 @@ local function startRound(): Round
 
 	-- Hiding booths
 	for _, booth in mall.booths do
-		booth.prompt.Triggered:Connect(function(player: Player)
+		on(booth.prompt, function(player: Player)
 			if not active(player) then
 				return
 			end
@@ -822,7 +840,7 @@ local function startRound(): Round
 
 	-- Bonus job: lost property
 	for _, item in mall.lostItems do
-		item.prompt.Triggered:Connect(function(player: Player)
+		on(item.prompt, function(player: Player)
 			if not active(player) then
 				return
 			end
@@ -839,7 +857,7 @@ local function startRound(): Round
 	end
 
 	-- Lost and Found
-	mall.lostPrompt.Triggered:Connect(function(player: Player)
+	on(mall.lostPrompt, function(player: Player)
 		if not active(player) then
 			return
 		end
@@ -888,7 +906,8 @@ local function startRound(): Round
 		end
 		local model = hit:FindFirstAncestorOfClass("Model")
 		local player = if model then Players:GetPlayerFromCharacter(model) else nil
-		if player and status[player] == "Active" then
+		local root = if player then rootOf(player) else nil
+		if player and root and status[player] == "Active" and (root.Position - mall.exitTrigger.Position).Magnitude < 30 then
 			escape(player, r)
 		end
 	end)
@@ -1017,8 +1036,18 @@ local function finish(r: Round, reason: string)
 	state:SetAttribute("GraceEndsAt", 0)
 	toast(nil, message, if reason == "escaped" then "good" else "bad")
 
+	local stampCount = 0
+	for _, done in r.stamps do
+		if done then
+			stampCount += 1
+		end
+	end
 	for _, player in Players:GetPlayers() do
 		local value = status[player]
+		if value == "Active" or value == "Lost" or value == "Escaped" then
+			-- One event per player per dream, valued by how many stamps the team got.
+			Analytics.event(player, "DreamEnded_" .. value, stampCount)
+		end
 		if value == "Active" or value == "Lost" then
 			leaveBooth(player)
 			dropItem(player)
@@ -1194,6 +1223,11 @@ end)
 -- Walking into the mall doors joins a dream that is already running.
 lobby.doors.Triggered:Connect(function(player: Player)
 	local r = round
+	local root = rootOf(player)
+	local doorPart = lobby.doors.Parent
+	if not (root and doorPart and doorPart:IsA("BasePart") and (root.Position - doorPart.Position).Magnitude <= lobby.doors.MaxActivationDistance + 8) then
+		return
+	end
 	if not r or r.over then
 		toast(player, "The doors are locked. Wait for the next dream.")
 		return

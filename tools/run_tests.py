@@ -17,6 +17,7 @@ MODULES = {
     "Config": "src/ReplicatedStorage/Shared/Config.luau",
     "Layout": "src/ReplicatedStorage/Shared/Layout.luau",
     "Build": "src/ServerScriptService/Evermall/Build.luau",
+    "Analytics": "src/ServerScriptService/Evermall/Analytics.luau",
     "Data": "src/ServerScriptService/Evermall/Data.luau",
     "Lobby": "src/ServerScriptService/Evermall/Lobby.luau",
     "Mall": "src/ServerScriptService/Evermall/Mall.luau",
