@@ -46,7 +46,18 @@ Config.FORCE_MODIFIER = "" -- put a modifier id here to run it every dream (even
 --   phones     answer three ringing pay phones (each ring draws the Night Manager)
 --   timeclock  punch all four staff time clocks inside one countdown
 --   returns    carry three parcels from the atrium cart back to the stores named on them
-Config.Objectives = { "groceries", "security", "fuses", "phones", "timeclock", "returns" }
+--   arcade     take tokens from the dispenser and beat all three cabinets in the arcade (Chloe's)
+Config.Objectives = { "groceries", "security", "fuses", "phones", "timeclock", "returns", "arcade" }
+-- The arcade cabinets: a marker sweeps along a bar and the player stops it
+-- inside the lit zone, `hits` times in a row. A miss ends the game, costs the
+-- token and pages the Night Manager. The game's sound covers footsteps.
+Config.ARCADE = {
+	hits = 3, -- in a row to beat a cabinet
+	period = 1.3, -- seconds for the marker to cross the bar once
+	zone = 0.2, -- width of the lit zone, as a fraction of the bar
+	seconds = 20, -- a game left alone this long is lost
+	carry = 2, -- tokens a player can hold
+}
 local forcedObjectives: { string } = {} -- list three ids here to pin them (events, testing)
 Config.FORCE_OBJECTIVES = forcedObjectives
 Config.PHONE_RING_SECONDS = 60
@@ -203,7 +214,7 @@ Config.TOY_DELAY = 5 -- seconds before the toy goes off
 Config.SODA_SECONDS = 15
 Config.SODA_BLUR = 10 -- blur size while the soda lasts (0 to 56)
 -- Parts with these names glow through walls for a player who drank Dream Soda.
-Config.Findable = { "Fuse", "Battery", "SaleTag", "Phone", "TimeClock", "LostItem", "Breaker", "Parcel", "ReturnsHatch", "Memo" }
+Config.Findable = { "Fuse", "Battery", "SaleTag", "Phone", "TimeClock", "LostItem", "Breaker", "Parcel", "ReturnsHatch", "Memo", "ArcadeGame", "TokenDispenser" }
 
 export type Pass = { id: number, name: string, desc: string, suggestedRobux: number }
 export type Product = { id: number, name: string, revives: number, tokens: number, suggestedRobux: number }

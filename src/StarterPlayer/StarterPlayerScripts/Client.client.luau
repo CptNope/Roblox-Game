@@ -254,6 +254,7 @@ local GUIDE_NAMES: { [string]: string } = {
 	phones = "PHONE",
 	timeclock = "TIME CLOCK",
 	returns = "RETURNS CART",
+	arcade = "ARCADE",
 }
 local function guideOn(): boolean
 	if guideChoice ~= nil then
@@ -676,6 +677,52 @@ end)
 -------------------------------------------------------------------------------
 -- Keypad
 -------------------------------------------------------------------------------
+-- Arcade mini-game (Chloe's): a marker sweeps along a bar and the player stops
+-- it inside the lit zone. The server starts and ends games; while one is open
+-- its sound covers the heartbeat.
+local arcade = panel(gui, UDim2.fromOffset(340, 150), UDim2.new(0.5, 0, 1, -170), Vector2.new(0.5, 1), true)
+arcade.Name = "Arcade"
+arcade.Visible = false
+local arcadeTitle = text(arcade, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "HIGH SCORE", 14, PINK, Enum.TextXAlignment.Center)
+arcadeTitle.Name = "Title"
+local arcadeBar = Instance.new("Frame")
+arcadeBar.Name = "Bar"
+arcadeBar.Size = UDim2.new(1, -24, 0, 26)
+arcadeBar.Position = UDim2.fromOffset(12, 42)
+arcadeBar.BackgroundColor3 = Color3.fromRGB(34, 34, 44)
+arcadeBar.BorderSizePixel = 0
+arcadeBar.Parent = arcade
+local arcadeZoneFrame = Instance.new("Frame")
+arcadeZoneFrame.Name = "Zone"
+arcadeZoneFrame.Size = UDim2.fromScale(Config.ARCADE.zone, 1)
+arcadeZoneFrame.BackgroundColor3 = Color3.fromRGB(110, 255, 150)
+arcadeZoneFrame.BorderSizePixel = 0
+arcadeZoneFrame.Parent = arcadeBar
+local arcadeMarker = Instance.new("Frame")
+arcadeMarker.Name = "Marker"
+arcadeMarker.Size = UDim2.new(0, 5, 1, 10)
+arcadeMarker.AnchorPoint = Vector2.new(0.5, 0.5)
+arcadeMarker.Position = UDim2.fromScale(0, 0.5)
+arcadeMarker.BackgroundColor3 = INK
+arcadeMarker.BorderSizePixel = 0
+arcadeMarker.Parent = arcadeBar
+local arcadeHit = button(arcade, UDim2.new(1, -24, 0, 46), UDim2.fromOffset(12, 90), "STOP  (Space)", PINK)
+arcadeHit.Name = "Hit"
+local arcadeOpen = false
+local arcadeZone = 0.5
+local arcadeStart = 0
+-- Where the marker is now, 0 to 1: it runs to the end of the bar and back.
+local function arcadeMarkerAt(): number
+	local t = ((os.clock() - arcadeStart) / Config.ARCADE.period) % 2
+	return if t <= 1 then t else 2 - t
+end
+local function arcadePress()
+	if arcadeOpen then
+		net:FireServer("ArcadeHit", math.abs(arcadeMarkerAt() - arcadeZone) <= Config.ARCADE.zone / 2)
+	end
+end
+arcadeHit.MouseButton1Click:Connect(arcadePress)
+
 local keypad = panel(gui, UDim2.fromOffset(250, 372), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
 keypad.Name = "Keypad"
 keypad.Visible = false
@@ -893,6 +940,20 @@ net.OnClientEvent:Connect(function(kind: unknown, a: unknown, b: unknown)
 		entry = ""
 		showEntry()
 		keypad.Visible = true
+	elseif kind == "Arcade" and type(a) == "table" then
+		-- A game started, or a hit landed and the zone moved.
+		local info = a :: any
+		arcadeZone = if type(info.zone) == "number" then info.zone else 0.5
+		arcadeZoneFrame.Position = UDim2.fromScale(arcadeZone - Config.ARCADE.zone / 2, 0)
+		arcadeTitle.Text = string.format("HIGH SCORE   %d / %d", if type(info.hits) == "number" then info.hits else 0, if type(info.need) == "number" then info.need else Config.ARCADE.hits)
+		if not arcadeOpen then
+			arcadeStart = os.clock()
+		end
+		arcadeOpen = true
+		arcade.Visible = true
+	elseif kind == "ArcadeEnd" then
+		arcadeOpen = false
+		arcade.Visible = false
 	elseif kind == "Fade" and type(a) == "string" then
 		playFade(a, nil)
 	elseif kind == "Caught" then
@@ -924,6 +985,8 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
 		toggleFlash()
 	elseif input.KeyCode == Enum.KeyCode.B then
 		toggleShop(nil)
+	elseif input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonX then
+		arcadePress()
 	end
 end)
 
@@ -1006,6 +1069,14 @@ local function refresh()
 				local remaining = if type(punchEnds) == "number" and punchEnds > 0 then math.max(0, math.ceil(punchEnds - workspace:GetServerTimeNow())) else 0
 				local timer = if remaining > 0 then string.format("%d s left", remaining) else "The countdown starts at the first punch."
 				line = string.format("Time clocks: punch all 4 in one go (%d of 4)\n%s", count, timer)
+			elseif kind == "arcade" then
+				local beaten = attr(state, "Arcade")
+				local held = attr(player, "ArcadeTokens")
+				line = string.format(
+					"Arcade: beat all 3 cabinets (%d of 3)\nTokens: %d. The dispenser is out in the corridors.",
+					if type(beaten) == "number" then beaten else 0,
+					if type(held) == "number" then held else 0
+				)
 			elseif kind == "returns" then
 				local back = attr(state, "Returns")
 				line = string.format("Returns: carry each parcel to its store (%d of 3)\nParcels are on the cart in the atrium.", if type(back) == "number" then back else 0)
@@ -1208,18 +1279,23 @@ RunService.RenderStepped:Connect(function(dt: number)
 	local pulse = 0.65 + 0.35 * math.sin(os.clock() * (4 + strength * 8))
 	tint.BackgroundTransparency = 1 - 0.32 * strength * pulse
 
+	-- An arcade game in progress covers the sound of anything coming.
+	local heard = if arcadeOpen then 0 else strength
+	if arcadeOpen then
+		arcadeMarker.Position = UDim2.fromScale(arcadeMarkerAt(), 0.5)
+	end
 	local heartbeat = sounds.Heartbeat
 	if heartbeat then
-		heartbeat.Volume = strength
-		if strength > 0.05 and not heartbeat.IsPlaying then
+		heartbeat.Volume = heard
+		if heard > 0.05 and not heartbeat.IsPlaying then
 			heartbeat:Play()
-		elseif strength <= 0.05 and heartbeat.IsPlaying then
+		elseif heard <= 0.05 and heartbeat.IsPlaying then
 			heartbeat:Stop()
 		end
-	elseif strength > 0.08 and os.clock() >= nextThump then
+	elseif heard > 0.08 and os.clock() >= nextThump then
 		-- No heartbeat audio set: thump the built-in bass note, faster as it gets closer.
-		nextThump = os.clock() + 1.2 - 0.8 * strength
-		play("Thump", 0.7, 0.2 + 0.6 * strength)
+		nextThump = os.clock() + 1.2 - 0.8 * heard
+		play("Thump", 0.7, 0.2 + 0.6 * heard)
 	end
 
 	updateGuide()

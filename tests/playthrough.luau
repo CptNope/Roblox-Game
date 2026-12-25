@@ -1278,11 +1278,91 @@ expect(waitFor(20, function()
 	return state:GetAttribute("Phase") == "Intermission"
 end) ~= nil and #named("NightManager") == 0 and status(alice) == "Lobby", "everything is cleared away and players are back in the lot")
 Config.FORCE_MODIFIER = ""
-Config.FORCE_OBJECTIVES = {}
+Config.FORCE_OBJECTIVES = { "arcade", "groceries", "security" }
 click("Test/skip")
 expect(waitFor(40, function()
 	return state:GetAttribute("Phase") == "Dream"
 end) ~= nil, "and the next dream starts normally")
+
+------------------------------ Round 5: the arcade ----------------------------
+Mock.advance(1.5)
+Config.MANAGER.catchRadius = -1 -- keep the Night Manager's hands off Alice while she plays
+local games, dispenserPart = named("ArcadeGame"), named("TokenDispenser")[1]
+expect(#games == 3 and dispenserPart ~= nil and state:GetAttribute("Obj3") == "arcade" and status(alice) == "Active", "the arcade puzzle is laid out: three cabinets and a token dispenser")
+local function standAt(part)
+	local front = part.Position + part.CFrame.LookVector * 4
+	alice.Character:PivotTo(CFrame.new(front.X, 3, front.Z))
+end
+local function hits(count)
+	for _ = 1, count do
+		Mock.advance(0.1)
+		send(alice, "ArcadeHit", true)
+	end
+end
+local lobbySpot = Vector3.new(Config.LOBBY_CENTER.X, 0, Config.LOBBY_CENTER.Z)
+mark = #Mock.sent
+use(alice, games[1])
+expect(toasted("INSERT TOKEN", mark) and ui("Arcade").Visible == false, "no token, no game")
+use(alice, dispenserPart)
+use(alice, dispenserPart)
+use(alice, dispenserPart)
+expect(alice:GetAttribute("ArcadeTokens") == 2 and toasted("only carry", mark), "the dispenser hands out tokens, two at most")
+use(alice, games[1])
+standAt(games[1])
+Mock.advance(0.05)
+expect(alice:GetAttribute("ArcadeTokens") == 1 and ui("Arcade").Visible == true, "a token starts a game and the mini-game opens")
+Mock.advance(0.3)
+expect(string.find(ui("Side/Card/StampText3").Text, "Tokens: 1", 1, true) ~= nil, "the card shows arcade tokens: " .. ui("Side/Card/StampText3").Text)
+
+-- One press through the real HUD: wait for the marker to be inside the zone, then press.
+local zoneFrame, markerFrame = ui("Arcade/Bar/Zone"), ui("Arcade/Bar/Marker")
+local lined = false
+for _ = 1, 120 do
+	Mock.advance(0.05)
+	if math.abs(markerFrame.Position.X.Scale - (zoneFrame.Position.X.Scale + Config.ARCADE.zone / 2)) < 0.06 then
+		lined = true
+		break
+	end
+end
+expect(lined, "the marker sweeps through the zone")
+click("Arcade/Hit")
+expect(string.find(ui("Arcade/Title").Text, "1 / 3", 1, true) ~= nil, "a press inside the zone counts: " .. ui("Arcade/Title").Text)
+net.OnServerEvent:Fire(alice, "ArcadeHit", true)
+net.OnServerEvent:Fire(alice, "ArcadeHit", true)
+Mock.advance(0.02)
+expect(string.find(ui("Arcade/Title").Text, "2 / 3", 1, true) ~= nil and state:GetAttribute("Arcade") == 0, "of two presses sent at once only the first counts: " .. ui("Arcade/Title").Text)
+Mock.advance(0.3)
+mark = #Mock.sent
+send(alice, "ArcadeHit", false)
+expect(ui("Arcade").Visible == false and toasted("GAME OVER", mark) and state:GetAttribute("Arcade") == 0, "a miss ends the game and takes the token")
+
+-- From across the mall a hit does not count.
+use(alice, games[1])
+place(alice, lobbySpot)
+hits(3)
+expect(state:GetAttribute("Arcade") == 0 and alice:GetAttribute("ArcadeTokens") == 0, "hits sent from far away are ignored")
+standAt(games[1])
+mark = #Mock.sent
+hits(3)
+expect(state:GetAttribute("Arcade") == 1 and toasted("high score", mark) and ui("Arcade").Visible == false and promptOf(games[1]).Enabled == false, "three hits in a row beat the cabinet: won " .. tostring(state:GetAttribute("Arcade")) .. ", panel " .. tostring(ui("Arcade").Visible) .. ", title " .. ui("Arcade/Title").Text .. ", status " .. status(alice) .. ", tokens " .. tostring(alice:GetAttribute("ArcadeTokens")))
+
+-- A game left alone is lost.
+use(alice, dispenserPart)
+use(alice, games[2])
+standAt(games[2])
+Config.ARCADE.seconds = 1
+mark = #Mock.sent
+Mock.advance(1.6)
+Config.ARCADE.seconds = 20
+expect(ui("Arcade").Visible == false and toasted("GAME OVER", mark) and state:GetAttribute("Arcade") == 1, "a game left alone runs out")
+for n = 2, 3 do
+	use(alice, dispenserPart)
+	use(alice, games[n])
+	standAt(games[n])
+	hits(3)
+end
+expect(state:GetAttribute("Arcade") == 3 and state:GetAttribute("Stamp3") == true, "beating all three cabinets earns the stamp")
+Config.MANAGER.catchRadius = 4.5
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))
 if #Mock.failures > 0 then

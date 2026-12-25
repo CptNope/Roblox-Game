@@ -183,15 +183,20 @@ Color3 = {
 UDim = { new = function(s, o)
 	return { Scale = s, Offset = o }
 end }
+-- UDim2 values keep their four numbers in order and also answer .X.Scale and so on.
+local function udim2(xs, xo, ys, yo)
+	xs, xo, ys, yo = xs or 0, xo or 0, ys or 0, yo or 0
+	return { xs, xo, ys, yo, X = { Scale = xs, Offset = xo }, Y = { Scale = ys, Offset = yo } }
+end
 UDim2 = {
-	new = function(...)
-		return { ... }
+	new = function(xs, xo, ys, yo)
+		return udim2(xs, xo, ys, yo)
 	end,
 	fromScale = function(x, y)
-		return { x, 0, y, 0 }
+		return udim2(x, 0, y, 0)
 	end,
 	fromOffset = function(x, y)
-		return { 0, x, 0, y }
+		return udim2(0, x, 0, y)
 	end,
 }
 ColorSequence = { new = function(c)

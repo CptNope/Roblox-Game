@@ -38,6 +38,8 @@ net.Parent = ReplicatedStorage
 
 Data.init()
 
+-- One player's game on an arcade cabinet.
+type ArcadeGame = { cabinet: Mall.Cabinet, hits: number, started: number, lastHit: number }
 type Round = {
 	mall: Mall.Built,
 	managers: { Manager.Handle },
@@ -68,6 +70,9 @@ type Round = {
 	punched: { [Mall.Station]: boolean },
 	punchEnds: number,
 	returned: number,
+	arcadeTokens: { [Player]: number },
+	arcadeGames: { [Player]: ArcadeGame },
+	arcadeWon: number,
 	mannequinRest: { [Mall.Mannequin]: number },
 	bonusDone: boolean,
 	codeCooldown: { [Player]: number },
@@ -485,6 +490,65 @@ local function checkout(player: Player, r: Round, registerPos: Vector3)
 	toast(nil, string.format("%d of %d items were on the list. Everything was restocked, loudly.", correct, count), "bad")
 end
 
+-- End a player's arcade game. A win lights the cabinet; a loss pages the Night Manager.
+local function endArcade(r: Round, player: Player, won: boolean)
+	local game = r.arcadeGames[player]
+	if not game then
+		return
+	end
+	r.arcadeGames[player] = nil
+	net:FireClient(player, "ArcadeEnd", won)
+	local cabinet = game.cabinet
+	if won then
+		cabinet.done = true
+		cabinet.prompt.Enabled = false
+		cabinet.screen.Color = Color3.fromRGB(110, 255, 150)
+		cabinet.light.Color = Color3.fromRGB(110, 255, 150)
+		local label = cabinet.screen:FindFirstChild("Text", true)
+		if label and label:IsA("TextLabel") then
+			label.Text = "HIGH\nSCORE"
+		end
+		r.arcadeWon += 1
+		state:SetAttribute("Arcade", r.arcadeWon)
+		toast(nil, string.format("%s got the high score on a cabinet. (%d of %d)", player.DisplayName, r.arcadeWon, #r.mall.cabinets), "good")
+		if r.arcadeWon >= #r.mall.cabinets then
+			awardStamp(r, "arcade", "Stamp: arcade. \"Enter your initials. They were already there.\"")
+		end
+	else
+		for _, manager in r.managers do
+			manager.alert(cabinet.part.Position)
+		end
+		toast(player, "GAME OVER. The cabinet plays its losing tune, loudly.", "bad")
+	end
+end
+
+-- The player pressed the button on their cabinet. The client says whether the
+-- marker was inside the zone; the server checks that a game is running, that
+-- the player is at the cabinet, and that presses are not arriving too fast.
+local function arcadeHit(player: Player, inZone: boolean)
+	local r = round
+	local game = if r then r.arcadeGames[player] else nil
+	local root = rootOf(player)
+	if not (r and game and root) or status[player] ~= "Active" then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	if now - game.lastHit < 0.25 or (root.Position - game.cabinet.part.Position).Magnitude > 16 then
+		return
+	end
+	game.lastHit = now
+	if not inZone then
+		endArcade(r, player, false)
+		return
+	end
+	game.hits += 1
+	if game.hits >= Config.ARCADE.hits then
+		endArcade(r, player, true)
+	else
+		net:FireClient(player, "Arcade", { hits = game.hits, need = Config.ARCADE.hits, zone = rng:NextNumber(0.2, 0.8) })
+	end
+end
+
 local function submitCode(player: Player, code: string)
 	local r = round
 	if not r or r.over or status[player] ~= "Active" or r.unlocked or not open(r, "security") then
@@ -737,6 +801,9 @@ local function startRound(): Round
 		punched = {},
 		punchEnds = 0,
 		returned = 0,
+		arcadeTokens = {},
+		arcadeGames = {},
+		arcadeWon = 0,
 		mannequinRest = {},
 		bonusDone = false,
 		codeCooldown = {},
@@ -755,6 +822,10 @@ local function startRound(): Round
 	state:SetAttribute("PhoneHint", "")
 	state:SetAttribute("Punches", 0)
 	state:SetAttribute("Returns", 0)
+	state:SetAttribute("Arcade", 0)
+	for _, player in Players:GetPlayers() do
+		player:SetAttribute("ArcadeTokens", 0)
+	end
 	state:SetAttribute("PunchEndsAt", 0)
 	state:SetAttribute("Stamp1", false)
 	state:SetAttribute("Stamp2", false)
@@ -1056,6 +1127,47 @@ local function startRound(): Round
 		end)
 	end
 
+	-- The arcade (Chloe's): tokens from the dispenser, then a timing game on each cabinet.
+	local dispenser = mall.dispenser
+	if dispenser then
+		on(dispenser, function(player: Player)
+			if not active(player) or not open(r, "arcade") then
+				return
+			end
+			local have = r.arcadeTokens[player] or 0
+			if have >= Config.ARCADE.carry then
+				toast(player, string.format("You can only carry %d arcade tokens.", Config.ARCADE.carry))
+				return
+			end
+			r.arcadeTokens[player] = have + 1
+			player:SetAttribute("ArcadeTokens", have + 1)
+			toast(player, "An arcade token, still warm. The cabinets are in ARCADE (OUT OF ORDER).")
+		end)
+	end
+	for _, cabinet in mall.cabinets do
+		on(cabinet.prompt, function(player: Player)
+			if not active(player) or not open(r, "arcade") or cabinet.done or r.arcadeGames[player] then
+				return
+			end
+			for _, game in r.arcadeGames do
+				if game.cabinet == cabinet then
+					toast(player, "Somebody is already playing that one.")
+					return
+				end
+			end
+			local have = r.arcadeTokens[player] or 0
+			if have < 1 then
+				toast(player, "INSERT TOKEN. The token dispenser is out in the corridors.")
+				return
+			end
+			r.arcadeTokens[player] = have - 1
+			player:SetAttribute("ArcadeTokens", have - 1)
+			local now = workspace:GetServerTimeNow()
+			r.arcadeGames[player] = { cabinet = cabinet, hits = 0, started = now, lastHit = 0 }
+			net:FireClient(player, "Arcade", { hits = 0, need = Config.ARCADE.hits, zone = rng:NextNumber(0.2, 0.8) })
+		end)
+	end
+
 	-- Staff memos: whoever reads one, everyone in the dream collects it.
 	for _, sheet in mall.memos do
 		on(sheet.prompt, function(player: Player)
@@ -1212,6 +1324,18 @@ local function update(r: Round, dt: number): string?
 	state:SetAttribute("ManagerPos2", if second then second.position() else nil)
 	creep(r, dt)
 
+	-- Arcade games end when their player is caught or leaves, or lets the clock run out.
+	for player, game in r.arcadeGames do
+		if status[player] ~= "Active" then
+			r.arcadeGames[player] = nil
+			if player.Parent then
+				net:FireClient(player, "ArcadeEnd", false)
+			end
+		elseif now - game.started > Config.ARCADE.seconds then
+			endArcade(r, player, false)
+		end
+	end
+
 	-- Coffee wears off, and ends at once for anyone no longer in play.
 	for player, ends in coffeeUntil do
 		if now >= ends or status[player] ~= "Active" then
@@ -1241,6 +1365,13 @@ local function update(r: Round, dt: number): string?
 				for _, clock in r.mall.timeclocks do
 					if not r.punched[clock] then
 						where = clock.part.Position
+						break
+					end
+				end
+			elseif kind == "arcade" then
+				for _, cabinet in r.mall.cabinets do
+					if not cabinet.done then
+						where = cabinet.part.Position
 						break
 					end
 				end
@@ -1606,7 +1737,7 @@ end)
 -------------------------------------------------------------------------------
 state:SetAttribute("Studio", RunService:IsStudio())
 local skipIntermission = false
-local PUZZLE_SETS: { { string } } = { {}, { "groceries", "security", "fuses" }, { "phones", "timeclock", "returns" } }
+local PUZZLE_SETS: { { string } } = { {}, { "groceries", "security", "fuses" }, { "phones", "timeclock", "returns" }, { "arcade", "returns", "phones" } }
 local puzzleSet = 1
 local function testTool(player: Player, tool: string)
 	if not RunService:IsStudio() then
@@ -1689,6 +1820,8 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		useRevive(player)
 	elseif kind == "ReviveTokens" then
 		toast(player, Data.buyReviveWithTokens(player))
+	elseif kind == "ArcadeHit" and type(arg) == "boolean" then
+		arcadeHit(player, arg)
 	elseif kind == "Debug" and type(arg) == "string" then
 		testTool(player, arg)
 	elseif type(arg) == "string" and #arg <= 40 then

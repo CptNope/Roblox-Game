@@ -30,6 +30,8 @@ export type Station = { part: Part, light: Part, prompt: ProximityPrompt, hint: 
 export type Vendor = { item: Config.Vend, part: Part, prompt: ProximityPrompt }
 -- A staff memo lying on the floor.
 export type MemoSheet = { memo: Config.Memo, part: Part, prompt: ProximityPrompt }
+-- A playable arcade cabinet.
+export type Cabinet = { part: Part, screen: Part, light: PointLight, prompt: ProximityPrompt, done: boolean }
 export type Built = {
 	folder: Folder,
 	layout: Layout.MallLayout,
@@ -57,6 +59,9 @@ export type Built = {
 	hatches: { Hatch },
 	vending: { Vendor },
 	memos: { MemoSheet },
+	cabinets: { Cabinet },
+	dispenser: ProximityPrompt?,
+	dispenserPos: Vector3,
 	cartPos: Vector3,
 	phones: { Station },
 	timeclocks: { Station },
@@ -130,6 +135,18 @@ local function arcadeCabinet(parent: Instance, pos: Vector3, center: Vector3, ac
 	Build.light(screen, accent, 0.6, 10, true):SetAttribute("Lit", true)
 end
 
+-- A cabinet that can be played (the arcade puzzle). Returns the cabinet, its screen and its prompt.
+local function arcadeGame(parent: Instance, pos: Vector3, center: Vector3, accent: Color3, number: number): Cabinet
+	local f = CFrame.lookAt(pos, center)
+	local body = Build.block(parent, "ArcadeGame", Vector3.new(3.5, 7, 3), f * CFrame.new(0, 3.5, 0), DARK)
+	body:SetAttribute("Cabinet", number)
+	local screen = Build.neon(parent, "ArcadeScreen", Vector3.new(2.6, 2, 0.2), f * CFrame.new(0, 4.6, -1.55), accent)
+	Build.label(screen, Enum.NormalId.Front, "INSERT\nTOKEN", Color3.fromRGB(12, 12, 16), nil)
+	local glow = Build.light(screen, accent, 0.8, 12, false)
+	local play = Build.prompt(body, "Play (1 token)", "Arcade cabinet " .. tostring(number), 0, 9)
+	return { part = body, screen = screen, light = glow, prompt = play, done = false }
+end
+
 local function mannequin(parent: Instance, cf: CFrame): Model
 	local m = Instance.new("Model")
 	m.Name = "Mannequin"
@@ -193,6 +210,22 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 	local rng = Random.new(seed)
 	local layout = Layout.generate(rng :: any, #Config.Themes)
 
+	-- The arcade puzzle needs an arcade: if no store drew that theme, the last store becomes one.
+	if uses("arcade") then
+		local arcadeTheme, present = 0, false
+		for i, theme in Config.Themes do
+			if theme.kind == "arcade" then
+				arcadeTheme = i
+			end
+		end
+		for _, c in layout.stores do
+			present = present or c.theme == arcadeTheme
+		end
+		if not present and arcadeTheme > 0 then
+			layout.stores[#layout.stores].theme = arcadeTheme
+		end
+	end
+
 	local folder = Instance.new("Folder")
 	folder.Name = "Mall"
 
@@ -219,6 +252,9 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 	local parcels: { LostItem } = {}
 	local vending: { Vendor } = {}
 	local memos: { MemoSheet } = {}
+	local cabinets: { Cabinet } = {}
+	local dispenser: ProximityPrompt? = nil
+	local dispenserPos = Vector3.zero
 	local hatches: { Hatch } = {}
 	local phones: { Station } = {}
 	local timeclocks: { Station } = {}
@@ -557,6 +593,16 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 			table.insert(memos, { memo = sheets[i], part = sheet, prompt = read })
 		end
 
+		-- The arcade's token dispenser stands in a corridor, away from the arcade.
+		if uses("arcade") then
+			local c = spots[#Config.LostItems + 6 + #Config.Vending + Config.MEMOS_PER_DREAM + 1]
+			local corner = CORNERS[rng:NextInteger(1, #CORNERS)]
+			dispenserPos = originOf(c) + corner * (9 / 13)
+			local unit = station("TokenDispenser", dispenserPos, Color3.fromRGB(255, 60, 200), "Take a token", "Arcade token dispenser", "")
+			unit.light.Material = Enum.Material.Neon
+			dispenser = unit.prompt
+		end
+
 		-- Time clocks stand at the four corner junctions, so punching them all means crossing the mall.
 		if uses("timeclock") then
 			for _, key in { "2,2", "6,2", "2,6", "6,6" } do
@@ -667,7 +713,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 			local pos = o + slot
 			placed += 1
 			local kind = theme.kind
-			if kind ~= "mannequins" and #slots == 0 and rng:NextNumber() < 0.35 then
+			local needsGame = kind == "arcade" and uses("arcade") and #cabinets < 3
+			if kind ~= "mannequins" and #slots == 0 and not needsGame and rng:NextNumber() < 0.35 then
 				kind = "mannequins"
 			end
 			if kind == "lamps" then
@@ -676,6 +723,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 				lamp(folder, pos + Vector3.new(-2, 0, 3), theme.accent)
 			elseif kind == "beds" then
 				bed(folder, pos, theme.accent)
+			elseif needsGame then
+				table.insert(cabinets, arcadeGame(folder, pos, o, theme.accent, #cabinets + 1))
 			elseif kind == "arcade" then
 				arcadeCabinet(folder, pos, o, theme.accent)
 			elseif kind == "mannequins" then
@@ -857,6 +906,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 	end
 
 	assert(keypad and securityDoor and lostPrompt and exitDoor and exitLabel, "mall is missing a special room")
+	assert(not uses("arcade") or (#cabinets == 3 and dispenser ~= nil), "mall is missing an arcade cabinet or the token dispenser")
 
 	local spawn = originOf(layout.cells[layout.atrium])
 
@@ -919,6 +969,9 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		hatches = hatches,
 		vending = vending,
 		memos = memos,
+		cabinets = cabinets,
+		dispenser = dispenser,
+		dispenserPos = dispenserPos,
 		cartPos = cartPos,
 		phones = phones,
 		timeclocks = timeclocks,
