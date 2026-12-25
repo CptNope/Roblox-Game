@@ -1123,9 +1123,74 @@ for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleep
 end
 
 local elapsed = 0
+-- Dream Soda: for a few seconds the nearest puzzle pieces and batteries glow
+-- through walls, and the world goes soft and swims a little.
+local sodaBlur = Instance.new("BlurEffect")
+sodaBlur.Name = "DreamSoda"
+sodaBlur.Size = 0
+sodaBlur.Enabled = false
+sodaBlur.Parent = game:GetService("Lighting")
+type Near = { part: BasePart, d: number }
+local sodaGlows: { [Instance]: Highlight } = {}
+local SODA_MAX_GLOWS = 24 -- Roblox draws at most 31 highlights at once
+local BASE_FOV = 70
+local function sodaLeft(): number
+	local ends = attr(player, "SodaEndsAt")
+	return if type(ends) == "number" and attr(player, "Status") == "Active" then ends - workspace:GetServerTimeNow() else 0
+end
+local function updateSoda()
+	local left = sodaLeft()
+	local wanted: { [Instance]: boolean } = {}
+	if left > 0 then
+		local character = player.Character
+		local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+		if root and root:IsA("BasePart") then
+			local near: { Near } = {}
+			for _, item in CollectionService:GetTagged("Findable") do
+				if item:IsA("BasePart") and item.Parent and item.Transparency < 1 then
+					table.insert(near, { part = item, d = (item.Position - root.Position).Magnitude })
+				end
+			end
+			table.sort(near, function(a: Near, b: Near)
+				return a.d < b.d
+			end)
+			for i = 1, math.min(SODA_MAX_GLOWS, #near) do
+				wanted[near[i].part] = true
+			end
+		end
+	end
+	for item, glow in sodaGlows do
+		if not wanted[item] then
+			glow:Destroy()
+			sodaGlows[item] = nil
+		end
+	end
+	for item in wanted do
+		if not sodaGlows[item] then
+			local glow = Instance.new("Highlight")
+			glow.Name = "SodaGlow"
+			glow.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+			glow.FillColor = Color3.fromRGB(150, 120, 255)
+			glow.FillTransparency = 0.55
+			glow.OutlineColor = Color3.fromRGB(255, 255, 255)
+			glow.Adornee = item
+			glow.Parent = item -- made on this client only, so only this player sees it
+			sodaGlows[item] = glow
+		end
+	end
+	sodaBlur.Enabled = left > 0
+	sodaBlur.Size = if left > 0 then Config.SODA_BLUR else 0
+end
+
 local nextThump = 0
 local ambienceOn = false
 RunService.RenderStepped:Connect(function(dt: number)
+	-- Dream Soda makes the view swim.
+	local camera = workspace.CurrentCamera
+	if camera then
+		camera.FieldOfView = if sodaLeft() > 0 then BASE_FOV + 5 * math.sin(os.clock() * 2.4) else BASE_FOV
+	end
+
 	-- Fear: the screen reddens and pulses as the Night Manager gets close.
 	local strength = 0
 	local status = attr(player, "Status")
@@ -1161,6 +1226,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 
 	elapsed += dt
 	if elapsed >= 0.2 then
+		updateSoda()
 		elapsed = 0
 		refresh()
 		rescale()

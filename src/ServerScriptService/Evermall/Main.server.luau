@@ -827,6 +827,7 @@ local function startRound(): Round
 			setProductVisible(product, false)
 			publishCart(r)
 			toast(nil, product.name .. " is in the cart.")
+			toast(player, string.format("The label reads: \"%s\"", product.label), "tip")
 		end)
 	end
 	for _, register in mall.registers do
@@ -1095,6 +1096,12 @@ local function startRound(): Round
 			elseif item.id == "coffee" and coffeeUntil[player] then
 				toast(player, "You are still buzzing from the last one.")
 				return
+			elseif item.id == "soda" then
+				local fizz = player:GetAttribute("SodaEndsAt")
+				if type(fizz) == "number" and fizz > workspace:GetServerTimeNow() then
+					toast(player, "The last one has not worn off yet.")
+					return
+				end
 			end
 			if not Data.spend(player, item.cost, "vend_" .. item.id) then
 				toast(player, string.format("%s costs %d Mall Tokens. You do not have enough.", item.name, item.cost))
@@ -1109,6 +1116,10 @@ local function startRound(): Round
 				player:SetAttribute("CoffeeEndsAt", ends)
 				setWalkSpeed(player, Config.COFFEE_SPEED)
 				toast(player, string.format("Night shift coffee. You run faster for %d seconds.", Config.COFFEE_SECONDS), "good")
+			elseif item.id == "soda" then
+				-- The client does the rest: glowing outlines through walls, and a blur.
+				player:SetAttribute("SodaEndsAt", workspace:GetServerTimeNow() + Config.SODA_SECONDS)
+				toast(player, string.format("It tastes of a colour. For %d seconds you can see what you are looking for through the walls.", Config.SODA_SECONDS), "good")
 			elseif item.id == "toy" then
 				toast(nil, string.format("%s wound up a toy. In %d seconds the Night Manager will come to look at it.", player.DisplayName, Config.TOY_DELAY), "pa")
 				task.delay(Config.TOY_DELAY, function()

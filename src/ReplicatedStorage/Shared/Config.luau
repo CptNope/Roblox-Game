@@ -186,17 +186,24 @@ Config.MEMOS_PER_DREAM = 2
 --   coffee   run faster for a while
 --   battery  flashlight back to full
 --   toy      a wind-up toy that brings the Night Manager to the machine a few seconds later
+--   soda     puzzle pieces and batteries show through walls, through a blur
 export type Vend = { id: string, name: string, pitch: string, cost: number, color: Color3 }
 local vending: { Vend } = {
 	{ id = "coffee", name = "NIGHT SHIFT COFFEE", pitch = "run faster", cost = 40, color = Color3.fromRGB(255, 170, 90) },
 	{ id = "battery", name = "BATTERIES", pitch = "flashlight to full", cost = 25, color = Color3.fromRGB(110, 255, 150) },
 	{ id = "toy", name = "WIND-UP TOYS", pitch = "something to chase", cost = 30, color = Color3.fromRGB(255, 120, 170) },
+	-- Chloe's: puzzle pieces and batteries glow through walls for a while, and everything goes blurry.
+	{ id = "soda", name = "DREAM SODA (EXPIRED)", pitch = "see through walls", cost = 35, color = Color3.fromRGB(150, 120, 255) },
 }
 Config.Vending = vending
 Config.WALK_SPEED = 16 -- Roblox's default
 Config.COFFEE_SPEED = 20
 Config.COFFEE_SECONDS = 25
 Config.TOY_DELAY = 5 -- seconds before the toy goes off
+Config.SODA_SECONDS = 15
+Config.SODA_BLUR = 10 -- blur size while the soda lasts (0 to 56)
+-- Parts with these names glow through walls for a player who drank Dream Soda.
+Config.Findable = { "Fuse", "Battery", "SaleTag", "Phone", "TimeClock", "LostItem", "Breaker", "Parcel", "ReturnsHatch", "Memo" }
 
 export type Pass = { id: number, name: string, desc: string, suggestedRobux: number }
 export type Product = { id: number, name: string, revives: number, tokens: number, suggestedRobux: number }
@@ -314,19 +321,27 @@ Config.Themes = {
 }
 
 -- The shopping-list puzzle: every dream stocks all of these and asks for three.
+-- `riddle` goes on the shopping list; `label` is the small print a player reads
+-- when they pick the product up.
 Config.Groceries = {
-	{ name = "Canned Echoes", riddle = "You can still hear it after it is gone." },
-	{ name = "Family-Size Silence", riddle = "The quietest thing in the store, in bulk." },
-	{ name = "Boneless Water", riddle = "A drink with nothing hard in it. Extra nothing." },
-	{ name = "Tuesday, Frozen", riddle = "One day of the week, kept cold." },
-	{ name = "Whole Grain Static", riddle = "Breakfast that sounds like an untuned TV." },
-	{ name = "Milk (Remembered)", riddle = "You drank this as a kid. You think." },
-	{ name = "Assorted Left Socks", riddle = "Half of every pair." },
-	{ name = "Unscented Scent", riddle = "It smells exactly like nothing." },
-	{ name = "Spare Shadows, 3-Pack", riddle = "In case the lights take yours." },
-	{ name = "Instant Hallway", riddle = "Just add water. Then keep walking." },
-	{ name = "Diet Gravity", riddle = "The same pull with none of the weight." },
-	{ name = "Yesterday's Bread", riddle = "It was fresh once. Still on sale." },
+	{ name = "Canned Echoes", riddle = "You can still hear it after it is gone.", label = "Contents may repeat." },
+	{ name = "Family-Size Silence", riddle = "The quietest thing in the store, in bulk.", label = "Serves a household. Do not shake." },
+	{ name = "Boneless Water", riddle = "A drink with nothing hard in it. Extra nothing.", label = "Now with 0% skeleton." },
+	{ name = "Tuesday, Frozen", riddle = "One day of the week, kept cold.", label = "Thaw before use. Do not refreeze the week." },
+	{ name = "Whole Grain Static", riddle = "Breakfast that sounds like an untuned TV.", label = "Part of a balanced signal." },
+	{ name = "Milk (Remembered)", riddle = "You drank this as a kid. You think.", label = "Best before you were born." },
+	{ name = "Assorted Left Socks", riddle = "Half of every pair.", label = "Rights sold separately. They are not sold." },
+	{ name = "Unscented Scent", riddle = "It smells exactly like nothing.", label = "Notes of nothing, with a hint of less." },
+	{ name = "Spare Shadows, 3-Pack", riddle = "In case the lights take yours.", label = "One size fits whoever is behind you." },
+	{ name = "Instant Hallway", riddle = "Just add water. Then keep walking.", label = "Makes forty feet. Door not included." },
+	{ name = "Diet Gravity", riddle = "The same pull with none of the weight.", label = "You may float slightly. This is fine." },
+	{ name = "Yesterday's Bread", riddle = "It was fresh once. Still on sale.", label = "Baked fresh, eventually." },
+	-- Chloe's products.
+	{ name = "Canned Daylight", riddle = "Open it in a dark room. Keeps for one afternoon.", label = "Do not open at night." },
+	{ name = "Diet Nostalgia", riddle = "All of the longing, none of the memories.", label = "Tastes like somewhere you cannot go back to." },
+	{ name = "Box of Extra Tuesdays", riddle = "For weeks that came up one day short. Sold by the box.", label = "Twelve count. No refunds on Tuesdays." },
+	{ name = "Tattooed Chicken", riddle = "Poultry with a past. It will not say where it got them.", label = "Each one unique. Each one regrets it." },
+	{ name = "Emergency Clams", riddle = "Break glass. Then break shell.", label = "In case of clams, these are more clams." },
 }
 
 -- The bonus job: every dream scatters all of these in the corridors and Lost &

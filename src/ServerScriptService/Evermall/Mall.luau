@@ -18,7 +18,7 @@ local H = Config.WALL_HEIGHT
 
 export type Booth = { prompt: ProximityPrompt, inside: CFrame, outside: CFrame, occupant: Player? }
 export type Mannequin = { model: Model, spots: { CFrame }, origin: Vector3 }
-export type Product = { name: string, part: Part, prompt: ProximityPrompt }
+export type Product = { name: string, label: string, part: Part, prompt: ProximityPrompt }
 export type Shutter = { part: Part, open: CFrame, closed: CFrame }
 -- Something a player can carry: lost property, or a returns parcel (which names its store).
 export type LostItem = { name: string, part: Part, prompt: ProximityPrompt, store: string? }
@@ -834,7 +834,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 			Build.label(part, Enum.NormalId.Right, item.name, Color3.fromRGB(15, 15, 15), nil)
 			local prompt = Build.prompt(part, "Add to cart", item.name, 0, 10)
 			prompt.Enabled = uses("groceries")
-			table.insert(products, { name = item.name, part = part, prompt = prompt })
+			table.insert(products, { name = item.name, label = item.label, part = part, prompt = prompt })
 		end
 
 		for i, label in { "ECHOES & SILENCE", "THINGS YOU FORGOT", "SEASONAL REGRET", "WATER, VARIOUS", "LEFT SOCKS" } do
@@ -882,6 +882,12 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 			Build.light(box, if color then color.Color else Color3.new(1, 1, 1), 0.4, 6, false)
 			local take = Build.prompt(box, "Pick up", "Parcel for " .. hatch.store, 0, 8)
 			table.insert(parcels, { name = "parcel for " .. hatch.store, part = box, prompt = take, store = hatch.store })
+		end
+	end
+	-- Tag what Dream Soda shows through walls.
+	for _, item in folder:GetChildren() do
+		if item:IsA("BasePart") and table.find(Config.Findable, item.Name) then
+			CollectionService:AddTag(item, "Findable")
 		end
 	end
 	folder.Parent = workspace

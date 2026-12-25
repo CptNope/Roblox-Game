@@ -533,6 +533,14 @@ use(alice, register)
 expect(state:GetAttribute("Cart") == "", "a wrong cart is emptied")
 expect(shelves[unwanted].Transparency == 0 and promptOf(shelves[unwanted]).Enabled, "wrong cart is restocked")
 expect(toasted("restocked", mark), "players are told the cart was wrong")
+expect(toasted("The label reads:", mark), "picking a product up shows its small print")
+local labelled = 0
+for _, item in Config.Groceries do
+	if type(item.label) == "string" and #item.label > 0 and type(item.riddle) == "string" then
+		labelled += 1
+	end
+end
+expect(labelled == #Config.Groceries and #Config.Groceries == 17, "all seventeen products have a riddle and a label")
 expect(state:GetAttribute("Stamp1") ~= true, "no stamp for a wrong cart")
 for name in wanted do
 	use(bob, shelves[name])
@@ -969,7 +977,7 @@ local machineOf = {}
 for _, machinePart in named("VendingMachine") do
 	machineOf[machinePart:GetAttribute("Item")] = machinePart
 end
-expect(#named("VendingMachine") == 3 and machineOf.coffee ~= nil and machineOf.battery ~= nil and machineOf.toy ~= nil, "three vending machines stand in the mall")
+expect(#named("VendingMachine") == 4 and machineOf.coffee ~= nil and machineOf.battery ~= nil and machineOf.toy ~= nil and machineOf.soda ~= nil, "four vending machines stand in the mall")
 local bobHumanoid = bob.Character:FindFirstChildOfClass("Humanoid")
 local wallet = bob:GetAttribute("Tokens")
 mark = #Mock.sent
@@ -997,6 +1005,30 @@ expect(bob:GetAttribute("Tokens") == wallet - 65 and toasted("do not have enough
 Config.Vending[3].cost = 30
 use(bob, machineOf.toy)
 expect(bob:GetAttribute("Tokens") == wallet - 95 and toasted("wound up a toy", mark), "the wind-up toy is sold and announced")
+-- Dream Soda (Chloe's): Alice sees puzzle pieces through walls for a while, through a blur.
+local function glowCount()
+	local count = 0
+	for _, item in workspace:GetDescendants() do
+		if item.ClassName == "Highlight" and item.Name == "SodaGlow" then
+			count += 1
+		end
+	end
+	return count
+end
+local blur = game:GetService("Lighting"):FindFirstChild("DreamSoda")
+expect(blur ~= nil and blur.Enabled == false and glowCount() == 0, "no soda effect before drinking one")
+Config.SODA_SECONDS = 2
+local sodaWallet = alice:GetAttribute("Tokens")
+use(alice, machineOf.soda)
+Mock.advance(0.3)
+expect(alice:GetAttribute("Tokens") == sodaWallet - 35 and blur.Enabled == true and blur.Size == Config.SODA_BLUR, "Dream Soda costs 35 tokens and blurs the view")
+expect(glowCount() > 0 and glowCount() <= 24, "puzzle pieces glow through walls, never more than Roblox can draw: " .. glowCount())
+use(alice, machineOf.soda)
+expect(alice:GetAttribute("Tokens") == sodaWallet - 35, "a second soda is refused while the first lasts")
+Mock.advance(2.2)
+expect(blur.Enabled == false and glowCount() == 0, "the soda wears off and the glow is cleaned up")
+Config.SODA_SECONDS = 15
+
 local vendSpent = 0
 for _, e in Mock.analytics do
 	if e.kind == "economy" and e.player == bob and e.flow == "Sink" and string.sub(tostring(e.sku), 1, 5) == "vend_" then

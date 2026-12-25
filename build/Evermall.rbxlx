@@ -200,17 +200,24 @@ Config.MEMOS_PER_DREAM = 2
 --   coffee   run faster for a while
 --   battery  flashlight back to full
 --   toy      a wind-up toy that brings the Night Manager to the machine a few seconds later
+--   soda     puzzle pieces and batteries show through walls, through a blur
 export type Vend = { id: string, name: string, pitch: string, cost: number, color: Color3 }
 local vending: { Vend } = {
 	{ id = "coffee", name = "NIGHT SHIFT COFFEE", pitch = "run faster", cost = 40, color = Color3.fromRGB(255, 170, 90) },
 	{ id = "battery", name = "BATTERIES", pitch = "flashlight to full", cost = 25, color = Color3.fromRGB(110, 255, 150) },
 	{ id = "toy", name = "WIND-UP TOYS", pitch = "something to chase", cost = 30, color = Color3.fromRGB(255, 120, 170) },
+	-- Chloe's: puzzle pieces and batteries glow through walls for a while, and everything goes blurry.
+	{ id = "soda", name = "DREAM SODA (EXPIRED)", pitch = "see through walls", cost = 35, color = Color3.fromRGB(150, 120, 255) },
 }
 Config.Vending = vending
 Config.WALK_SPEED = 16 -- Roblox's default
 Config.COFFEE_SPEED = 20
 Config.COFFEE_SECONDS = 25
 Config.TOY_DELAY = 5 -- seconds before the toy goes off
+Config.SODA_SECONDS = 15
+Config.SODA_BLUR = 10 -- blur size while the soda lasts (0 to 56)
+-- Parts with these names glow through walls for a player who drank Dream Soda.
+Config.Findable = { "Fuse", "Battery", "SaleTag", "Phone", "TimeClock", "LostItem", "Breaker", "Parcel", "ReturnsHatch", "Memo" }
 
 export type Pass = { id: number, name: string, desc: string, suggestedRobux: number }
 export type Product = { id: number, name: string, revives: number, tokens: number, suggestedRobux: number }
@@ -328,19 +335,27 @@ Config.Themes = {
 }
 
 -- The shopping-list puzzle: every dream stocks all of these and asks for three.
+-- `riddle` goes on the shopping list; `label` is the small print a player reads
+-- when they pick the product up.
 Config.Groceries = {
-	{ name = "Canned Echoes", riddle = "You can still hear it after it is gone." },
-	{ name = "Family-Size Silence", riddle = "The quietest thing in the store, in bulk." },
-	{ name = "Boneless Water", riddle = "A drink with nothing hard in it. Extra nothing." },
-	{ name = "Tuesday, Frozen", riddle = "One day of the week, kept cold." },
-	{ name = "Whole Grain Static", riddle = "Breakfast that sounds like an untuned TV." },
-	{ name = "Milk (Remembered)", riddle = "You drank this as a kid. You think." },
-	{ name = "Assorted Left Socks", riddle = "Half of every pair." },
-	{ name = "Unscented Scent", riddle = "It smells exactly like nothing." },
-	{ name = "Spare Shadows, 3-Pack", riddle = "In case the lights take yours." },
-	{ name = "Instant Hallway", riddle = "Just add water. Then keep walking." },
-	{ name = "Diet Gravity", riddle = "The same pull with none of the weight." },
-	{ name = "Yesterday's Bread", riddle = "It was fresh once. Still on sale." },
+	{ name = "Canned Echoes", riddle = "You can still hear it after it is gone.", label = "Contents may repeat." },
+	{ name = "Family-Size Silence", riddle = "The quietest thing in the store, in bulk.", label = "Serves a household. Do not shake." },
+	{ name = "Boneless Water", riddle = "A drink with nothing hard in it. Extra nothing.", label = "Now with 0% skeleton." },
+	{ name = "Tuesday, Frozen", riddle = "One day of the week, kept cold.", label = "Thaw before use. Do not refreeze the week." },
+	{ name = "Whole Grain Static", riddle = "Breakfast that sounds like an untuned TV.", label = "Part of a balanced signal." },
+	{ name = "Milk (Remembered)", riddle = "You drank this as a kid. You think.", label = "Best before you were born." },
+	{ name = "Assorted Left Socks", riddle = "Half of every pair.", label = "Rights sold separately. They are not sold." },
+	{ name = "Unscented Scent", riddle = "It smells exactly like nothing.", label = "Notes of nothing, with a hint of less." },
+	{ name = "Spare Shadows, 3-Pack", riddle = "In case the lights take yours.", label = "One size fits whoever is behind you." },
+	{ name = "Instant Hallway", riddle = "Just add water. Then keep walking.", label = "Makes forty feet. Door not included." },
+	{ name = "Diet Gravity", riddle = "The same pull with none of the weight.", label = "You may float slightly. This is fine." },
+	{ name = "Yesterday's Bread", riddle = "It was fresh once. Still on sale.", label = "Baked fresh, eventually." },
+	-- Chloe's products.
+	{ name = "Canned Daylight", riddle = "Open it in a dark room. Keeps for one afternoon.", label = "Do not open at night." },
+	{ name = "Diet Nostalgia", riddle = "All of the longing, none of the memories.", label = "Tastes like somewhere you cannot go back to." },
+	{ name = "Box of Extra Tuesdays", riddle = "For weeks that came up one day short. Sold by the box.", label = "Twelve count. No refunds on Tuesdays." },
+	{ name = "Tattooed Chicken", riddle = "Poultry with a past. It will not say where it got them.", label = "Each one unique. Each one regrets it." },
+	{ name = "Emergency Clams", riddle = "Break glass. Then break shell.", label = "In case of clams, these are more clams." },
 }
 
 -- The bonus job: every dream scatters all of these in the corridors and Lost &
@@ -2614,6 +2629,7 @@ local function startRound(): Round
 			setProductVisible(product, false)
 			publishCart(r)
 			toast(nil, product.name .. " is in the cart.")
+			toast(player, string.format("The label reads: \"%s\"", product.label), "tip")
 		end)
 	end
 	for _, register in mall.registers do
@@ -2882,6 +2898,12 @@ local function startRound(): Round
 			elseif item.id == "coffee" and coffeeUntil[player] then
 				toast(player, "You are still buzzing from the last one.")
 				return
+			elseif item.id == "soda" then
+				local fizz = player:GetAttribute("SodaEndsAt")
+				if type(fizz) == "number" and fizz > workspace:GetServerTimeNow() then
+					toast(player, "The last one has not worn off yet.")
+					return
+				end
 			end
 			if not Data.spend(player, item.cost, "vend_" .. item.id) then
 				toast(player, string.format("%s costs %d Mall Tokens. You do not have enough.", item.name, item.cost))
@@ -2896,6 +2918,10 @@ local function startRound(): Round
 				player:SetAttribute("CoffeeEndsAt", ends)
 				setWalkSpeed(player, Config.COFFEE_SPEED)
 				toast(player, string.format("Night shift coffee. You run faster for %d seconds.", Config.COFFEE_SECONDS), "good")
+			elseif item.id == "soda" then
+				-- The client does the rest: glowing outlines through walls, and a blur.
+				player:SetAttribute("SodaEndsAt", workspace:GetServerTimeNow() + Config.SODA_SECONDS)
+				toast(player, string.format("It tastes of a colour. For %d seconds you can see what you are looking for through the walls.", Config.SODA_SECONDS), "good")
 			elseif item.id == "toy" then
 				toast(nil, string.format("%s wound up a toy. In %d seconds the Night Manager will come to look at it.", player.DisplayName, Config.TOY_DELAY), "pa")
 				task.delay(Config.TOY_DELAY, function()
@@ -3604,7 +3630,7 @@ local H = Config.WALL_HEIGHT
 
 export type Booth = { prompt: ProximityPrompt, inside: CFrame, outside: CFrame, occupant: Player? }
 export type Mannequin = { model: Model, spots: { CFrame }, origin: Vector3 }
-export type Product = { name: string, part: Part, prompt: ProximityPrompt }
+export type Product = { name: string, label: string, part: Part, prompt: ProximityPrompt }
 export type Shutter = { part: Part, open: CFrame, closed: CFrame }
 -- Something a player can carry: lost property, or a returns parcel (which names its store).
 export type LostItem = { name: string, part: Part, prompt: ProximityPrompt, store: string? }
@@ -4420,7 +4446,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 			Build.label(part, Enum.NormalId.Right, item.name, Color3.fromRGB(15, 15, 15), nil)
 			local prompt = Build.prompt(part, "Add to cart", item.name, 0, 10)
 			prompt.Enabled = uses("groceries")
-			table.insert(products, { name = item.name, part = part, prompt = prompt })
+			table.insert(products, { name = item.name, label = item.label, part = part, prompt = prompt })
 		end
 
 		for i, label in { "ECHOES & SILENCE", "THINGS YOU FORGOT", "SEASONAL REGRET", "WATER, VARIOUS", "LEFT SOCKS" } do
@@ -4468,6 +4494,12 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 			Build.light(box, if color then color.Color else Color3.new(1, 1, 1), 0.4, 6, false)
 			local take = Build.prompt(box, "Pick up", "Parcel for " .. hatch.store, 0, 8)
 			table.insert(parcels, { name = "parcel for " .. hatch.store, part = box, prompt = take, store = hatch.store })
+		end
+	end
+	-- Tag what Dream Soda shows through walls.
+	for _, item in folder:GetChildren() do
+		if item:IsA("BasePart") and table.find(Config.Findable, item.Name) then
+			CollectionService:AddTag(item, "Findable")
 		end
 	end
 	folder.Parent = workspace
@@ -5967,9 +5999,74 @@ for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleep
 end
 
 local elapsed = 0
+-- Dream Soda: for a few seconds the nearest puzzle pieces and batteries glow
+-- through walls, and the world goes soft and swims a little.
+local sodaBlur = Instance.new("BlurEffect")
+sodaBlur.Name = "DreamSoda"
+sodaBlur.Size = 0
+sodaBlur.Enabled = false
+sodaBlur.Parent = game:GetService("Lighting")
+type Near = { part: BasePart, d: number }
+local sodaGlows: { [Instance]: Highlight } = {}
+local SODA_MAX_GLOWS = 24 -- Roblox draws at most 31 highlights at once
+local BASE_FOV = 70
+local function sodaLeft(): number
+	local ends = attr(player, "SodaEndsAt")
+	return if type(ends) == "number" and attr(player, "Status") == "Active" then ends - workspace:GetServerTimeNow() else 0
+end
+local function updateSoda()
+	local left = sodaLeft()
+	local wanted: { [Instance]: boolean } = {}
+	if left > 0 then
+		local character = player.Character
+		local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+		if root and root:IsA("BasePart") then
+			local near: { Near } = {}
+			for _, item in CollectionService:GetTagged("Findable") do
+				if item:IsA("BasePart") and item.Parent and item.Transparency < 1 then
+					table.insert(near, { part = item, d = (item.Position - root.Position).Magnitude })
+				end
+			end
+			table.sort(near, function(a: Near, b: Near)
+				return a.d < b.d
+			end)
+			for i = 1, math.min(SODA_MAX_GLOWS, #near) do
+				wanted[near[i].part] = true
+			end
+		end
+	end
+	for item, glow in sodaGlows do
+		if not wanted[item] then
+			glow:Destroy()
+			sodaGlows[item] = nil
+		end
+	end
+	for item in wanted do
+		if not sodaGlows[item] then
+			local glow = Instance.new("Highlight")
+			glow.Name = "SodaGlow"
+			glow.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+			glow.FillColor = Color3.fromRGB(150, 120, 255)
+			glow.FillTransparency = 0.55
+			glow.OutlineColor = Color3.fromRGB(255, 255, 255)
+			glow.Adornee = item
+			glow.Parent = item -- made on this client only, so only this player sees it
+			sodaGlows[item] = glow
+		end
+	end
+	sodaBlur.Enabled = left > 0
+	sodaBlur.Size = if left > 0 then Config.SODA_BLUR else 0
+end
+
 local nextThump = 0
 local ambienceOn = false
 RunService.RenderStepped:Connect(function(dt: number)
+	-- Dream Soda makes the view swim.
+	local camera = workspace.CurrentCamera
+	if camera then
+		camera.FieldOfView = if sodaLeft() > 0 then BASE_FOV + 5 * math.sin(os.clock() * 2.4) else BASE_FOV
+	end
+
 	-- Fear: the screen reddens and pulses as the Night Manager gets close.
 	local strength = 0
 	local status = attr(player, "Status")
@@ -6005,6 +6102,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 
 	elapsed += dt
 	if elapsed >= 0.2 then
+		updateSoda()
 		elapsed = 0
 		refresh()
 		rescale()
