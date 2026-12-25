@@ -66,6 +66,7 @@ type Round = {
 	nextRing: number,
 	punched: { [Mall.Station]: boolean },
 	punchEnds: number,
+	returned: number,
 	mannequinRest: { [Mall.Mannequin]: number },
 	bonusDone: boolean,
 	codeCooldown: { [Player]: number },
@@ -649,9 +650,18 @@ local function startRound(): Round
 	local shiftScale = (if modifier.id == "stocktake" then 0.5 else 1) * math.max(0.5, 1 - level * deep.shiftPerLevel)
 	if level > 0 then
 		local dim = math.max(0.4, 1 - level * deep.dimPerLevel)
+		local tint = deep.tints[math.min(level, #deep.tints)]
 		for _, item in mall.folder:GetDescendants() do
 			if item:IsA("PointLight") then
 				item.Brightness *= dim
+				-- Each level has its own ceiling-light colour.
+				local panel = item.Parent
+				if panel and panel:IsA("BasePart") and panel.Name == "LightPanel" then
+					item.Color = item.Color:Lerp(tint, 0.7)
+					if panel.Material == Enum.Material.Neon then
+						panel.Color = panel.Color:Lerp(tint, 0.7)
+					end
+				end
 			end
 		end
 	end
@@ -705,6 +715,7 @@ local function startRound(): Round
 		nextRing = now + 20,
 		punched = {},
 		punchEnds = 0,
+		returned = 0,
 		mannequinRest = {},
 		bonusDone = false,
 		codeCooldown = {},
@@ -722,6 +733,7 @@ local function startRound(): Round
 	state:SetAttribute("Phones", 0)
 	state:SetAttribute("PhoneHint", "")
 	state:SetAttribute("Punches", 0)
+	state:SetAttribute("Returns", 0)
 	state:SetAttribute("PunchEndsAt", 0)
 	state:SetAttribute("Stamp1", false)
 	state:SetAttribute("Stamp2", false)
@@ -964,7 +976,7 @@ local function startRound(): Round
 				return
 			end
 			if r.carrying[player] then
-				toast(player, "Your hands are full. Hand in what you are carrying at Lost & Found first.")
+				toast(player, "Your hands are full. Finish with what you are carrying first.")
 				return
 			end
 			r.carrying[player] = item
@@ -972,6 +984,53 @@ local function startRound(): Round
 			item.prompt.Enabled = false
 			player:SetAttribute("Carrying", item.name)
 			toast(player, "You picked up the " .. item.name .. ". Take it to Lost & Found if it is the one they want.")
+		end)
+	end
+
+	-- Returns: carry each parcel from the atrium cart to the hatch in its store.
+	for _, parcel in mall.parcels do
+		on(parcel.prompt, function(player: Player)
+			if not active(player) or not open(r, "returns") then
+				return
+			end
+			if r.carrying[player] then
+				toast(player, "Your hands are full. Finish with what you are carrying first.")
+				return
+			end
+			r.carrying[player] = parcel
+			parcel.part.Transparency = 1
+			parcel.prompt.Enabled = false
+			player:SetAttribute("Carrying", parcel.name)
+			toast(player, string.format("You picked up the %s. Find the store and its returns hatch.", parcel.name))
+		end)
+	end
+	for _, hatch in mall.hatches do
+		on(hatch.prompt, function(player: Player)
+			if not active(player) or not open(r, "returns") or hatch.done then
+				return
+			end
+			local carried = r.carrying[player]
+			if not carried then
+				toast(player, "Nothing to return. The parcels are on the cart in the atrium.")
+			elseif carried.store == hatch.store then
+				r.carrying[player] = nil
+				player:SetAttribute("Carrying", "")
+				hatch.done = true
+				hatch.prompt.Enabled = false
+				hatch.light.Color = Color3.fromRGB(110, 255, 150)
+				r.returned += 1
+				state:SetAttribute("Returns", r.returned)
+				toast(nil, string.format("%s returned a parcel to %s. (%d of %d)", player.DisplayName, hatch.store, r.returned, #mall.hatches))
+				if r.returned >= #mall.hatches then
+					awardStamp(r, "returns", "Stamp: returns. \"No receipt needed. We remember what you bought.\"")
+				end
+			else
+				dropItem(player)
+				for _, manager in r.managers do
+					manager.alert(hatch.part.Position)
+				end
+				toast(nil, string.format("%s did not sell the %s. It went back to where it came from, and a manager was paged.", hatch.store, carried.name), "bad")
+			end
 		end)
 	end
 
@@ -1076,6 +1135,14 @@ local function update(r: Round, dt: number): string?
 				for _, clock in r.mall.timeclocks do
 					if not r.punched[clock] then
 						where = clock.part.Position
+						break
+					end
+				end
+			elseif kind == "returns" then
+				-- The cart, while a parcel is still waiting on it. Finding the stores is the puzzle.
+				for _, parcel in r.mall.parcels do
+					if parcel.prompt.Enabled then
+						where = r.mall.cartPos
 						break
 					end
 				end

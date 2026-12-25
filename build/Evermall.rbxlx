@@ -56,7 +56,8 @@ Config.FORCE_MODIFIER = "" -- put a modifier id here to run it every dream (even
 --   fuses      three fuses for the main breaker
 --   phones     answer three ringing pay phones (each ring draws the Night Manager)
 --   timeclock  punch all four staff time clocks inside one countdown
-Config.Objectives = { "groceries", "security", "fuses", "phones", "timeclock" }
+--   returns    carry three parcels from the atrium cart back to the stores named on them
+Config.Objectives = { "groceries", "security", "fuses", "phones", "timeclock", "returns" }
 local forcedObjectives: { string } = {} -- list three ids here to pin them (events, testing)
 Config.FORCE_OBJECTIVES = forcedObjectives
 Config.PHONE_RING_SECONDS = 60
@@ -72,6 +73,8 @@ Config.BATTERY_PICKUP = 50
 -- ground floor. Deeper levels pay more and are harder.
 Config.DEPTH = {
 	max = 4, -- B4 is the deepest level
+	-- Ceiling-light colour on B1, B2, B3 and B4: sickly green, sodium amber, emergency red, cold blue.
+	tints = { Color3.fromRGB(190, 255, 215), Color3.fromRGB(255, 200, 120), Color3.fromRGB(255, 120, 110), Color3.fromRGB(140, 150, 255) },
 	rewardPerLevel = 0.25, -- +25% Mall Tokens per level
 	speedPerLevel = 0.02, -- the Night Manager patrols and chases 2% faster per level (still slower than a player)
 	shiftPerLevel = 0.1, -- the mall rearranges 10% sooner per level
@@ -1744,6 +1747,7 @@ type Round = {
 	nextRing: number,
 	punched: { [Mall.Station]: boolean },
 	punchEnds: number,
+	returned: number,
 	mannequinRest: { [Mall.Mannequin]: number },
 	bonusDone: boolean,
 	codeCooldown: { [Player]: number },
@@ -2327,9 +2331,18 @@ local function startRound(): Round
 	local shiftScale = (if modifier.id == "stocktake" then 0.5 else 1) * math.max(0.5, 1 - level * deep.shiftPerLevel)
 	if level > 0 then
 		local dim = math.max(0.4, 1 - level * deep.dimPerLevel)
+		local tint = deep.tints[math.min(level, #deep.tints)]
 		for _, item in mall.folder:GetDescendants() do
 			if item:IsA("PointLight") then
 				item.Brightness *= dim
+				-- Each level has its own ceiling-light colour.
+				local panel = item.Parent
+				if panel and panel:IsA("BasePart") and panel.Name == "LightPanel" then
+					item.Color = item.Color:Lerp(tint, 0.7)
+					if panel.Material == Enum.Material.Neon then
+						panel.Color = panel.Color:Lerp(tint, 0.7)
+					end
+				end
 			end
 		end
 	end
@@ -2383,6 +2396,7 @@ local function startRound(): Round
 		nextRing = now + 20,
 		punched = {},
 		punchEnds = 0,
+		returned = 0,
 		mannequinRest = {},
 		bonusDone = false,
 		codeCooldown = {},
@@ -2400,6 +2414,7 @@ local function startRound(): Round
 	state:SetAttribute("Phones", 0)
 	state:SetAttribute("PhoneHint", "")
 	state:SetAttribute("Punches", 0)
+	state:SetAttribute("Returns", 0)
 	state:SetAttribute("PunchEndsAt", 0)
 	state:SetAttribute("Stamp1", false)
 	state:SetAttribute("Stamp2", false)
@@ -2642,7 +2657,7 @@ local function startRound(): Round
 				return
 			end
 			if r.carrying[player] then
-				toast(player, "Your hands are full. Hand in what you are carrying at Lost & Found first.")
+				toast(player, "Your hands are full. Finish with what you are carrying first.")
 				return
 			end
 			r.carrying[player] = item
@@ -2650,6 +2665,53 @@ local function startRound(): Round
 			item.prompt.Enabled = false
 			player:SetAttribute("Carrying", item.name)
 			toast(player, "You picked up the " .. item.name .. ". Take it to Lost & Found if it is the one they want.")
+		end)
+	end
+
+	-- Returns: carry each parcel from the atrium cart to the hatch in its store.
+	for _, parcel in mall.parcels do
+		on(parcel.prompt, function(player: Player)
+			if not active(player) or not open(r, "returns") then
+				return
+			end
+			if r.carrying[player] then
+				toast(player, "Your hands are full. Finish with what you are carrying first.")
+				return
+			end
+			r.carrying[player] = parcel
+			parcel.part.Transparency = 1
+			parcel.prompt.Enabled = false
+			player:SetAttribute("Carrying", parcel.name)
+			toast(player, string.format("You picked up the %s. Find the store and its returns hatch.", parcel.name))
+		end)
+	end
+	for _, hatch in mall.hatches do
+		on(hatch.prompt, function(player: Player)
+			if not active(player) or not open(r, "returns") or hatch.done then
+				return
+			end
+			local carried = r.carrying[player]
+			if not carried then
+				toast(player, "Nothing to return. The parcels are on the cart in the atrium.")
+			elseif carried.store == hatch.store then
+				r.carrying[player] = nil
+				player:SetAttribute("Carrying", "")
+				hatch.done = true
+				hatch.prompt.Enabled = false
+				hatch.light.Color = Color3.fromRGB(110, 255, 150)
+				r.returned += 1
+				state:SetAttribute("Returns", r.returned)
+				toast(nil, string.format("%s returned a parcel to %s. (%d of %d)", player.DisplayName, hatch.store, r.returned, #mall.hatches))
+				if r.returned >= #mall.hatches then
+					awardStamp(r, "returns", "Stamp: returns. \"No receipt needed. We remember what you bought.\"")
+				end
+			else
+				dropItem(player)
+				for _, manager in r.managers do
+					manager.alert(hatch.part.Position)
+				end
+				toast(nil, string.format("%s did not sell the %s. It went back to where it came from, and a manager was paged.", hatch.store, carried.name), "bad")
+			end
 		end)
 	end
 
@@ -2754,6 +2816,14 @@ local function update(r: Round, dt: number): string?
 				for _, clock in r.mall.timeclocks do
 					if not r.punched[clock] then
 						where = clock.part.Position
+						break
+					end
+				end
+			elseif kind == "returns" then
+				-- The cart, while a parcel is still waiting on it. Finding the stores is the puzzle.
+				for _, parcel in r.mall.parcels do
+					if parcel.prompt.Enabled then
+						where = r.mall.cartPos
 						break
 					end
 				end
@@ -3210,7 +3280,10 @@ export type Booth = { prompt: ProximityPrompt, inside: CFrame, outside: CFrame, 
 export type Mannequin = { model: Model, spots: { CFrame }, origin: Vector3 }
 export type Product = { name: string, part: Part, prompt: ProximityPrompt }
 export type Shutter = { part: Part, open: CFrame, closed: CFrame }
-export type LostItem = { name: string, part: Part, prompt: ProximityPrompt }
+-- Something a player can carry: lost property, or a returns parcel (which names its store).
+export type LostItem = { name: string, part: Part, prompt: ProximityPrompt, store: string? }
+-- A returns hatch on a store wall.
+export type Hatch = { store: string, part: Part, light: PointLight, prompt: ProximityPrompt, done: boolean }
 -- A pay phone or a time clock: a post, its light, its prompt, and (phones) where it is.
 export type Station = { part: Part, light: Part, prompt: ProximityPrompt, hint: string }
 export type Built = {
@@ -3236,6 +3309,9 @@ export type Built = {
 	booths: { Booth },
 	mannequins: { Mannequin },
 	lostItems: { LostItem },
+	parcels: { LostItem },
+	hatches: { Hatch },
+	cartPos: Vector3,
 	phones: { Station },
 	timeclocks: { Station },
 	spawn: Vector3,
@@ -3394,6 +3470,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 	local booths: { Booth } = {}
 	local mannequins: { Mannequin } = {}
 	local lostItems: { LostItem } = {}
+	local parcels: { LostItem } = {}
+	local hatches: { Hatch } = {}
 	local phones: { Station } = {}
 	local timeclocks: { Station } = {}
 	local keypad: ProximityPrompt? = nil
@@ -3580,8 +3658,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		light:SetAttribute("Lit", lit)
 
 		for i, corner in CORNERS do
-			if isAtrium and i == 1 then
-				continue -- the directory stands here
+			if isAtrium and i <= 2 then
+				continue -- the directory and the returns cart stand here
 			end
 			if rng:NextNumber() < 0.35 then
 				local p = o + corner * (15 / 13)
@@ -3832,6 +3910,18 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 			end
 		end
 
+		-- Returns puzzle: three stores get a hatch low on a wall with no door.
+		if uses("returns") and index > 7 and #hatches < 3 and theme.kind ~= "clocks" then
+			local dir = freeWall(c)
+			local hatch = Build.block(folder, "ReturnsHatch", Vector3.new(6, 3.4, 0.5), Build.facing(o + dir * (HALF - 0.8) + Vector3.new(0, 3, 0), -dir), DARK, Enum.Material.Metal)
+			hatch.CanCollide = false
+			hatch:SetAttribute("Store", theme.name)
+			Build.label(hatch, Enum.NormalId.Front, "RETURNS\n" .. theme.name, theme.accent, nil)
+			local glow = Build.light(hatch, theme.accent, 0.8, 12, false)
+			local put = Build.prompt(hatch, "Put the parcel in", "Returns hatch", 0, 9)
+			table.insert(hatches, { store = theme.name, part = hatch, light = glow, prompt = put, done = false })
+		end
+
 		if theme.kind == "clocks" then
 			local dir = freeWall(c)
 			local tangent = Vector3.new(-dir.Z, 0, dir.X)
@@ -3989,6 +4079,31 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 	assert(keypad and securityDoor and lostPrompt and exitDoor and exitLabel, "mall is missing a special room")
 
 	local spawn = originOf(layout.cells[layout.atrium])
+
+	-- Returns puzzle: a cart in the atrium with one parcel for each hatch.
+	local cartPos = spawn + Vector3.new(-12, 0, 12)
+	if uses("returns") then
+		assert(#hatches == 3, "mall is missing a returns hatch")
+		Build.block(folder, "ReturnsCart", Vector3.new(7, 1.4, 3), CFrame.new(cartPos + Vector3.new(0, 1.3, 0)), Color3.fromRGB(120, 124, 132), Enum.Material.Metal)
+		local board = Build.block(folder, "ReturnsSign", Vector3.new(7, 2.2, 0.3), CFrame.new(cartPos + Vector3.new(0, 5.4, 1.4)), DARK)
+		board.CanCollide = false
+		Build.label(board, Enum.NormalId.Front, "RETURNS\nput each one back", Color3.fromRGB(255, 214, 70), nil)
+		Build.label(board, Enum.NormalId.Back, "RETURNS\nput each one back", Color3.fromRGB(255, 214, 70), nil)
+		local shuffled = table.clone(hatches)
+		Layout.shuffle(shuffled, rng :: any)
+		for i, hatch in shuffled do
+			local color = hatch.part:FindFirstChildOfClass("PointLight")
+			local box = Build.block(folder, "Parcel", Vector3.new(1.7, 1.5, 1.7), CFrame.new(cartPos + Vector3.new((i - 2) * 2.2, 2.75, 0)), Color3.fromRGB(176, 136, 92), Enum.Material.Cardboard)
+			box.CanCollide = false
+			box:SetAttribute("Store", hatch.store)
+			Build.label(box, Enum.NormalId.Top, hatch.store, Color3.fromRGB(20, 20, 20), nil)
+			Build.label(box, Enum.NormalId.Front, hatch.store, Color3.fromRGB(20, 20, 20), nil)
+			Build.label(box, Enum.NormalId.Back, hatch.store, Color3.fromRGB(20, 20, 20), nil)
+			Build.light(box, if color then color.Color else Color3.new(1, 1, 1), 0.4, 6, false)
+			local take = Build.prompt(box, "Pick up", "Parcel for " .. hatch.store, 0, 8)
+			table.insert(parcels, { name = "parcel for " .. hatch.store, part = box, prompt = take, store = hatch.store })
+		end
+	end
 	folder.Parent = workspace
 
 	return {
@@ -4014,6 +4129,9 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		booths = booths,
 		mannequins = mannequins,
 		lostItems = lostItems,
+		parcels = parcels,
+		hatches = hatches,
+		cartPos = cartPos,
 		phones = phones,
 		timeclocks = timeclocks,
 		spawn = spawn,
@@ -4609,6 +4727,7 @@ local GUIDE_NAMES: { [string]: string } = {
 	fuses = "BREAKER",
 	phones = "PHONE",
 	timeclock = "TIME CLOCK",
+	returns = "RETURNS CART",
 }
 local function guideOn(): boolean
 	if guideChoice ~= nil then
@@ -5361,6 +5480,9 @@ local function refresh()
 				local remaining = if type(punchEnds) == "number" and punchEnds > 0 then math.max(0, math.ceil(punchEnds - workspace:GetServerTimeNow())) else 0
 				local timer = if remaining > 0 then string.format("%d s left", remaining) else "The countdown starts at the first punch."
 				line = string.format("Time clocks: punch all 4 in one go (%d of 4)\n%s", count, timer)
+			elseif kind == "returns" then
+				local back = attr(state, "Returns")
+				line = string.format("Returns: carry each parcel to its store (%d of 3)\nParcels are on the cart in the atrium.", if type(back) == "number" then back else 0)
 			end
 			stampTexts[i].Text = line
 		end

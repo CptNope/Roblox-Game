@@ -20,7 +20,10 @@ export type Booth = { prompt: ProximityPrompt, inside: CFrame, outside: CFrame, 
 export type Mannequin = { model: Model, spots: { CFrame }, origin: Vector3 }
 export type Product = { name: string, part: Part, prompt: ProximityPrompt }
 export type Shutter = { part: Part, open: CFrame, closed: CFrame }
-export type LostItem = { name: string, part: Part, prompt: ProximityPrompt }
+-- Something a player can carry: lost property, or a returns parcel (which names its store).
+export type LostItem = { name: string, part: Part, prompt: ProximityPrompt, store: string? }
+-- A returns hatch on a store wall.
+export type Hatch = { store: string, part: Part, light: PointLight, prompt: ProximityPrompt, done: boolean }
 -- A pay phone or a time clock: a post, its light, its prompt, and (phones) where it is.
 export type Station = { part: Part, light: Part, prompt: ProximityPrompt, hint: string }
 export type Built = {
@@ -46,6 +49,9 @@ export type Built = {
 	booths: { Booth },
 	mannequins: { Mannequin },
 	lostItems: { LostItem },
+	parcels: { LostItem },
+	hatches: { Hatch },
+	cartPos: Vector3,
 	phones: { Station },
 	timeclocks: { Station },
 	spawn: Vector3,
@@ -204,6 +210,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 	local booths: { Booth } = {}
 	local mannequins: { Mannequin } = {}
 	local lostItems: { LostItem } = {}
+	local parcels: { LostItem } = {}
+	local hatches: { Hatch } = {}
 	local phones: { Station } = {}
 	local timeclocks: { Station } = {}
 	local keypad: ProximityPrompt? = nil
@@ -390,8 +398,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		light:SetAttribute("Lit", lit)
 
 		for i, corner in CORNERS do
-			if isAtrium and i == 1 then
-				continue -- the directory stands here
+			if isAtrium and i <= 2 then
+				continue -- the directory and the returns cart stand here
 			end
 			if rng:NextNumber() < 0.35 then
 				local p = o + corner * (15 / 13)
@@ -642,6 +650,18 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 			end
 		end
 
+		-- Returns puzzle: three stores get a hatch low on a wall with no door.
+		if uses("returns") and index > 7 and #hatches < 3 and theme.kind ~= "clocks" then
+			local dir = freeWall(c)
+			local hatch = Build.block(folder, "ReturnsHatch", Vector3.new(6, 3.4, 0.5), Build.facing(o + dir * (HALF - 0.8) + Vector3.new(0, 3, 0), -dir), DARK, Enum.Material.Metal)
+			hatch.CanCollide = false
+			hatch:SetAttribute("Store", theme.name)
+			Build.label(hatch, Enum.NormalId.Front, "RETURNS\n" .. theme.name, theme.accent, nil)
+			local glow = Build.light(hatch, theme.accent, 0.8, 12, false)
+			local put = Build.prompt(hatch, "Put the parcel in", "Returns hatch", 0, 9)
+			table.insert(hatches, { store = theme.name, part = hatch, light = glow, prompt = put, done = false })
+		end
+
 		if theme.kind == "clocks" then
 			local dir = freeWall(c)
 			local tangent = Vector3.new(-dir.Z, 0, dir.X)
@@ -799,6 +819,31 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 	assert(keypad and securityDoor and lostPrompt and exitDoor and exitLabel, "mall is missing a special room")
 
 	local spawn = originOf(layout.cells[layout.atrium])
+
+	-- Returns puzzle: a cart in the atrium with one parcel for each hatch.
+	local cartPos = spawn + Vector3.new(-12, 0, 12)
+	if uses("returns") then
+		assert(#hatches == 3, "mall is missing a returns hatch")
+		Build.block(folder, "ReturnsCart", Vector3.new(7, 1.4, 3), CFrame.new(cartPos + Vector3.new(0, 1.3, 0)), Color3.fromRGB(120, 124, 132), Enum.Material.Metal)
+		local board = Build.block(folder, "ReturnsSign", Vector3.new(7, 2.2, 0.3), CFrame.new(cartPos + Vector3.new(0, 5.4, 1.4)), DARK)
+		board.CanCollide = false
+		Build.label(board, Enum.NormalId.Front, "RETURNS\nput each one back", Color3.fromRGB(255, 214, 70), nil)
+		Build.label(board, Enum.NormalId.Back, "RETURNS\nput each one back", Color3.fromRGB(255, 214, 70), nil)
+		local shuffled = table.clone(hatches)
+		Layout.shuffle(shuffled, rng :: any)
+		for i, hatch in shuffled do
+			local color = hatch.part:FindFirstChildOfClass("PointLight")
+			local box = Build.block(folder, "Parcel", Vector3.new(1.7, 1.5, 1.7), CFrame.new(cartPos + Vector3.new((i - 2) * 2.2, 2.75, 0)), Color3.fromRGB(176, 136, 92), Enum.Material.Cardboard)
+			box.CanCollide = false
+			box:SetAttribute("Store", hatch.store)
+			Build.label(box, Enum.NormalId.Top, hatch.store, Color3.fromRGB(20, 20, 20), nil)
+			Build.label(box, Enum.NormalId.Front, hatch.store, Color3.fromRGB(20, 20, 20), nil)
+			Build.label(box, Enum.NormalId.Back, hatch.store, Color3.fromRGB(20, 20, 20), nil)
+			Build.light(box, if color then color.Color else Color3.new(1, 1, 1), 0.4, 6, false)
+			local take = Build.prompt(box, "Pick up", "Parcel for " .. hatch.store, 0, 8)
+			table.insert(parcels, { name = "parcel for " .. hatch.store, part = box, prompt = take, store = hatch.store })
+		end
+	end
 	folder.Parent = workspace
 
 	return {
@@ -824,6 +869,9 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		booths = booths,
 		mannequins = mannequins,
 		lostItems = lostItems,
+		parcels = parcels,
+		hatches = hatches,
+		cartPos = cartPos,
 		phones = phones,
 		timeclocks = timeclocks,
 		spawn = spawn,

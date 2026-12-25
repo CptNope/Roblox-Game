@@ -17,7 +17,7 @@ name or artwork of any real attraction or brand, so there is nothing to license.
 You fall asleep in a parking lot and wake up in the atrium of a mall that
 closed years ago. To wake up you need three stamps on your loyalty card and
 then the exit, before closing time (12 minutes). Each dream draws three of
-these five puzzles, and only their pieces are built, so the card changes:
+these six puzzles, and only their pieces are built, so the card changes:
 
 | Stamp | Where | Puzzle |
 | --- | --- | --- |
@@ -26,6 +26,7 @@ these five puzzles, and only their pieces are built, so the card changes:
 | Maintenance | Maintenance room | Find three fuses around the mall and fit them to the main breaker. |
 | Phones | Corridors | A pay phone rings somewhere (the card says near which store). Answer three. Every ring also calls the Night Manager to that phone. |
 | Time clocks | The four corner junctions | Punch all four staff time clocks inside one 75-second countdown, or they reset. |
+| Returns | A cart in the atrium, three stores | Three parcels each name a store. Carry them one at a time to the returns hatch in that store. The wrong store sends the parcel back and pages the Night Manager. |
 
 `Config.FORCE_OBJECTIVES` pins a set of three.
 
@@ -51,8 +52,8 @@ Working against you:
   more players start a dream.
 - **It goes down.** Every dream somebody wakes up from sends that server's
   next dream one level deeper (B1 to B4): the Night Manager is a little
-  faster, the mall shifts sooner, the lights are dimmer and Mall Tokens pay
-  25% more per level. A dream nobody wakes from goes back to the ground floor.
+  faster, the mall shifts sooner, the lights are dimmer and a different
+  colour on each level, and Mall Tokens pay 25% more per level. A dream nobody wakes from goes back to the ground floor.
   Settings are in `Config.DEPTH`; `Config.FORCE_DEPTH` pins a level.
 - **Tonight's special.** After the first dream on a server, each dream may draw
   a modifier: Power Saving (corridor lights off, batteries last longer), Double
@@ -161,12 +162,13 @@ Not in Roblox Studio. It was checked two ways without it:
    40 generated malls are checked for blocked doorways, missing walls,
    unreachable rooms and unreachable prompts, then bots play three full rounds
    against the real server script, with one bot also running the real client
-   script (all five stamp puzzles, escaping, the bonus job, everyone caught,
+   script (all six stamp puzzles, escaping, the bonus job, everyone caught,
    closing time, late join, death, a player leaving, a four-player dream; and
    on the client the HUD, shop purchases, promo codes, the keypad and the
    Lost & Found panel, the guide marker, sound hooks, analytics, the
    far-away-prompt checks, and the level going down after an escape and back
-   up after a wipe). About 21,700 checks.
+   up after a wipe). About 22,200 checks. The test engine also fails any run
+   in which a model ends up at an invalid position.
    `python3 tools/run_tests.py /path/to/luau` runs it.
 
 3. The place file is opened with rbx-dom, the Roblox file library Rojo is built

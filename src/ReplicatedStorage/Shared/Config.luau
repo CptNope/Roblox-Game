@@ -42,7 +42,8 @@ Config.FORCE_MODIFIER = "" -- put a modifier id here to run it every dream (even
 --   fuses      three fuses for the main breaker
 --   phones     answer three ringing pay phones (each ring draws the Night Manager)
 --   timeclock  punch all four staff time clocks inside one countdown
-Config.Objectives = { "groceries", "security", "fuses", "phones", "timeclock" }
+--   returns    carry three parcels from the atrium cart back to the stores named on them
+Config.Objectives = { "groceries", "security", "fuses", "phones", "timeclock", "returns" }
 local forcedObjectives: { string } = {} -- list three ids here to pin them (events, testing)
 Config.FORCE_OBJECTIVES = forcedObjectives
 Config.PHONE_RING_SECONDS = 60
@@ -58,6 +59,8 @@ Config.BATTERY_PICKUP = 50
 -- ground floor. Deeper levels pay more and are harder.
 Config.DEPTH = {
 	max = 4, -- B4 is the deepest level
+	-- Ceiling-light colour on B1, B2, B3 and B4: sickly green, sodium amber, emergency red, cold blue.
+	tints = { Color3.fromRGB(190, 255, 215), Color3.fromRGB(255, 200, 120), Color3.fromRGB(255, 120, 110), Color3.fromRGB(140, 150, 255) },
 	rewardPerLevel = 0.25, -- +25% Mall Tokens per level
 	speedPerLevel = 0.02, -- the Night Manager patrols and chases 2% faster per level (still slower than a player)
 	shiftPerLevel = 0.1, -- the mall rearranges 10% sooner per level

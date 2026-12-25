@@ -253,6 +253,7 @@ local GUIDE_NAMES: { [string]: string } = {
 	fuses = "BREAKER",
 	phones = "PHONE",
 	timeclock = "TIME CLOCK",
+	returns = "RETURNS CART",
 }
 local function guideOn(): boolean
 	if guideChoice ~= nil then
@@ -1005,6 +1006,9 @@ local function refresh()
 				local remaining = if type(punchEnds) == "number" and punchEnds > 0 then math.max(0, math.ceil(punchEnds - workspace:GetServerTimeNow())) else 0
 				local timer = if remaining > 0 then string.format("%d s left", remaining) else "The countdown starts at the first punch."
 				line = string.format("Time clocks: punch all 4 in one go (%d of 4)\n%s", count, timer)
+			elseif kind == "returns" then
+				local back = attr(state, "Returns")
+				line = string.format("Returns: carry each parcel to its store (%d of 3)\nParcels are on the cart in the atrium.", if type(back) == "number" then back else 0)
 			end
 			stampTexts[i].Text = line
 		end

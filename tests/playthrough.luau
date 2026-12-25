@@ -423,6 +423,7 @@ Mock.advance(1.5)
 expect(status(alice) == "Active" and status(bob) == "Active", "both bots are in the dream")
 expect(cellOf(alice) == "4,4" and cellOf(bob) == "4,4", "bots were moved to the atrium, got " .. cellOf(alice))
 expect(#named("Shutter") == 12, "shutters built")
+local groundColor = named("LightPanel")[1]:FindFirstChildOfClass("PointLight").Color
 local groundBrightness = { 0, 0 } -- corridor and atrium ceiling lights on the ground floor
 for _, panelPart in named("LightPanel") do
 	local b = panelPart:FindFirstChildOfClass("PointLight").Brightness
@@ -808,8 +809,9 @@ expect(alice:GetAttribute("Beam") == "beam_ice", "pass-only cosmetics cannot be 
 send(alice, "Buy", "not_a_real_item")
 send(alice, "Product", "Revive1") -- id 0: must not error
 
------------------------------- Round 2: everyone lost -------------------------
+------------------------------ Round 2: returns, then everyone lost -----------
 Config.FORCE_MODIFIER = "blackout"
+Config.FORCE_OBJECTIVES = { "groceries", "security", "returns" }
 expect(toasted("Next dream: LEVEL B1", 0), "after an escape the next level is announced")
 Mock.advance(0.5)
 expect(ui("Top/Tonight").Text == "NEXT: LEVEL B1  +25% TOKENS", "the HUD shows the coming level in the lot: " .. ui("Top/Tonight").Text)
@@ -837,6 +839,54 @@ for _, panelPart in named("LightPanel") do
 	dimmed = dimmed and (math.abs(now - groundBrightness[1] * keep) < 0.001 or math.abs(now - groundBrightness[2] * keep) < 0.001)
 end
 expect(dimmed, "level B1 is dimmer than the ground floor")
+local tinted = true
+for _, panelPart in named("LightPanel") do
+	local c = panelPart:FindFirstChildOfClass("PointLight").Color
+	tinted = tinted and math.abs(c.R - groundColor.R) + math.abs(c.G - groundColor.G) + math.abs(c.B - groundColor.B) > 0.05
+end
+expect(tinted, "level B1 has its own ceiling-light colour")
+
+-- Returns: three parcels on the atrium cart, each for a named store.
+local parcelParts, hatchParts = named("Parcel"), named("ReturnsHatch")
+expect(#parcelParts == 3 and #hatchParts == 3 and #named("ReturnsCart") == 1, "the returns puzzle is laid out: " .. #parcelParts .. " parcels, " .. #hatchParts .. " hatches")
+expect(state:GetAttribute("Obj3") == "returns" and #named("Fuse") == 0 and #named("Phone") == 0, "tonight's card has returns on it and no fuses or phones")
+local function hatchOf(parcelPart, matching)
+	for _, hatchPart in hatchParts do
+		if (hatchPart:GetAttribute("Store") == parcelPart:GetAttribute("Store")) == matching then
+			return hatchPart
+		end
+	end
+	return nil
+end
+for _, parcelPart in parcelParts do
+	expect(hatchOf(parcelPart, true) ~= nil and (parcelPart.Position - rootOf(alice).Position).Magnitude < 30, "every parcel names a store with a hatch and starts in the atrium")
+end
+mark = #Mock.sent
+use(bob, hatchParts[1])
+expect(toasted("Nothing to return", mark), "an empty-handed player is told where the parcels are")
+use(bob, parcelParts[1])
+expect(bob:GetAttribute("Carrying") == "parcel for " .. parcelParts[1]:GetAttribute("Store") and parcelParts[1].Transparency == 1, "a parcel can be picked up")
+use(bob, parcelParts[2])
+expect(parcelParts[2].Transparency == 0 and toasted("hands are full", mark), "one parcel at a time")
+use(bob, hatchOf(parcelParts[1], false))
+expect(bob:GetAttribute("Carrying") == "" and parcelParts[1].Transparency == 0 and state:GetAttribute("Returns") == 0 and toasted("did not sell", mark), "the wrong store sends the parcel back to the cart")
+local bobBefore = bob:GetAttribute("Tokens")
+for i, parcelPart in parcelParts do
+	local who = if i == 2 then alice else bob
+	use(who, parcelPart)
+	use(who, hatchOf(parcelPart, true))
+	expect(state:GetAttribute("Returns") == i and who:GetAttribute("Carrying") == "", "parcel " .. i .. " is returned")
+	if i == 1 then
+		use(bob, hatchOf(parcelPart, true))
+		expect(state:GetAttribute("Returns") == 1, "a hatch takes one parcel only")
+		Mock.advance(0.3)
+		expect(string.find(ui("Side/Card/StampText3").Text, "(1 of 3)", 1, true) ~= nil, "the HUD counts returned parcels: " .. ui("Side/Card/StampText3").Text)
+		expect(typeof(state:GetAttribute("Guide3")) == "Vector3", "the guide points at the cart while parcels wait on it")
+	end
+end
+expect(state:GetAttribute("Stamp3") == true and bob:GetAttribute("Tokens") == bobBefore + 19, "three returns earn the stamp, paid at level B1 rates: " .. (bob:GetAttribute("Tokens") - bobBefore))
+Mock.advance(0.3)
+expect(state:GetAttribute("Guide3") == nil, "a finished stamp has no guide marker")
 expect(litCorridors == 1 and darkCorridors == 20, "Power Saving leaves only the atrium lit: " .. litCorridors .. " lit, " .. darkCorridors .. " dark")
 send(alice, "Flash")
 send(bob, "Flash")
@@ -922,7 +972,7 @@ expect(showing >= 1 and showing <= 4, "between one and four toasts are on screen
 
 -- Tonight's card is fuses, phones and time clocks.
 expect(state:GetAttribute("Obj1") == "fuses" and state:GetAttribute("Obj2") == "phones" and state:GetAttribute("Obj3") == "timeclock", "the card lists tonight's three puzzles in display order")
-expect(#named("SaleTag") == 0 and #named("Fuse") == 3 and #named("Phone") == 6 and #named("TimeClock") == 4, "only tonight's puzzle pieces are in the mall")
+expect(#named("SaleTag") == 0 and #named("Fuse") == 3 and #named("Phone") == 6 and #named("TimeClock") == 4 and #named("Parcel") == 0 and #named("ReturnsHatch") == 0, "only tonight's puzzle pieces are in the mall")
 expect(promptOf(named("Register")[1]).Enabled == false and promptOf(named("Keypad")[1]).Enabled == false, "the supermarket till and the keypad are shut tonight")
 Mock.advance(0.3)
 expect(string.find(ui("Side/Card/StampText3").Text, "Time clocks", 1, true) ~= nil and ui("Side/Card/ListTitle").Visible == false, "the HUD shows tonight's puzzles and hides the shopping list")
@@ -989,7 +1039,7 @@ for _, fuse in named("Fuse") do
 	use(bob, fuse)
 end
 use(bob, named("Breaker")[1])
-expect(state:GetAttribute("ExitOpen") == true, "a card of fuses, phones and time clocks opens the exit")
+expect(state:GetAttribute("ExitOpen") == true, "a card of fuses, phones and time clocks opens the exit; bob is " .. status(bob) .. " in " .. cellOf(bob) .. ", fuses " .. tostring(state:GetAttribute("Fuses")) .. ", stamps " .. tostring(state:GetAttribute("Stamp1")) .. tostring(state:GetAttribute("Stamp2")) .. tostring(state:GetAttribute("Stamp3")) .. ", carrying '" .. tostring(bob:GetAttribute("Carrying")) .. "'")
 
 -- Erin walks out from level B2; the others stay for closing time.
 Config.FORCE_DEPTH = -1

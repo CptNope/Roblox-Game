@@ -546,6 +546,16 @@ function methods.PivotTo(self, target)
 			d.CFrame = delta * d.CFrame
 		end
 	end
+	-- The engine keeps part rotations orthonormal. This mock does not, and
+	-- composing delta onto the primary part every frame doubles its rounding
+	-- error each time (it reaches 1e111 in under a minute once a model turns
+	-- off-axis). Placing the primary part exactly stops that.
+	primary.CFrame = if primary.PivotOffset then target * primary.PivotOffset:Inverse() else target
+	-- No model may ever end up at a NaN position.
+	local after = primary.CFrame.Position
+	if after.X ~= after.X or after.Y ~= after.Y or after.Z ~= after.Z then
+		error("PivotTo left " .. self.Name .. " at a NaN position")
+	end
 end
 -- A stand-in projection: everything is "on screen" in the middle of the view.
 function methods.WorldToViewportPoint(self, point)
