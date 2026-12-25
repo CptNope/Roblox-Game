@@ -1078,6 +1078,42 @@ local function rescale()
 	end
 end
 
+-- Studio test panel: only shown when the server says it is running in Roblox
+-- Studio, and the server ignores these messages anywhere else.
+local TEST_TOOLS = {
+	{ "skip", "Open the doors now" },
+	{ "stamp", "Stamp the next puzzle" },
+	{ "tokens", "+500 Mall Tokens" },
+	{ "manager", "Call the Night Manager" },
+	{ "caught", "Get caught" },
+	{ "close", "Close the mall in 10 s" },
+	{ "deeper", "Next dream: one level down" },
+	{ "modifier", "Next dream: next modifier" },
+	{ "puzzles", "Next dream: next puzzle set" },
+}
+local testPanel = panel(gui, UDim2.fromOffset(190, 30 + #TEST_TOOLS * 26), UDim2.new(0, 14, 0.5, 0), Vector2.new(0, 0.5), false)
+testPanel.Name = "Test"
+text(testPanel, UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 5), "STUDIO TEST TOOLS", 12, GOLD)
+for i, tool in TEST_TOOLS do
+	local b = button(testPanel, UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 2 + i * 26), tool[2], PALE)
+	b.Name = tool[1]
+	b.TextSize = 12
+	b.MouseButton1Click:Connect(function()
+		net:FireServer("Debug", tool[1])
+	end)
+end
+local function showTestPanel()
+	testPanel.Visible = state:GetAttribute("Studio") == true
+end
+state:GetAttributeChangedSignal("Studio"):Connect(showTestPanel)
+showTestPanel()
+state:GetAttributeChangedSignal("LastError"):Connect(function()
+	local problem = state:GetAttribute("LastError")
+	if state:GetAttribute("Studio") == true and type(problem) == "string" and problem ~= "" then
+		showToast("SCRIPT ERROR (see the Output window): " .. problem, "bad")
+	end
+end)
+
 for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then

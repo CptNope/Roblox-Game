@@ -1201,6 +1201,57 @@ expect(ended == 3 and repeats == 4, "one dream-end event per dream and no repeat
 local saved = Mock.stores[Config.DATASTORE].data["u_" .. alice.UserId]
 expect(saved ~= nil and saved.escapes == 1 and saved.owned.beam_ice == true and saved.codes.WELCOME == true and saved.memos[firstMemo] == true, "progress is saved")
 
+------------------------------ Round 4: Studio test tools, and a script error --
+Config.FORCE_MODIFIER = ""
+Config.FORCE_OBJECTIVES = {}
+expect(state:GetAttribute("Studio") == true and ui("Test").Visible == true, "the test panel shows when running in Studio")
+Mock.studio = false
+local testTokens = alice:GetAttribute("Tokens")
+send(alice, "Debug", "tokens")
+send(alice, "Debug", "skip")
+Mock.advance(1)
+expect(alice:GetAttribute("Tokens") == testTokens and state:GetAttribute("Phase") == "Intermission", "outside Studio the server ignores the test tools")
+Mock.studio = true
+click("Test/tokens")
+expect(alice:GetAttribute("Tokens") >= testTokens + 500, "in Studio the panel's token button pays out")
+click("Test/puzzles")
+click("Test/modifier")
+click("Test/deeper")
+expect(#Config.FORCE_OBJECTIVES == 3 and Config.FORCE_OBJECTIVES[1] == "groceries" and Config.FORCE_MODIFIER == Config.Modifiers[1].id, "the panel pins the next dream's puzzles and modifier")
+local pinnedDepth = state:GetAttribute("Depth")
+click("Test/skip")
+expect(waitFor(3, function()
+	return state:GetAttribute("Phase") == "Dream"
+end) ~= nil, "the panel opens the doors at once")
+Mock.advance(1.5)
+expect(state:GetAttribute("Depth") == pinnedDepth and state:GetAttribute("Obj1") == "groceries" and state:GetAttribute("Obj3") == "fuses", "the dream that starts is the one that was set up")
+click("Test/stamp")
+expect(state:GetAttribute("Stamp1") == true and state:GetAttribute("Stamp2") ~= true, "the stamp button stamps one puzzle at a time")
+click("Test/stamp")
+click("Test/stamp")
+expect(state:GetAttribute("ExitOpen") == true, "three presses open the exit")
+click("Test/caught")
+expect(status(alice) == "Lost", "the caught button sends the tester to Lost & Found")
+
+-- A script error in the middle of a dream: the dream is closed down and the mall carries on.
+mark = #Mock.sent
+local keepMannequins = Config.MANNEQUIN
+Config.MANNEQUIN = nil
+expect(waitFor(5, function()
+	return state:GetAttribute("Phase") ~= "Dream"
+end) ~= nil, "a script error ends the dream instead of freezing it")
+Config.MANNEQUIN = keepMannequins
+expect(type(state:GetAttribute("LastError")) == "string" and toasted("The dream fell apart", mark), "the error is recorded and players are told")
+expect(waitFor(20, function()
+	return state:GetAttribute("Phase") == "Intermission"
+end) ~= nil and #named("NightManager") == 0 and status(alice) == "Lobby", "everything is cleared away and players are back in the lot")
+Config.FORCE_MODIFIER = ""
+Config.FORCE_OBJECTIVES = {}
+click("Test/skip")
+expect(waitFor(40, function()
+	return state:GetAttribute("Phase") == "Dream"
+end) ~= nil, "and the next dream starts normally")
+
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))
 if #Mock.failures > 0 then
 	error("playthrough failed")

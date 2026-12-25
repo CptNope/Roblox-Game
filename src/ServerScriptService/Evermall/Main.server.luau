@@ -10,6 +10,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -1339,7 +1340,9 @@ end
 local function finish(r: Round, reason: string)
 	r.over = true
 	local message = "The dream ends."
-	if reason == "closed" then
+	if reason == "error" then
+		message = "The dream fell apart. Everyone is back in the lot."
+	elseif reason == "closed" then
 		message = "The mall is closed. Everyone still inside stays inside."
 	elseif reason == "lost" then
 		message = "Everyone is in Lost & Found. Nobody came to claim you."
@@ -1578,6 +1581,70 @@ end)
 -------------------------------------------------------------------------------
 -- Requests from clients. Everything is validated; nothing here trusts the client.
 -------------------------------------------------------------------------------
+-------------------------------------------------------------------------------
+-- Studio test tools. The client shows a TEST panel when the game runs in
+-- Roblox Studio, and these only ever work there: in a published game the
+-- server ignores them, whatever a client sends.
+-------------------------------------------------------------------------------
+state:SetAttribute("Studio", RunService:IsStudio())
+local skipIntermission = false
+local PUZZLE_SETS: { { string } } = { {}, { "groceries", "security", "fuses" }, { "phones", "timeclock", "returns" } }
+local puzzleSet = 1
+local function testTool(player: Player, tool: string)
+	if not RunService:IsStudio() then
+		return
+	end
+	local r = round
+	local inDream = r ~= nil and not r.over
+	if tool == "skip" then
+		skipIntermission = true
+		toast(player, "TEST: the doors open now.")
+	elseif tool == "tokens" then
+		toast(player, string.format("TEST: +%d Mall Tokens.", Data.reward(player, 500)))
+	elseif tool == "deeper" then
+		depth = (depth + 1) % (Config.DEPTH.max + 1)
+		state:SetAttribute("Depth", nextDepth())
+		toast(player, "TEST: the next dream is on the " .. string.lower(Config.levelName(depth)) .. ".")
+	elseif tool == "modifier" then
+		local ids = { "" }
+		for _, m in Config.Modifiers do
+			table.insert(ids, m.id)
+		end
+		local at = table.find(ids, Config.FORCE_MODIFIER) or 1
+		Config.FORCE_MODIFIER = ids[at % #ids + 1]
+		toast(player, "TEST: next dream's modifier is " .. (if Config.FORCE_MODIFIER == "" then "random" else Config.FORCE_MODIFIER) .. ".")
+	elseif tool == "puzzles" then
+		puzzleSet = puzzleSet % #PUZZLE_SETS + 1
+		Config.FORCE_OBJECTIVES = PUZZLE_SETS[puzzleSet]
+		toast(player, "TEST: next dream's puzzles are " .. (if puzzleSet == 1 then "random" else table.concat(PUZZLE_SETS[puzzleSet], ", ")) .. ".")
+	elseif not (r and inDream) then
+		toast(player, "TEST: that one only works inside a dream.")
+	elseif tool == "stamp" then
+		for i, kind in r.objectives do
+			if not r.stamps[i] then
+				awardStamp(r, kind, "TEST: stamped " .. kind .. ".")
+				break
+			end
+		end
+	elseif tool == "manager" then
+		local root = rootOf(player)
+		if root then
+			for _, manager in r.managers do
+				manager.alert(root.Position)
+			end
+			toast(player, "TEST: the Night Manager is on its way to you.")
+		end
+	elseif tool == "caught" then
+		if status[player] == "Active" then
+			onCaught(player)
+		end
+	elseif tool == "close" then
+		r.endsAt = math.min(r.endsAt, workspace:GetServerTimeNow() + 10)
+		state:SetAttribute("EndsAt", r.endsAt)
+		toast(player, "TEST: the mall closes in 10 seconds.")
+	end
+end
+
 net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 	if type(kind) ~= "string" then
 		return
@@ -1604,6 +1671,8 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		useRevive(player)
 	elseif kind == "ReviveTokens" then
 		toast(player, Data.buyReviveWithTokens(player))
+	elseif kind == "Debug" and type(arg) == "string" then
+		testTool(player, arg)
 	elseif type(arg) == "string" and #arg <= 40 then
 		if kind == "Code" then
 			submitCode(player, arg)
@@ -1638,6 +1707,32 @@ end)
 -------------------------------------------------------------------------------
 -- The loop: intermission in the parking lot, then a dream, forever.
 -------------------------------------------------------------------------------
+-- A script error must not stop the mall: it is logged (and shown on the HUD in
+-- Studio), the dream is closed down, and the loop carries on.
+local function report(problem: unknown): string
+	local text = "[Evermall] " .. tostring(problem) .. "\n" .. debug.traceback()
+	warn(text)
+	state:SetAttribute("LastError", string.sub(tostring(problem), 1, 240))
+	return text
+end
+-- Close a dream down by hand when finish() itself failed.
+local function abandon(r: Round)
+	r.over = true
+	round = nil
+	for _, manager in r.managers do
+		pcall(manager.destroy)
+	end
+	pcall(function()
+		r.mall.folder:Destroy()
+	end)
+	for _, player in Players:GetPlayers() do
+		setStatus(player, "Lobby")
+		pcall(function()
+			player:LoadCharacterAsync()
+		end)
+	end
+end
+
 while true do
 	state:SetAttribute("Phase", "Intermission")
 	lobby.doors.Enabled = false
@@ -1648,24 +1743,44 @@ while true do
 
 	local opensAt = workspace:GetServerTimeNow() + Config.INTERMISSION
 	state:SetAttribute("EndsAt", opensAt)
-	while workspace:GetServerTimeNow() < opensAt do
+	while workspace:GetServerTimeNow() < opensAt and not skipIntermission do
 		state:SetAttribute("Depth", nextDepth())
 		lobby.status.Text = string.format("%sDOORS OPEN IN %d", if nextDepth() > 0 then Config.levelName(nextDepth()) .. " · " else "", math.max(0, math.ceil(opensAt - workspace:GetServerTimeNow())))
 		task.wait(0.5)
 	end
 
+	skipIntermission = false
+
 	if #Players:GetPlayers() > 0 then
-		local r = startRound()
+		local started, r = xpcall(startRound, report)
+		if not started or type(r) ~= "table" then
+			-- The dream could not be built. Clear up whatever was made and try again.
+			local broken = round
+			if broken then
+				abandon(broken)
+			end
+			lobby.status.Text = "CLOSED FOR REPAIRS"
+			task.wait(6)
+			continue
+		end
 		lobby.status.Text = "DREAM IN PROGRESS · WALK IN TO JOIN"
 		lobby.doors.Enabled = true
 		local reason: string? = nil
 		while reason == nil do
 			task.wait(0.25)
-			reason = update(r, 0.25)
+			local fine, result = xpcall(update, report, r, 0.25)
+			if not fine then
+				reason = "error"
+			elseif type(result) == "string" then
+				reason = result
+			end
 		end
 		lobby.doors.Enabled = false
 		lobby.status.Text = "CLOSED FOR CLEANING"
-		finish(r, reason or "empty")
+		local ending: string = reason or "empty"
+		if not xpcall(finish, report, r, ending) then
+			abandon(r)
+		end
 		task.wait(6)
 	end
 end

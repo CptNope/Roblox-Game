@@ -852,6 +852,11 @@ end
 -- Driving the simulation
 -------------------------------------------------------------------------------
 local Mock = { failures = failures, fail = fail, sent = sent, solidAt = solidAt, newSignal = newSignal, stores = dataStores, badges = badges, groups = groups, analytics = analytics }
+-- Tests run as if in Roblox Studio unless they clear this.
+Mock.studio = true
+function methods.IsStudio()
+	return Mock.studio
+end
 
 function Mock.now()
 	return NOW

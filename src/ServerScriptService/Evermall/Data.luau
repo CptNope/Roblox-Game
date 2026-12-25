@@ -8,6 +8,7 @@ local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
@@ -496,7 +497,9 @@ function Data.load(player: Player): string?
 	local ds = store
 	local loaded = false
 	if ds then
-		for attempt = 1, 3 do
+		-- In Studio an unpublished place has no data store, so one try is enough there.
+		local tries = if RunService:IsStudio() then 1 else 3
+		for attempt = 1, tries do
 			local ok, raw = pcall(function()
 				return ds:GetAsync("u_" .. tostring(player.UserId))
 			end)
@@ -505,7 +508,9 @@ function Data.load(player: Player): string?
 				loaded = true
 				break
 			end
-			task.wait(attempt)
+			if attempt < tries then
+				task.wait(attempt)
+			end
 		end
 		if not loaded then
 			warn("[Evermall] could not load data for", player.Name, "- playing without saving")

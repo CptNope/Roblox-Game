@@ -177,7 +177,7 @@ Not in Roblox Studio. It was checked two ways without it:
    on the client the HUD, shop purchases, promo codes, the keypad and the
    Lost & Found panel, the guide marker, sound hooks, analytics, the
    far-away-prompt checks, and the level going down after an escape and back
-   up after a wipe). About 22,600 checks. One of them runs the Night Manager on its own: called to a far vending machine it walks there, and on level B4 it covers the same route 8% faster. The test engine also fails any run
+   up after a wipe). About 22,650 checks. One of them runs the Night Manager on its own: called to a far vending machine it walks there, and on level B4 it covers the same route 8% faster. The test engine also fails any run
    in which a model ends up at an invalid position.
    `python3 tools/run_tests.py /path/to/luau` runs it.
 
@@ -188,6 +188,14 @@ What that cannot tell you: how it looks and sounds, how the character physics
 feel, whether the Night Manager is too fast or too slow for real players, and
 how the HUD is laid out on a real screen (the tests press its buttons, they do
 not look at it).
+
+**Testing in Studio.** When the game runs in Roblox Studio a test panel
+appears on the left of the screen: open the doors now, stamp the next puzzle,
+add tokens, call the Night Manager, get caught, close the mall, and pin the
+next dream's level, modifier and puzzle set. The server only honours it in
+Studio. `docs/PLAYTEST.md` is the checklist for the first run. If a script
+error happens during a dream, it is logged, shown on screen in Studio, the
+dream is closed down and the next one starts.
 
 Known rough edges: the Night Manager is moved by the server every frame, so it
 may look slightly steppy on a slow connection, and when it chases someone

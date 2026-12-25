@@ -1,0 +1,65 @@
+# EVERMALL: first playtest in Roblox Studio
+
+The game has passed its automated checks but has never run in the real engine.
+This is the list for the first time it does. About 20 minutes.
+
+## Before you start
+
+1. A Roblox account (roblox.com, free). Verify the email.
+2. Roblox Studio installed: run `RobloxStudioInstaller.exe` from Downloads and
+   sign in.
+
+## Open and run
+
+1. In Studio: File > Open from File > `Downloads\Evermall.rbxl`.
+2. Press **Play** (F5). You should appear in a parking lot at night in front
+   of a mall, with a wallet top right and a **STUDIO TEST TOOLS** panel on the
+   left. That panel only exists in Studio; players never see it.
+3. Open View > **Output**. Yellow warnings about data stores, badges or
+   analytics are expected in an unpublished file (nothing is saved yet). Red
+   errors are not expected.
+
+## Ten things to try, in order
+
+Use the test panel to skip the waiting.
+
+| # | Do this | It should |
+| --- | --- | --- |
+| 1 | Press "Open the doors now" | Fade, then you are in the mall atrium with a loyalty card on the right listing three puzzles |
+| 2 | Press F | Flashlight on and off, battery meter moves |
+| 3 | Walk to the on-screen guide marker | Reach the place it names (register, security door, breaker...) |
+| 4 | Press E on anything with a prompt (some need holding) | Prompts appear when you are close, and do what they say |
+| 5 | Press "Call the Night Manager", then stand still | It walks to you, the screen reddens, it catches you, and the Lost & Found panel opens |
+| 6 | Press "USE WAKE-UP TOKEN" on that panel | You are back in the mall, one Wake-Up Token fewer |
+| 7 | Press "Stamp the next puzzle" three times | A message says the EXIT is open and the guide points to it; walk into the exit light to escape |
+| 8 | Back in the lot, press B | The shop opens; "+500 Mall Tokens" then buy and equip a flashlight colour |
+| 9 | "Next dream: one level down", then "Open the doors now" | The next dream says LEVEL B1 and the lights are greener and dimmer |
+| 10 | "Next dream: next puzzle set" twice, play a dream each time | All six puzzles get seen: groceries, security, fuses, then phones, time clocks, returns |
+
+Also buy from a vending machine and pick up a staff memo (a pale sheet of
+paper on a corridor floor) when you pass them.
+
+## What to look at, because no test can
+
+- **Can you see?** Too dark, too bright, anything glaring.
+- **The HUD.** Anything overlapping, cut off or too small.
+- **The Night Manager.** Does it look right moving, and is it scary or silly.
+- **Speed and size.** Does the mall feel too big or too small on foot.
+- **Sound.** The game uses Roblox's built-in sounds until real ones are
+  uploaded; note anything silent that should not be.
+- **Anything you walk through, or cannot walk through, that looks wrong.**
+
+## Two players
+
+Test tab > Clients and Servers > 2 players > Start. Check that one player can
+claim the other from Lost & Found, and that with four players a second Night
+Manager appears.
+
+## When something breaks
+
+A red line in Output is what matters: copy it and the few lines under it. If
+a script error happens mid-dream, the game shows it on screen in Studio, ends
+that dream and carries on, so one bug does not stop the test.
+
+Or leave Studio open with the game running and say so: Claude can look at
+Studio directly and read the Output window.
