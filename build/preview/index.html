@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EVERMALL 3D preview</title>
+<meta name="claude:search" content="A 3D walk-around preview of one generated EVERMALL floor plan, the dream shopping mall from a Roblox horror puzzle game. Drag to look around, use the view buttons to jump to the atrium, the supermarket, a dark corridor or a top-down overview, and switch a flashlight on. Dark, low-poly, built from coloured boxes with glowing storefront signs.">
+<style>
+  :root { --bg:#06070b; --ink:#f0ecdc; --dim:#9a988c; --pink:#ff78aa; --panel:rgba(14,14,18,.86); }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui, sans-serif; overflow:hidden; }
+  canvas { display:block; width:100%; height:100%; touch-action:none; }
+  button { font:inherit; color:#0c0c0e; background:var(--ink); border:0; border-radius:6px; padding:7px 11px; cursor:pointer; }
+  button[aria-pressed="true"] { background:var(--pink); }
+  button:focus-visible { outline:2px solid var(--pink); outline-offset:2px; }
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+
+<style>
+  #bar { position:fixed; left:12px; right:12px; top:12px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; pointer-events:none; }
+  #bar > * { pointer-events:auto; }
+  #title { background:var(--panel); border-radius:8px; padding:7px 12px; }
+  #title b { color:var(--pink); letter-spacing:.06em; }
+  #title span { color:var(--dim); }
+</style>
+<div id="bar">
+  <div id="title"><b>EVERMALL</b> <span>3D preview of one generated floor plan</span></div>
+  <button data-view="atrium" aria-pressed="true">Atrium</button>
+  <button data-view="market" aria-pressed="false">Supermarket</button>
+  <button data-view="corridor" aria-pressed="false">Dark corridor</button>
+  <button data-view="store" aria-pressed="false">Storefronts</button>
+  <button data-view="top" aria-pressed="false">Overview</button>
+  <button id="flash" aria-pressed="true">Flashlight</button>
+</div>
+
+<style>
+  #note { position:fixed; left:12px; bottom:12px; max-width:min(560px, calc(100% - 24px)); background:var(--panel); border-radius:8px; padding:8px 12px; color:var(--dim); }
+  #note b { color:var(--ink); font-weight:600; }
+</style>
+<div id="note"><b>Drag</b> to look, <b>scroll or pinch</b> to move in and out, <b>W A S D</b> to walk. This draws the same boxes the Roblox game generates, lit approximately. It is a preview of the layout and colours, not the game itself.</div>
+
+<canvas id="view"></canvas>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const canvas = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x06070b);
+scene.fog = new THREE.Fog(0x06070b, 30, 240);
+const camera = new THREE.PerspectiveCamera(70, 1, 0.5, 900);
+scene.add(camera);
+scene.add(new THREE.AmbientLight(0xffffff, 1));
+
+// The player's flashlight, fixed to the camera.
+const flashlight = new THREE.SpotLight(0xfff4d6, 900, 140, 0.5, 0.45, 1.6);
+flashlight.position.set(0, 0, 0);
+flashlight.target.position.set(0, 0, -1);
+camera.add(flashlight, flashlight.target);
+
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.maxDistance = 420;
+
+// How much light each glowing part gives off in this preview: [strength, reach in studs].
+const LIGHTS = {
+  LightPanel: [1.0, 40], MarketLight: [1.5, 48], StoreLight: [0.6, 30], LampShade: [0.5, 16],
+  ExitLight: [1.2, 40], WorkLight: [0.7, 30], OfficeLight: [0.7, 30], LostLight: [0.8, 32],
+  SaleTag: [0.5, 16], Screen: [0.4, 12], FreezerGlow: [0.5, 22], AtriumTrim: [0.4, 18],
+};
+const SIGN_INK = {
+  StoreSign: '#f6e2a0', HangingSign: '#c8e6d2', AisleSign: '#ffe678', AtriumSign: '#ff78aa',
+  SaleTag: '#0c0c0c', ExitLight: '#283c50', Clock: '#ff5046', Monitor: '#96beff',
+  Keypad: '#78dcff', ClaimDesk: '#ffc86e', Breaker: '#ffd646', ExitDoor: '#ffffff',
+};
+const TWO_SIDED = new Set(['HangingSign', 'AisleSign']);
+
+const parts = await (await fetch('parts.json')).json();
+// Each row: name, x, y, z, sizeX, sizeY, sizeZ, yaw, r, g, b, solid, text, material, transparency
+
+const sources = [];
+for (const p of parts) {
+  const spec = LIGHTS[p[0]];
+  if (spec && p[13] === 'Neon') sources.push({ x: p[1], y: p[2], z: p[3], s: spec[0], r: spec[1] });
+}
+// Brightness of a part: a little ambient plus every nearby light, measured to the part's nearest point.
+function brightness(p) {
+  let total = 0.07;
+  for (const l of sources) {
+    const dx = Math.max(Math.abs(l.x - p[1]) - p[4] / 2, 0);
+    const dy = Math.max(Math.abs(l.y - p[2]) - p[5] / 2, 0);
+    const dz = Math.max(Math.abs(l.z - p[3]) - p[6] / 2, 0);
+    const d = Math.hypot(dx, dy, dz);
+    if (d < l.r) total += l.s * Math.pow(1 - d / l.r, 1.8) * 0.5;
+  }
+  return Math.min(total, 0.95);
+}
+
+const box = new THREE.BoxGeometry(1, 1, 1);
+const groups = {
+  solid: { material: new THREE.MeshLambertMaterial(), rows: [] },
+  ceiling: { material: new THREE.MeshLambertMaterial(), rows: [] },
+  neon: { material: new THREE.MeshBasicMaterial(), rows: [] },
+  glass: { material: new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.5, depthWrite: false }), rows: [] },
+};
+for (const p of parts) {
+  if (p[14] >= 0.99) continue;
+  if (p[0] === 'Shutter' && p[2] > 17) continue; // open shutters sit above the ceiling
+  const kind = p[13] === 'Neon' ? 'neon' : (p[13] === 'Glass' || p[14] > 0.2) ? 'glass' : (p[2] > 15.9 ? 'ceiling' : 'solid');
+  groups[kind].rows.push(p);
+}
+const meshes = {};
+const matrix = new THREE.Matrix4(), quat = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+for (const [kind, group] of Object.entries(groups)) {
+  const mesh = new THREE.InstancedMesh(box, group.material, group.rows.length);
+  group.rows.forEach((p, i) => {
+    quat.setFromAxisAngle(up, -p[7]);
+    matrix.compose(new THREE.Vector3(p[1], p[2], p[3]), quat, new THREE.Vector3(p[4], p[5], p[6]));
+    mesh.setMatrixAt(i, matrix);
+    const lit = kind === 'neon' ? 1 : brightness(p);
+    mesh.setColorAt(i, new THREE.Color(p[8] / 255 * lit, p[9] / 255 * lit, p[10] / 255 * lit));
+  });
+  scene.add(mesh);
+  meshes[kind] = mesh;
+}
+
+// Sign text, drawn on a plane just in front of the part's front face.
+function label(p, flip) {
+  const w = p[4], h = p[5];
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = Math.max(32, Math.round(512 * h / w));
+  const g = c.getContext('2d');
+  const lines = p[12].split(' / ');
+  let size = Math.floor(c.height / lines.length * 0.72);
+  g.font = `700 ${size}px system-ui, sans-serif`;
+  const widest = Math.max(...lines.map(t => g.measureText(t).width));
+  if (widest > c.width * 0.92) size = Math.floor(size * c.width * 0.92 / widest);
+  g.font = `700 ${size}px system-ui, sans-serif`;
+  g.fillStyle = SIGN_INK[p[0]] || '#f0ecdc';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  lines.forEach((t, i) => g.fillText(t, c.width / 2, c.height * (i + 0.5) / lines.length));
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true }));
+  const holder = new THREE.Group();
+  holder.position.set(p[1], p[2], p[3]);
+  holder.rotation.y = -p[7];
+  plane.position.z = (flip ? 1 : -1) * (p[6] / 2 + 0.03);
+  plane.rotation.y = flip ? 0 : Math.PI;
+  holder.add(plane);
+  scene.add(holder);
+}
+for (const p of parts) {
+  if (!p[12] || p[14] >= 0.99) continue;
+  if (p[0] === 'AtriumSign') {
+    for (let k = 0; k < 4; k++) { const q = p.slice(); q[7] = p[7] + k * Math.PI / 2; label(q, false); }
+  } else {
+    label(p, false);
+    if (TWO_SIDED.has(p[0])) label(p, true);
+  }
+}
+
+// The Night Manager, standing at the end of a supermarket aisle.
+{
+  const suit = new THREE.MeshLambertMaterial({ color: 0x141418 }), skin = new THREE.MeshLambertMaterial({ color: 0xece7dd });
+  const figure = new THREE.Group();
+  const add = (w, h, d, x, y, z, m) => { const b = new THREE.Mesh(box, m); b.scale.set(w, h, d); b.position.set(x, y, z); figure.add(b); };
+  add(2.4, 3.2, 1.2, 0, 5.6, 0, suit); add(3.3, 0.5, 1.3, 0, 7.2, 0, suit);
+  add(0.9, 4, 0.9, -0.6, 2, 0, suit); add(0.9, 4, 0.9, 0.6, 2, 0, suit);
+  add(0.6, 4.6, 0.6, -1.6, 4.9, 0, suit); add(0.6, 4.6, 0.6, 1.6, 4.9, 0, suit);
+  add(1.5, 1.5, 1.5, 0, 8.1, 0, skin);
+  add(0.8, 0.4, 0.1, 0.6, 6.4, 0.66, new THREE.MeshBasicMaterial({ color: 0xfff4e0 }));
+  figure.position.set(180, 0, 22);
+  scene.add(figure);
+}
+
+// Views: where the camera stands and what it looks at.
+const VIEWS = {
+  atrium: { from: [140, 5.5, 196], to: [140, 6, 150], ceiling: true },
+  market: { from: [180, 5.5, 74], to: [180, 6, 30], ceiling: true },
+  corridor: { from: [60, 5.5, 254], to: [110, 5.5, 258], ceiling: true },
+  store: { from: [148, 5.5, 186], to: [236, 6.5, 172], ceiling: true },
+  top: { from: [140, 330, 250], to: [140, 0, 165], ceiling: false },
+};
+function show(name) {
+  const v = VIEWS[name];
+  camera.position.set(...v.from);
+  controls.target.set(...v.to);
+  meshes.ceiling.visible = v.ceiling;
+  scene.fog.far = v.ceiling ? 240 : 900;
+  controls.update();
+  for (const b of document.querySelectorAll('button[data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === name));
+}
+for (const b of document.querySelectorAll('button[data-view]')) b.addEventListener('click', () => show(b.dataset.view));
+const flashButton = document.getElementById('flash');
+flashButton.addEventListener('click', () => {
+  flashlight.visible = !flashlight.visible;
+  flashButton.setAttribute('aria-pressed', String(flashlight.visible));
+});
+
+// W A S D walks the camera and its target together.
+const held = new Set();
+addEventListener('keydown', e => held.add(e.key.toLowerCase()));
+addEventListener('keyup', e => held.delete(e.key.toLowerCase()));
+const forward = new THREE.Vector3(), sideways = new THREE.Vector3(), step = new THREE.Vector3();
+function walk(dt) {
+  const ahead = (held.has('w') ? 1 : 0) - (held.has('s') ? 1 : 0);
+  const across = (held.has('d') ? 1 : 0) - (held.has('a') ? 1 : 0);
+  if (!ahead && !across) return;
+  camera.getWorldDirection(forward); forward.y = 0; forward.normalize();
+  sideways.crossVectors(forward, up);
+  step.copy(forward).multiplyScalar(ahead).addScaledVector(sideways, across).multiplyScalar(26 * dt);
+  camera.position.add(step); controls.target.add(step);
+}
+
+function resize() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+show(location.hash === '#top' ? 'top' : 'atrium');
+
+let last = performance.now();
+renderer.setAnimationLoop(now => {
+  walk(Math.min((now - last) / 1000, 0.1));
+  last = now;
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

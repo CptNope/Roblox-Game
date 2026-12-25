@@ -45,7 +45,8 @@ for line in open(src, encoding="utf-8"):
                           text=f[13] if len(f) > 13 else ""))
 
 SKIP = {"Ceiling", "LightPanel", "StoreLight", "Lintel", "MarketLight", "WorkLight", "OfficeLight", "LostLight",
-        "BoothTop", "LampShade", "Clock", "Monitor", "StoreSign", "FreezerGlow"}
+        "BoothTop", "LampShade", "Clock", "Monitor", "StoreSign", "FreezerGlow",
+        "HangingSign", "AisleSign", "SignRod", "AtriumSign", "AtriumTrim", "DoorTrim", "DisplayCase", "DisplayShelf", "Rug"}
 order = {"Floor": 0, "Wall": 5, "Shutter": 6}
 for p in sorted(parts, key=lambda p: (order.get(p["name"], 2), p["y"])):
     n = p["name"]

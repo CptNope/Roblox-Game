@@ -304,6 +304,23 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 					sign.CanCollide = false
 					Build.label(sign, Enum.NormalId.Front, signText, signColor, nil)
 
+					-- Storefront dressing on the corridor side: a glowing frame round the
+					-- opening, and a display case either side of a store's door. None of
+					-- it collides, so it cannot narrow a doorway.
+					local sideWidth = (CELL - w) / 2
+					local front = mid + toCorridor * 0.65
+					Build.neon(folder, "DoorTrim", Vector3.new(w + 0.6, 0.3, 0.3), Build.facing(front + Vector3.new(0, h + 0.15, 0), toCorridor), signColor)
+					for _, way in { -1, 1 } do
+						Build.neon(folder, "DoorTrim", Vector3.new(0.3, h, 0.3), CFrame.new(front + f.RightVector * (way * (w / 2 + 0.15)) + Vector3.new(0, h / 2, 0)), signColor)
+						if theme and sideWidth > 8 then
+							local casePos = front + f.RightVector * (way * (w / 2 + sideWidth / 2)) + Vector3.new(0, 4.6, 0)
+							local case = Build.block(folder, "DisplayCase", Vector3.new(sideWidth - 5, 6, 0.3), Build.facing(casePos, toCorridor), theme.floor:Lerp(theme.accent, 0.3), Enum.Material.Glass)
+							case.CanCollide = false
+							local shelf = Build.block(folder, "DisplayShelf", Vector3.new(sideWidth - 5, 0.3, 0.8), Build.facing(casePos + Vector3.new(0, -3.1, 0) + toCorridor * 0.3, toCorridor), DARK)
+							shelf.CanCollide = false
+						end
+					end
+
 					-- A small panel on the corridor side, beside the door.
 					local function sidePanel(name: string, text: string, color: Color3): Part
 						local pos = mid + toCorridor * 0.75 + f.RightVector * (w / 2 + 2.5) + Vector3.new(0, 5, 0)
@@ -385,6 +402,53 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 					Build.block(folder, "Bin", Vector3.new(2, 3, 2), CFrame.new(p + Vector3.new(0, 1.5, 0)), Color3.fromRGB(70, 80, 78), Enum.Material.Metal)
 				end
 			end
+		end
+	end
+
+	-- Hanging signs. They hang above head height and do not collide.
+	local function hangingSign(name: string, pos: Vector3, alongX: boolean, width: number, text: string, color: Color3)
+		local frame = CFrame.new(pos) * (if alongX then CFrame.new() else CFrame.Angles(0, math.rad(90), 0))
+		local board = Build.block(folder, name, Vector3.new(width, 2.4, 0.4), frame, DARK)
+		board.CanCollide = false
+		Build.label(board, Enum.NormalId.Front, text, color, nil)
+		Build.label(board, Enum.NormalId.Back, text, color, nil)
+		for _, sign in { -1, 1 } do
+			local rod = Build.block(folder, "SignRod", Vector3.new(0.15, H - pos.Y - 1.2, 0.15), frame * CFrame.new(sign * (width / 2 - 1), (H - pos.Y + 1.2) / 2, 0), DARK)
+			rod.CanCollide = false
+		end
+	end
+	do
+		local directions = {
+			"<-  FOOD COURT (MOVED)",
+			"RESTROOMS  ->  ->  ->",
+			"EXIT (NOT THIS ONE)",
+			"LEVEL 2  (THERE IS NO LEVEL 2)",
+			"YOU ARE HERE",
+			"<-  PARKING  ->",
+			"CUSTOMER SERVICE AHEAD",
+			"ELEVATORS (DECORATIVE)",
+		}
+		Layout.shuffle(directions, rng :: any)
+		local used = 0
+		for _, c in layout.corridors do
+			if c.x % 2 == 0 and c.z % 2 == 0 and c.key ~= layout.atrium then
+				used += 1
+				hangingSign("HangingSign", originOf(c) + Vector3.new(0, 12.6, 0), rng:NextNumber() < 0.5, 14, directions[used], Color3.fromRGB(200, 230, 210))
+			end
+		end
+
+		-- The atrium's landmark: a four-sided sign under the brightest light.
+		local a = originOf(layout.cells[layout.atrium])
+		local pink = Color3.fromRGB(255, 120, 170)
+		local cube = Build.block(folder, "AtriumSign", Vector3.new(11, 3, 11), CFrame.new(a + Vector3.new(0, 12.8, 0)), DARK)
+		cube.CanCollide = false
+		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right } do
+			Build.label(cube, face, Config.GAME_NAME, pink, nil)
+		end
+		-- A thin glowing frame under the sign (four bars, not a plate, so the sign stays readable from below).
+		for _, way in { -1, 1 } do
+			Build.neon(folder, "AtriumTrim", Vector3.new(11.6, 0.25, 0.25), CFrame.new(a + Vector3.new(0, 11.2, way * 5.7)), pink)
+			Build.neon(folder, "AtriumTrim", Vector3.new(0.25, 0.25, 11.6), CFrame.new(a + Vector3.new(way * 5.7, 11.2, 0)), pink)
 		end
 	end
 
@@ -505,6 +569,9 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		local light = Build.light(panel, theme.accent:Lerp(Color3.new(1, 1, 1), 0.5), 0.55, 28, true)
 		light.Enabled = lit
 		light:SetAttribute("Lit", lit)
+
+		local rug = Build.block(folder, "Rug", Vector3.new(20, 0.1, 20), CFrame.new(o + Vector3.new(0, 0.05, 0)), theme.accent:Lerp(Color3.new(0, 0, 0), 0.6), Enum.Material.Fabric)
+		rug.CanCollide = false
 
 		local slots = table.clone(CORNERS)
 		Layout.shuffle(slots, rng :: any)
@@ -703,6 +770,10 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 			local prompt = Build.prompt(part, "Add to cart", item.name, 0, 10)
 			prompt.Enabled = uses("groceries")
 			table.insert(products, { name = item.name, part = part, prompt = prompt })
+		end
+
+		for i, label in { "ECHOES & SILENCE", "THINGS YOU FORGOT", "SEASONAL REGRET", "WATER, VARIOUS", "LEFT SOCKS" } do
+			hangingSign("AisleSign", base + Vector3.new(i * 20, 12.6, 40), true, 10, "AISLE " .. tostring(i) .. "\n" .. label, Color3.fromRGB(255, 230, 120))
 		end
 
 		Build.block(folder, "Freezers", Vector3.new(112, 7, 3), at(60, 3.5, 2.5), Color3.fromRGB(208, 224, 234))

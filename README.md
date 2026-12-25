@@ -60,6 +60,12 @@ Wake-Up Token.
 
 **Launching:** `docs/LAUNCH.md` has the gates to clear before going public,
 the store page copy, and the exact passes, products and badges to create.
+`docs/STORE-ART.md` has image prompts for the icon, thumbnails and item icons.
+
+**Seeing it without Roblox:** `build/preview/` is a three.js page that draws one
+generated mall from the same parts the game builds (serve the folder with any
+static web server and open `index.html`). It shows layout and colour, lit
+approximately; it is not the game. `tools/make_preview.py` regenerates its data.
 
 ## Open it
 
@@ -125,8 +131,10 @@ from is more floors or chapters to come back for.
   shift, stamp, caught, heartbeat) for audio asset IDs you have rights to.
 - **A playtest in Studio.** See "How this was tested". Roblox Studio was not
   installed on the machine this was built from.
-- **Art pass.** The mall is built from plain parts. Meshes, textures and a
-  proper Night Manager model would change how it feels more than any code.
+- **Art.** Still plain parts, now dressed: lit storefront frames, display
+  cases, rugs, hanging signs, an atrium landmark and colour grading. Meshes,
+  textures and a modelled Night Manager would change how it feels more than
+  any code.
 - **Phone layout.** The HUD scales down, but nobody has held it on a phone.
 
 ## How this was tested

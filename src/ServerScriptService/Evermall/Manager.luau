@@ -45,6 +45,11 @@ local function buildModel(parent: Instance): Model
 	part("ArmR", Vector3.new(0.6, 4.6, 0.6), Vector3.new(1.6, 4.9, 0), SUIT)
 	local head = part("Head", Vector3.new(1.5, 1.5, 1.5), Vector3.new(0, 8.1, 0), SKIN)
 	head.Shape = Enum.PartType.Ball
+	-- A manager's uniform: wide shoulders, a dark red tie, pale hands that hang too low.
+	part("Shoulders", Vector3.new(3.3, 0.5, 1.3), Vector3.new(0, 7.2, 0), SUIT)
+	part("Tie", Vector3.new(0.35, 1.7, 0.1), Vector3.new(0, 6.0, -0.64), Color3.fromRGB(110, 18, 24))
+	part("HandL", Vector3.new(0.55, 0.7, 0.55), Vector3.new(-1.6, 2.3, 0), SKIN)
+	part("HandR", Vector3.new(0.55, 0.7, 0.55), Vector3.new(1.6, 2.3, 0), SKIN)
 	local tag = part("NameTag", Vector3.new(0.8, 0.4, 0.1), Vector3.new(0.6, 6.4, -0.65), Color3.fromRGB(255, 244, 224))
 	tag.Material = Enum.Material.Neon
 	Build.light(tag, Color3.fromRGB(255, 236, 210), 0.7, 10, false)

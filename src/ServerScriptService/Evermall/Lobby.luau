@@ -34,6 +34,19 @@ function Lobby.build(): Built
 	Lighting.EnvironmentDiffuseScale = 0
 	Lighting.EnvironmentSpecularScale = 0
 
+	-- Grading: neon signs bloom a little, colours are pulled slightly cold and flat.
+	local bloom = Instance.new("BloomEffect")
+	bloom.Intensity = 0.5
+	bloom.Size = 28
+	bloom.Threshold = 1.4
+	bloom.Parent = Lighting
+	local grade = Instance.new("ColorCorrectionEffect")
+	grade.Saturation = -0.18
+	grade.Contrast = 0.12
+	grade.Brightness = -0.02
+	grade.TintColor = Color3.fromRGB(232, 240, 236)
+	grade.Parent = Lighting
+
 	local asphalt = Color3.fromRGB(34, 35, 40)
 	Build.block(folder, "Asphalt", Vector3.new(240, 2, 160), CFrame.new(c + Vector3.new(0, -1, 0)), asphalt, Enum.Material.Asphalt)
 

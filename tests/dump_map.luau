@@ -32,10 +32,10 @@ for _, d in built.folder:GetDescendants() do
 			text = string.gsub(label.Text, "\n", " / ")
 		end
 		print(string.format(
-			"PART\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.4f\t%d\t%d\t%d\t%d\t%s",
+			"PART\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.4f\t%d\t%d\t%d\t%d\t%s\t%s\t%.2f",
 			d.Name, c.X, c.Y, c.Z, d.Size.X, d.Size.Y, d.Size.Z, yaw,
 			math.floor(d.Color.R * 255), math.floor(d.Color.G * 255), math.floor(d.Color.B * 255),
-			d.CanCollide and 1 or 0, text
+			d.CanCollide and 1 or 0, text, d.Material and d.Material.Name or "SmoothPlastic", d.Transparency or 0
 		))
 	end
 end
