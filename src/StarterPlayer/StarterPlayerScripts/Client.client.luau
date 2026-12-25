@@ -115,12 +115,14 @@ tint.Parent = gui
 -------------------------------------------------------------------------------
 -- HUD
 -------------------------------------------------------------------------------
-local top = panel(gui, UDim2.fromOffset(340, 66), UDim2.new(0.5, 0, 0, 14), Vector2.new(0.5, 0), true)
+local top = panel(gui, UDim2.fromOffset(340, 84), UDim2.new(0.5, 0, 0, 14), Vector2.new(0.5, 0), true)
 top.Name = "Top"
 local phaseLabel = text(top, UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 6), "PARKING LOT", 14, DIM, Enum.TextXAlignment.Center)
 local clockLabel = text(top, UDim2.new(1, 0, 0, 34), UDim2.fromOffset(0, 27), "0:00", 30, INK, Enum.TextXAlignment.Center)
 clockLabel.Font = Enum.Font.GothamBold
 phaseLabel.Name = "Phase"
+local tonightLabel = text(top, UDim2.new(1, 0, 0, 18), UDim2.fromOffset(0, 62), "", 12, PINK, Enum.TextXAlignment.Center)
+tonightLabel.Name = "Tonight"
 clockLabel.Name = "Clock"
 
 -- Right-hand column: wallet on top, loyalty card under it. The left side of the
@@ -202,7 +204,7 @@ text(power, UDim2.fromOffset(118, 16), UDim2.fromOffset(132, 7), "BATTERY", 11, 
 local toasts = Instance.new("Frame")
 toasts.Name = "Toasts"
 toasts.Size = UDim2.fromOffset(560, 220)
-toasts.Position = UDim2.new(0.5, 0, 0, 92)
+toasts.Position = UDim2.new(0.5, 0, 0, 110)
 toasts.AnchorPoint = Vector2.new(0.5, 0)
 toasts.BackgroundTransparency = 1
 toasts.Parent = gui
@@ -227,6 +229,8 @@ local function showToast(str: string, tone: string?)
 		color = BAD
 	elseif tone == "pa" then
 		color = PALE
+	elseif tone == "tip" then
+		color = GOLD
 	end
 	local t = Instance.new("TextLabel")
 	t.LayoutOrder = toastCount
@@ -279,8 +283,28 @@ end
 local lostPanel = panel(gui, UDim2.fromOffset(440, 128), UDim2.new(0.5, 0, 1, -86), Vector2.new(0.5, 1), true)
 lostPanel.Visible = false
 local lostText = text(lostPanel, UDim2.new(1, -24, 0, 62), UDim2.fromOffset(12, 8), "", 14, INK, Enum.TextXAlignment.Center)
-local reviveButton = button(lostPanel, UDim2.fromOffset(240, 34), UDim2.fromOffset(12, 82), "USE WAKE-UP TOKEN", GOOD)
-local moreButton = button(lostPanel, UDim2.fromOffset(164, 34), UDim2.fromOffset(264, 82), "GET TOKENS", GOLD)
+local reviveButton = button(lostPanel, UDim2.fromOffset(204, 34), UDim2.fromOffset(12, 82), "USE WAKE-UP TOKEN", GOOD)
+local moreButton = button(lostPanel, UDim2.fromOffset(106, 34), UDim2.fromOffset(222, 82), "GET TOKENS", GOLD)
+local watchButton = button(lostPanel, UDim2.fromOffset(94, 34), UDim2.fromOffset(334, 82), "WATCH", PALE)
+watchButton.Name = "WatchButton"
+reviveButton.TextSize = 13
+moreButton.TextSize = 13
+
+-- Watching teammates while waiting in Lost & Found.
+local watching: Player? = nil
+local watchIndex = 0
+local function setWatching(target: Player?)
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	watching = target
+	local character = if target then target.Character else player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if humanoid then
+		camera.CameraSubject = humanoid
+	end
+end
 lostPanel.Name = "Lost"
 lostText.Name = "LostText"
 reviveButton.Name = "ReviveButton"
@@ -445,6 +469,10 @@ local function rebuildShop()
 	for _, title in Config.Titles do
 		cosmetic(title.id, title.name, title.cost, title.need, attr(player, "Title") == title.id)
 	end
+	heading("TRAILS  ·  everyone in the mall sees these")
+	for _, trail in Config.Trails do
+		cosmetic(trail.id, trail.name, trail.cost, 0, attr(player, "Trail") == trail.id)
+	end
 end
 
 local function toggleShop(open: boolean?)
@@ -465,6 +493,22 @@ moreButton.MouseButton1Click:Connect(function()
 end)
 reviveButton.MouseButton1Click:Connect(function()
 	net:FireServer("Revive")
+end)
+watchButton.MouseButton1Click:Connect(function()
+	local options: { Player } = {}
+	for _, other in Players:GetPlayers() do
+		if other ~= player and attr(other, "Status") == "Active" and other.Character then
+			table.insert(options, other)
+		end
+	end
+	if #options == 0 then
+		setWatching(nil)
+		showToast("Nobody is left in the mall to watch.", nil)
+		return
+	end
+	watchIndex = watchIndex % #options + 1
+	setWatching(options[watchIndex])
+	showToast("Watching " .. options[watchIndex].DisplayName .. ". Press WATCH again for the next player.", nil)
 end)
 
 -------------------------------------------------------------------------------
@@ -688,6 +732,15 @@ local function refresh()
 		clockLabel.TextColor3 = DIM
 	end
 
+	local tonight = attr(state, "Modifier")
+	tonightLabel.Text = if phase == "Dream" and type(tonight) == "string" and tonight ~= "" then "TONIGHT: " .. string.upper(tonight) else ""
+
+	-- Stop watching a teammate once we are back in play or they are out of it.
+	local watched = watching
+	if watched and (status ~= "Lost" or phase ~= "Dream" or watched.Parent == nil or attr(watched, "Status") ~= "Active") then
+		setWatching(nil)
+	end
+
 	card.Visible = inDream
 	if inDream then
 		local cart = attr(state, "Cart")
@@ -758,7 +811,7 @@ local function rescale()
 	end
 end
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "VIP", "LightSleeper" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()

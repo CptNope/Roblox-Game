@@ -36,6 +36,14 @@ Working against you:
   shopping list and the code are generated per round.
 - **Bigger groups, more trouble.** A second Night Manager joins when four or
   more players start a dream.
+- **Tonight's special.** After the first dream on a server, each dream may draw
+  a modifier: Power Saving (corridor lights off, batteries last longer), Double
+  Shift (two Night Managers), Clearance Event (shorter dream, double pay) or
+  Stock Take (shutters move twice as often). `Config.FORCE_MODIFIER` pins one
+  for an event.
+
+New players get three short tips in their first dream. Players waiting in Lost
+& Found can watch teammates with the WATCH button.
 
 There is also a **bonus job** each dream: Lost & Found reports one missing item
 (by a hint), five items lie around the corridors, and handing in the right one
@@ -73,7 +81,8 @@ validated on the server.
 
 Also in place: Mall Tokens earned by playing (stamps, escapes, the bonus job, a
 daily streak), a token-priced Wake-Up Token so non-payers have a route, seven
-flashlight beams and seven titles to spend on, a 10% token bonus for Roblox
+flashlight beams, seven titles and four trails (which other players see) to
+spend on, a 10% token bonus for Roblox
 Premium members, and saved progress.
 
 Growth levers, also in `Config.luau` and also off until filled in:
@@ -88,9 +97,8 @@ Growth levers, also in `Config.luau` and also off until filled in:
 price, and fill in the Maturity & Compliance questionnaire (the game has
 repeated scary moments and no blood or violence).
 
-Things the game does not have yet that horror games on Roblox earn from: more
-floors or chapters to come back for, and cosmetics other players can see beyond
-the title and beam colour.
+The biggest thing the game does not have yet that horror games on Roblox earn
+from is more floors or chapters to come back for.
 
 ## What still needs you
 

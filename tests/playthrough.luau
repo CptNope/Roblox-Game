@@ -389,6 +389,7 @@ expect(status(alice) == "Active" and status(bob) == "Active", "both bots are in 
 expect(cellOf(alice) == "4,4" and cellOf(bob) == "4,4", "bots were moved to the atrium, got " .. cellOf(alice))
 expect(#named("Shutter") == 12, "shutters built")
 expect(#named("NightManager") == 1, "one Night Manager for a small group")
+expect(state:GetAttribute("Modifier") == "" and ui("Top/Tonight").Text == "", "the first dream on a server has no modifier")
 expect(ui("Side/Card").Visible == true, "loyalty card shows inside the dream")
 expect(string.find(ui("Side/Card/StampText1").Text, "Cart: empty", 1, true) ~= nil, "HUD shows the empty cart")
 expect(string.find(ui("Top/Phase").Text, "CLOSES IN", 1, true) ~= nil, "HUD shows the closing countdown")
@@ -567,6 +568,15 @@ expect(status(bob) == "Active", "a hidden player is not caught")
 promptOf(boothPart).Triggered:Fire(bob)
 expect(bob:GetAttribute("Hidden") == false and rootOf(bob).Anchored == false, "player steps out of the booth")
 
+-- New players get the three tips, once.
+local tips = 0
+for _, message in Mock.sent do
+	if message.to == alice and message.args[1] == "Toast" and string.sub(message.args[2], 1, 4) == "Tip:" then
+		tips += 1
+	end
+end
+expect(tips == 3, "a first-time player gets three tips, got " .. tips)
+
 -- The mall shifts on its own.
 expect(sawMessage("Shift", 0), "the mall has shifted at least once by now")
 local down = 0
@@ -650,6 +660,20 @@ click("Shop/Redeem")
 ui("Shop/Code").Text = "NOTACODE"
 click("Shop/Redeem")
 expect(alice:GetAttribute("Tokens") == beforeCode + 100, "a code works once and unknown codes do nothing")
+
+-- Trails: a cosmetic other players can see.
+local trail = alice.Character:FindFirstChild("CosmeticTrail", true)
+expect(trail ~= nil and trail.Enabled == false, "characters carry a trail that is off by default")
+expect(ui("Shop/Items/Ember Trail/Action").BackgroundTransparency == 0.6, "an unaffordable trail's button is greyed out")
+ui("Shop/Code").Text = "mallworld"
+click("Shop/Redeem")
+local beforeTrail = alice:GetAttribute("Tokens")
+click("Shop/Items/Ember Trail/Action")
+expect(alice:GetAttribute("Tokens") == beforeTrail - 300, "a trail can be bought once affordable, balance " .. beforeTrail)
+click("Shop/Items/Ember Trail/Action")
+expect(alice:GetAttribute("Trail") == "trail_ember" and trail.Enabled == true, "an equipped trail switches on")
+click("Shop/Items/No Trail/Action")
+expect(trail.Enabled == false, "the trail can be switched off again")
 game:GetService("UserInputService").InputBegan:Fire({ KeyCode = Enum.KeyCode.B }, false)
 Mock.advance(0.25)
 expect(ui("Shop").Visible == false, "B closes the shop")
@@ -660,12 +684,23 @@ send(alice, "Buy", "not_a_real_item")
 send(alice, "Product", "Revive1") -- id 0: must not error
 
 ------------------------------ Round 2: everyone lost -------------------------
+Config.FORCE_MODIFIER = "blackout"
 expect(waitFor(60, function()
 	return state:GetAttribute("Phase") == "Dream"
 end) ~= nil, "round 2 starts")
 Mock.advance(1.5)
 expect(status(alice) == "Active" and cellOf(alice) == "4,4", "round 2 drops players in the atrium")
 expect(state:GetAttribute("Stamp1") == false and state:GetAttribute("ExitOpen") == false, "objectives reset")
+expect(ui("Top/Tonight").Text == "TONIGHT: POWER SAVING", "the HUD names tonight's modifier, shows '" .. ui("Top/Tonight").Text .. "'")
+local litCorridors, darkCorridors = 0, 0
+for _, panelPart in named("LightPanel") do
+	if panelPart:FindFirstChildOfClass("PointLight").Enabled then
+		litCorridors += 1
+	else
+		darkCorridors += 1
+	end
+end
+expect(litCorridors == 1 and darkCorridors == 20, "Power Saving leaves only the atrium lit: " .. litCorridors .. " lit, " .. darkCorridors .. " dark")
 send(alice, "Flash")
 send(bob, "Flash")
 mark = #Mock.sent
@@ -677,6 +712,9 @@ end) ~= nil, "two players standing still in the atrium are both caught")
 expect(strongestFear < 0.9, "the screen reddens as the Night Manager closes in")
 Mock.advance(1) -- let the server notice nobody is left and the HUD refresh
 expect(ui("Lost").Visible == true, "the Lost & Found panel appears")
+expect(toasted("Tonight: Power Saving", mark), "the modifier is announced")
+click("Lost/WatchButton") -- nobody to watch: must not error or move the camera
+expect(workspace.CurrentCamera.CameraSubject == nil or workspace.CurrentCamera.CameraSubject == alice.Character:FindFirstChild("Humanoid"), "with nobody to watch the camera stays on the player")
 expect(string.find(ui("Lost/LostText").Text, "dream ends in", 1, true) ~= nil, "the panel counts down when nobody is left")
 expect(waitFor(Config.EMPTY_GRACE + 10, function()
 	return state:GetAttribute("Phase") ~= "Dream"
@@ -688,6 +726,7 @@ end) ~= nil, "back to intermission after a lost round")
 
 ------------------------------ Round 3: closing time, late join, death --------
 Config.ROUND_LENGTH = 200
+Config.FORCE_MODIFIER = "clearance"
 Config.GROUP_ID = 4242
 local dave = addBot("Dave")
 Mock.groups[nextId + 1] = 4242
@@ -698,6 +737,7 @@ expect(waitFor(60, function()
 	return state:GetAttribute("Phase") == "Dream"
 end) ~= nil, "round 3 starts")
 Mock.advance(1.5)
+expect(math.abs((state:GetAttribute("EndsAt") - Mock.now()) - 148.5) < 3, "Clearance Event shortens the dream to three quarters")
 place(bob, cellCenter("4,7")) -- the exit vestibule is out of the Night Manager's reach
 place(dave, cellCenter("4,7"))
 place(erin, cellCenter("4,7"))
@@ -719,11 +759,16 @@ expect(status(alice) == "Lost", "dying in the dream counts as being caught")
 respawnAlice()
 Mock.advance(1)
 expect(cellOf(alice) == "7,4", "a respawned lost player goes to Lost & Found, got " .. cellOf(alice))
+click("Lost/WatchButton")
+local camera = workspace.CurrentCamera
+local subject = camera.CameraSubject
+expect(subject ~= nil and subject.Parent ~= alice.Character and Players:GetPlayerFromCharacter(subject.Parent) ~= nil, "a lost player can watch a teammate")
 local hadRevives = alice:GetAttribute("Revives")
 click("Lost/ReviveButton")
 Mock.advance(0.3)
 expect(status(alice) == "Active" and alice:GetAttribute("Revives") == hadRevives - 1, "the panel's button spends a Wake-Up Token")
 expect(ui("Lost").Visible == false, "the Lost & Found panel goes away")
+expect(camera.CameraSubject == alice.Character:FindFirstChild("Humanoid"), "the camera returns to the player after a revive")
 place(alice, cellCenter("4,7"))
 local showing = 0
 for _, t in ui("Toasts"):GetChildren() do

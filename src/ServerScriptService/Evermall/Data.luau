@@ -20,6 +20,7 @@ export type Profile = {
 	owned: { [string]: boolean },
 	beam: string,
 	title: string,
+	trail: string,
 	escapes: number,
 	dreams: number,
 	lastDay: number,
@@ -60,9 +61,10 @@ local function defaultProfile(): Profile
 	return {
 		tokens = 0,
 		revives = Config.STARTING_REVIVES,
-		owned = { beam_classic = true, title_shopper = true },
+		owned = { beam_classic = true, title_shopper = true, trail_none = true },
 		beam = "beam_classic",
 		title = "title_shopper",
+		trail = "trail_none",
 		escapes = 0,
 		dreams = 0,
 		lastDay = 0,
@@ -94,6 +96,9 @@ local function sanitize(raw: any): Profile
 	end
 	if type(raw.title) == "string" then
 		p.title = raw.title
+	end
+	if type(raw.trail) == "string" then
+		p.trail = raw.trail
 	end
 	if type(raw.codes) == "table" then
 		for code, used in raw.codes do
@@ -137,6 +142,19 @@ function Data.beamColor(player: Player): Color3
 	return Config.Beams[1].color
 end
 
+-- The equipped trail's colour, or nil when the player has no trail on.
+function Data.trailColor(player: Player): Color3?
+	local profile = profiles[player]
+	if profile and profile.trail ~= "trail_none" then
+		for _, trail in Config.Trails do
+			if trail.id == profile.trail then
+				return trail.color
+			end
+		end
+	end
+	return nil
+end
+
 function Data.titleText(player: Player): string
 	local profile = profiles[player]
 	if profile then
@@ -160,6 +178,7 @@ function Data.sync(player: Player)
 	player:SetAttribute("Escapes", profile.escapes)
 	player:SetAttribute("Beam", profile.beam)
 	player:SetAttribute("Title", profile.title)
+	player:SetAttribute("Trail", profile.trail)
 	player:SetAttribute("Owned", HttpService:JSONEncode(profile.owned))
 	player:SetAttribute("VIP", Data.ownsPass(player, "VIP"))
 	player:SetAttribute("LightSleeper", Data.ownsPass(player, "LightSleeper"))
@@ -316,6 +335,11 @@ local function unlockEarned(player: Player, profile: Profile)
 				profile.owned[title.id] = true
 			end
 		end
+		for _, trail in Config.Trails do
+			if trail.cost == -1 then
+				profile.owned[trail.id] = true
+			end
+		end
 	end
 end
 
@@ -419,6 +443,11 @@ function Data.buyCosmetic(player: Player, id: string): string
 			cost = title.cost
 		end
 	end
+	for _, trail in Config.Trails do
+		if trail.id == id then
+			cost = trail.cost
+		end
+	end
 	if not cost then
 		return "That is not for sale."
 	elseif cost == -1 then
@@ -443,6 +472,8 @@ function Data.equip(player: Player, id: string): boolean
 		profile.beam = id
 	elseif string.sub(id, 1, 6) == "title_" then
 		profile.title = id
+	elseif string.sub(id, 1, 6) == "trail_" then
+		profile.trail = id
 	else
 		return false
 	end

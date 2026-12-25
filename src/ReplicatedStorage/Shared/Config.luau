@@ -23,6 +23,19 @@ Config.CLOSED_GATES = 4
 Config.WALL_HEIGHT = 16
 Config.LOBBY_CENTER = Vector3.new(140, 0, -1200)
 
+-- "Tonight's special": one of these is drawn for each dream (the first dream on
+-- a server is always regular hours). weight is how often it comes up.
+export type Modifier = { id: string, name: string, desc: string, weight: number }
+local modifiers: { Modifier } = {
+	{ id = "none", name = "", desc = "", weight = 3 },
+	{ id = "blackout", name = "Power Saving", desc = "The corridor lights are off. Batteries last longer.", weight = 1 },
+	{ id = "doubleshift", name = "Double Shift", desc = "Two Night Managers are on the floor.", weight = 1 },
+	{ id = "clearance", name = "Clearance Event", desc = "The mall closes early and everything pays double.", weight = 1 },
+	{ id = "stocktake", name = "Stock Take", desc = "The shutters move twice as often.", weight = 1 },
+}
+Config.Modifiers = modifiers
+Config.FORCE_MODIFIER = "" -- put a modifier id here to run it every dream (events, testing)
+
 -- Flashlight
 Config.BATTERY_SECONDS = 200 -- a full battery lasts this long switched on
 Config.BATTERY_PICKUP = 50
@@ -126,6 +139,14 @@ Config.Beams = {
 	{ id = "beam_violet", name = "Violet", cost = 250, color = Color3.fromRGB(190, 140, 255) },
 	{ id = "beam_rose", name = "Rose", cost = -1, color = Color3.fromRGB(255, 130, 170) },
 	{ id = "beam_gold", name = "Gold", cost = -1, color = Color3.fromRGB(255, 205, 90) },
+}
+-- Trails follow the player and are visible to everyone in the mall.
+Config.Trails = {
+	{ id = "trail_none", name = "No Trail", cost = 0, color = Color3.fromRGB(255, 255, 255) },
+	{ id = "trail_ember", name = "Ember Trail", cost = 300, color = Color3.fromRGB(255, 120, 50) },
+	{ id = "trail_frost", name = "Frost Trail", cost = 300, color = Color3.fromRGB(150, 220, 255) },
+	{ id = "trail_static", name = "Static Trail", cost = 450, color = Color3.fromRGB(200, 255, 170) },
+	{ id = "trail_gilded", name = "Gilded Trail", cost = -1, color = Color3.fromRGB(255, 205, 90) },
 }
 Config.Titles = {
 	{ id = "title_shopper", name = "Shopper", cost = 0, need = 0 },

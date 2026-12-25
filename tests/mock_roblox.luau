@@ -194,6 +194,12 @@ UDim2 = {
 		return { 0, x, 0, y }
 	end,
 }
+ColorSequence = { new = function(c)
+	return { color = c }
+end }
+NumberSequence = { new = function(...)
+	return { ... }
+end }
 TweenInfo = { new = function(...)
 	return { ... }
 end }
@@ -348,6 +354,7 @@ local DEFAULTS = {
 	ProximityPrompt = { Enabled = true, MaxActivationDistance = 10 },
 	SurfaceGui = { Enabled = true },
 	GuiObject = { Visible = true },
+	Trail = { Enabled = true },
 }
 
 local Inst = {}

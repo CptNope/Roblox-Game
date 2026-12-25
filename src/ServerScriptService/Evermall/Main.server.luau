@@ -46,6 +46,11 @@ type Round = {
 	unlocked: boolean,
 	exitOpen: boolean,
 	endsAt: number,
+	startedAt: number,
+	modifier: string,
+	rewardScale: number,
+	drainScale: number,
+	shiftScale: number,
 	entered: { [Player]: boolean },
 	sleeperUsed: { [Player]: boolean },
 	immuneUntil: { [Player]: number },
@@ -65,6 +70,39 @@ local rng = Random.new()
 local round: Round? = nil
 local status: { [Player]: string } = {} -- "Lobby" | "Active" | "Lost" | "Escaped"
 local lastAction: { [Player]: number } = {}
+local dreamsRun = 0
+
+local TIPS = {
+	"Tip: press F for your flashlight. It helps you see, and it helps the Night Manager see you.",
+	"Tip: the loyalty card on the right lists the three stamps you need before the exit opens.",
+	"Tip: photo booths are hiding places. If a teammate is caught, claim them at the Lost & Found desk.",
+}
+
+local function pickModifier(): Config.Modifier
+	local list = Config.Modifiers
+	if Config.FORCE_MODIFIER ~= "" then
+		for _, m in list do
+			if m.id == Config.FORCE_MODIFIER then
+				return m
+			end
+		end
+	end
+	if dreamsRun == 0 then
+		return list[1]
+	end
+	local total = 0
+	for _, m in list do
+		total += m.weight
+	end
+	local roll = rng:NextNumber(0, total)
+	for _, m in list do
+		roll -= m.weight
+		if roll <= 0 then
+			return m
+		end
+	end
+	return list[1]
+end
 
 -------------------------------------------------------------------------------
 -- Small helpers
@@ -183,6 +221,16 @@ local function enterDream(player: Player, r: Round)
 	local profile = Data.get(player)
 	if profile then
 		profile.dreams += 1
+		if profile.dreams == 1 then
+			-- First ever dream: three short tips, spaced out.
+			for i, tip in TIPS do
+				task.delay(4 + (i - 1) * 8, function()
+					if round == r and player.Parent then
+						toast(player, tip, "tip")
+					end
+				end)
+			end
+		end
 	end
 	Data.badge(player, "FirstDream")
 	net:FireClient(player, "Fade", "You fall asleep in the parking lot.")
@@ -205,7 +253,7 @@ local function escape(player: Player, r: Round)
 	if type(escapes) == "number" and escapes >= 10 then
 		Data.badge(player, "Sleepwalker")
 	end
-	local got = Data.reward(player, Config.REWARD.escape)
+	local got = Data.reward(player, Config.REWARD.escape * r.rewardScale)
 	net:FireClient(player, "Fade", "You wake up in your car.")
 	task.delay(0.8, function()
 		teleport(player, lobby.spawn, 6)
@@ -289,7 +337,7 @@ local function awardStamp(r: Round, index: number, text: string)
 	state:SetAttribute("Stamp" .. tostring(index), true)
 	for player, value in status do
 		if value == "Active" then
-			Data.reward(player, Config.REWARD.stamp)
+			Data.reward(player, Config.REWARD.stamp * r.rewardScale)
 		end
 	end
 	net:FireAllClients("Stamp", index)
@@ -440,8 +488,10 @@ end
 -------------------------------------------------------------------------------
 local function startRound(): Round
 	local mall = Mall.build(rng:NextInteger(1, 2000000000))
+	local modifier = pickModifier()
+	dreamsRun += 1
 	local managers = { Manager.spawn(mall, "4,0", canTarget, onCaught) }
-	if #Players:GetPlayers() >= Config.MANAGER.secondAt then
+	if #Players:GetPlayers() >= Config.MANAGER.secondAt or modifier.id == "doubleshift" then
 		table.insert(managers, Manager.spawn(mall, "6,6", canTarget, onCaught))
 	end
 
@@ -469,7 +519,12 @@ local function startRound(): Round
 		fuses = 0,
 		unlocked = false,
 		exitOpen = false,
-		endsAt = now + Config.ROUND_LENGTH,
+		endsAt = now + Config.ROUND_LENGTH * (if modifier.id == "clearance" then 0.75 else 1),
+		startedAt = now,
+		modifier = modifier.id,
+		rewardScale = if modifier.id == "clearance" then 2 else 1,
+		drainScale = if modifier.id == "blackout" then 0.6 else 1,
+		shiftScale = if modifier.id == "stocktake" then 0.5 else 1,
 		entered = {},
 		sleeperUsed = {},
 		immuneUntil = {},
@@ -478,7 +533,7 @@ local function startRound(): Round
 		wanted = "",
 		bonusDone = false,
 		codeCooldown = {},
-		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX),
+		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX) * (if modifier.id == "stocktake" then 0.5 else 1),
 		nextAnnouncement = now + 40,
 		emptySince = nil,
 		anyEscaped = false,
@@ -493,6 +548,29 @@ local function startRound(): Round
 	state:SetAttribute("ExitOpen", false)
 	state:SetAttribute("Cart", "")
 	state:SetAttribute("List", table.concat(riddles, "\n"))
+	state:SetAttribute("Modifier", modifier.name)
+	if modifier.id ~= "none" then
+		task.delay(5, function()
+			if round == r and not r.over then
+				toast(nil, "Tonight: " .. modifier.name .. ". " .. modifier.desc, "pa")
+			end
+		end)
+	end
+	if modifier.id == "blackout" then
+		-- Every corridor light goes dark except the atrium's, so players can get their bearings.
+		for _, d in mall.folder:GetDescendants() do
+			local panel = d.Parent
+			if d:IsA("PointLight") and panel and panel:IsA("BasePart") and panel.Name == "LightPanel" then
+				if (panel.Position - mall.spawn).Magnitude > 30 then
+					d.Enabled = false
+					d:SetAttribute("Lit", false)
+					panel.Material = Enum.Material.SmoothPlastic
+					panel.Color = Color3.fromRGB(24, 24, 28)
+				end
+			end
+		end
+	end
+
 	local wantedItem = Config.LostItems[rng:NextInteger(1, #Config.LostItems)]
 	r.wanted = wantedItem.name
 	state:SetAttribute("Wanted", wantedItem.hint)
@@ -653,7 +731,7 @@ local function startRound(): Round
 				state:SetAttribute("Wanted", "")
 				for other, value in status do
 					if value == "Active" then
-						Data.reward(other, Config.REWARD.lostItem)
+						Data.reward(other, Config.REWARD.lostItem * r.rewardScale)
 					end
 				end
 				toast(nil, string.format("%s returned the %s. Lost & Found pays everyone a finder's fee.", player.DisplayName, carried.name), "good")
@@ -721,7 +799,7 @@ local function update(r: Round, dt: number): string?
 			if player:GetAttribute("FlashOn") then
 				local level = player:GetAttribute("Battery")
 				local current = if type(level) == "number" then level else 0
-				current = math.max(0, current - dt * 100 / Config.BATTERY_SECONDS)
+				current = math.max(0, current - dt * 100 / Config.BATTERY_SECONDS * r.drainScale)
 				player:SetAttribute("Battery", current)
 				if current <= 0 then
 					setFlash(player, false)
@@ -739,8 +817,7 @@ local function update(r: Round, dt: number): string?
 	if activeCount == 0 then
 		if lostCount == 0 then
 			-- Nobody is inside. If nobody has come in yet, hold the doors for a bit.
-			local started = r.endsAt - Config.ROUND_LENGTH
-			if next(r.entered) == nil and now - started < 30 then
+			if next(r.entered) == nil and now - r.startedAt < 30 then
 				return nil
 			end
 			return if r.anyEscaped then "escaped" else "empty"
@@ -759,7 +836,7 @@ local function update(r: Round, dt: number): string?
 	end
 
 	if now >= r.nextShift then
-		r.nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX)
+		r.nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX) * r.shiftScale
 		shift(r)
 	end
 	if now >= r.nextAnnouncement then
@@ -822,6 +899,14 @@ local function refreshLook(player: Player)
 		light.Color = Data.beamColor(player)
 	end
 	local character = player.Character
+	local trail = if character then character:FindFirstChild("CosmeticTrail", true) else nil
+	if trail and trail:IsA("Trail") then
+		local color = Data.trailColor(player)
+		trail.Enabled = color ~= nil
+		if color then
+			trail.Color = ColorSequence.new(color)
+		end
+	end
 	local label = if character then character:FindFirstChild("TitleText", true) else nil
 	if label and label:IsA("TextLabel") then
 		label.Text = Data.titleText(player)
@@ -854,6 +939,25 @@ local function onCharacter(player: Player, character: Model)
 	light.Parent = mount
 	player:SetAttribute("FlashOn", false)
 	player:SetAttribute("Hidden", false)
+
+	-- Cosmetic trail, visible to other players. Off unless one is equipped.
+	local trailTop = Instance.new("Attachment")
+	trailTop.Name = "TrailTop"
+	trailTop.Position = Vector3.new(0, 0.9, 0.5)
+	trailTop.Parent = root
+	local trailBottom = Instance.new("Attachment")
+	trailBottom.Name = "TrailBottom"
+	trailBottom.Position = Vector3.new(0, -0.9, 0.5)
+	trailBottom.Parent = root
+	local trail = Instance.new("Trail")
+	trail.Name = "CosmeticTrail"
+	trail.Attachment0 = trailTop
+	trail.Attachment1 = trailBottom
+	trail.Lifetime = 0.7
+	trail.LightEmission = 1
+	trail.Transparency = NumberSequence.new(0.25, 1)
+	trail.Enabled = false
+	trail.Parent = root
 
 	-- Title over the head.
 	local board = Instance.new("BillboardGui")
