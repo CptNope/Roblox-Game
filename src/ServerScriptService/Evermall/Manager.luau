@@ -108,6 +108,8 @@ function Manager.spawn(
 
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	-- Only solid things block its view: not signs, trims, open doors or lamps.
+	rayParams.RespectCanCollide = true
 	rayParams.FilterDescendantsInstances = { model }
 
 	local function rootOf(player: Player): BasePart?

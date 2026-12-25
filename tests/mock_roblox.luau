@@ -792,10 +792,11 @@ local function world()
 	return worldParts
 end
 
-function methods.Raycast(self, origin, direction)
+function methods.Raycast(self, origin, direction, params)
 	local bestT, bestPart = 1, nil
+	local solidOnly = params ~= nil and params.RespectCanCollide == true
 	for _, part in world() do
-		if part.CanQuery then
+		if part.CanQuery and not (solidOnly and part.CanCollide == false) then
 			local c = part.CFrame
 			local o = c:PointToObjectSpace(origin)
 			local d = c:VectorToObjectSpace(direction)

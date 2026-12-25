@@ -41,12 +41,16 @@ paper on a corridor floor) when you pass them.
 
 ## What to look at, because no test can
 
-- **Can you see?** Too dark, too bright, anything glaring.
+- **Can you see?** Too dark, too bright, anything glaring. The place file
+  asks for Roblox's best lighting mode and the ceiling lights cast shadows,
+  so light should stop at walls. If the frame rate is poor, set
+  `Config.LIGHT_SHADOWS = false` in ReplicatedStorage > Shared > Config.
 - **The HUD.** Anything overlapping, cut off or too small.
 - **The Night Manager.** Does it look right moving, and is it scary or silly.
 - **Speed and size.** Does the mall feel too big or too small on foot.
-- **Sound.** The game uses Roblox's built-in sounds until real ones are
-  uploaded; note anything silent that should not be.
+- **Sound.** The game uses a handful of sounds built into Roblox, and has no
+  background ambience yet. Proper sounds are picked from Studio's Toolbox
+  (Audio, by Roblox), which needs Studio open and signed in.
 - **Anything you walk through, or cannot walk through, that looks wrong.**
 
 ## Two players

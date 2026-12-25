@@ -25,6 +25,16 @@ OUT = os.path.join(ROOT, "build", "Evermall.rbxlx")
 SERVICES = ["Workspace", "Lighting", "ReplicatedStorage", "ServerScriptService", "StarterPlayer"]
 SPECIAL_CLASSES = {("StarterPlayer", "StarterPlayerScripts"): "StarterPlayerScripts"}
 
+# Properties set on the services themselves.
+#   Workspace.StreamingEnabled off: the client scripts expect the whole mall to
+#     be there (ceiling lights, phones, spectating), and it is only ~1,100 parts.
+#   Lighting.Technology 4 (Future): lamps light and shade properly, which a dark
+#     mall depends on. It cannot be set from a script, only in the place file.
+SERVICE_PROPERTIES = {
+    "Workspace": ['<bool name="StreamingEnabled">false</bool>'],
+    "Lighting": ['<token name="Technology">4</token>'],
+}
+
 _next_ref = 0
 
 
@@ -52,7 +62,8 @@ def script_kind(filename):
 def build(path, name, class_name, parents):
     """Return (xml lines, sourcemap node) for a directory."""
     lines = ['<Item class="%s" referent="%s">' % (class_name, ref())]
-    lines.append('<Properties><string name="Name">%s</string></Properties>' % escape(name))
+    extra = "".join(SERVICE_PROPERTIES.get(name, [])) if not parents else ""
+    lines.append('<Properties><string name="Name">%s</string>%s</Properties>' % (escape(name), extra))
     node = {"name": name, "className": class_name, "children": []}
     if os.path.isdir(path):
         for entry in sorted(os.listdir(path)):

@@ -1495,6 +1495,13 @@ local function onCharacter(player: Player, character: Model)
 	label.Parent = board
 	refreshLook(player)
 
+	-- Safety net: a character that is not in a dream but appeared far from the
+	-- parking lot (it loaded before the spawn pad did) is put there.
+	local where = status[player]
+	if (where == nil or where == "Lobby") and (root.Position - lobby.spawn).Magnitude > 400 then
+		teleport(player, lobby.spawn, 6)
+	end
+
 	humanoid.Died:Connect(function()
 		local r = round
 		if r and not r.over and status[player] == "Active" then

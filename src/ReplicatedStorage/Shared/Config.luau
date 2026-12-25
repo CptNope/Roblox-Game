@@ -21,6 +21,9 @@ Config.CLOSED_GATES = 4
 
 -- World
 Config.WALL_HEIGHT = 16
+-- Ceiling lights cast shadows, so their light stops at walls. Looks right, costs
+-- frame rate: set false if the game runs badly on phones.
+Config.LIGHT_SHADOWS = true
 Config.LOBBY_CENTER = Vector3.new(140, 0, -1200)
 
 -- "Tonight's special": one of these is drawn for each dream (the first dream on

@@ -2,6 +2,9 @@
 -- Small helpers for building the world out of anchored parts.
 
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 
 local Build = {}
 
@@ -87,7 +90,13 @@ function Build.light(part: BasePart, color: Color3, brightness: number, range: n
 	light.Color = color
 	light.Brightness = brightness
 	light.Range = range
-	light.Shadows = false
+	-- The big ceiling lights cast shadows, so walls stop their light instead of
+	-- letting it leak into the next room. The part holding the lamp must not
+	-- shadow it.
+	light.Shadows = Config.LIGHT_SHADOWS and range >= 24
+	if light.Shadows then
+		part.CastShadow = false
+	end
 	light.Parent = part
 	if flickers then
 		CollectionService:AddTag(light, "MallLight")

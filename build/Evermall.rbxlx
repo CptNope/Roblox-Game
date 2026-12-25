@@ -1,9 +1,9 @@
 <roblox version="4">
 <Item class="Workspace" referent="RBX00000001">
-<Properties><string name="Name">Workspace</string></Properties>
+<Properties><string name="Name">Workspace</string><bool name="StreamingEnabled">false</bool></Properties>
 </Item>
 <Item class="Lighting" referent="RBX00000002">
-<Properties><string name="Name">Lighting</string></Properties>
+<Properties><string name="Name">Lighting</string><token name="Technology">4</token></Properties>
 </Item>
 <Item class="ReplicatedStorage" referent="RBX00000003">
 <Properties><string name="Name">ReplicatedStorage</string></Properties>
@@ -35,6 +35,9 @@ Config.CLOSED_GATES = 4
 
 -- World
 Config.WALL_HEIGHT = 16
+-- Ceiling lights cast shadows, so their light stops at walls. Looks right, costs
+-- frame rate: set false if the game runs badly on phones.
+Config.LIGHT_SHADOWS = true
 Config.LOBBY_CENTER = Vector3.new(140, 0, -1200)
 
 -- "Tonight's special": one of these is drawn for each dream (the first dream on
@@ -769,6 +772,9 @@ return Analytics
 -- Small helpers for building the world out of anchored parts.
 
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 
 local Build = {}
 
@@ -854,7 +860,13 @@ function Build.light(part: BasePart, color: Color3, brightness: number, range: n
 	light.Color = color
 	light.Brightness = brightness
 	light.Range = range
-	light.Shadows = false
+	-- The big ceiling lights cast shadows, so walls stop their light instead of
+	-- letting it leak into the next room. The part holding the lamp must not
+	-- shadow it.
+	light.Shadows = Config.LIGHT_SHADOWS and range >= 24
+	if light.Shadows then
+		part.CastShadow = false
+	end
 	light.Parent = part
 	if flickers then
 		CollectionService:AddTag(light, "MallLight")
@@ -3270,6 +3282,13 @@ local function onCharacter(player: Player, character: Model)
 	label.Parent = board
 	refreshLook(player)
 
+	-- Safety net: a character that is not in a dream but appeared far from the
+	-- parking lot (it loaded before the spawn pad did) is put there.
+	local where = status[player]
+	if (where == nil or where == "Lobby") and (root.Position - lobby.spawn).Magnitude > 400 then
+		teleport(player, lobby.spawn, 6)
+	end
+
 	humanoid.Died:Connect(function()
 		local r = round
 		if r and not r.over and status[player] == "Active" then
@@ -4605,6 +4624,8 @@ function Manager.spawn(
 
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	-- Only solid things block its view: not signs, trims, open doors or lamps.
+	rayParams.RespectCanCollide = true
 	rayParams.FilterDescendantsInstances = { model }
 
 	local function rootOf(player: Player): BasePart?

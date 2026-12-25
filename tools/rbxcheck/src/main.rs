@@ -8,9 +8,12 @@ fn walk(dom: &rbx_dom_weak::WeakDom, id: rbx_dom_weak::types::Ref, depth: usize,
     if depth > 0 {
         let mut extra = String::new();
         for (name, value) in &inst.properties {
+            if name.as_str() != "Source" && name.as_str() != "Name" {
+                extra.push_str(&format!("  {}={:?}", name, value));
+            }
             if name.as_str() == "Source" {
                 if let rbx_dom_weak::types::Variant::String(s) = value {
-                    extra = format!("  [{} lines of source]", s.lines().count());
+                    extra.push_str(&format!("  [{} lines of source]", s.lines().count()));
                     *scripts += 1;
                 }
             }
@@ -33,5 +36,13 @@ fn main() {
         let out = BufWriter::new(File::create(&args[2]).expect("create output"));
         rbx_binary::to_writer(out, &dom, dom.root().children()).expect("write rbxl");
         println!("wrote {}", args[2]);
+        // Read the binary file back to prove it round-trips.
+        let back = BufReader::new(File::open(&args[2]).expect("reopen output"));
+        let again = rbx_binary::from_reader(back).expect("rbx_binary could not read back what it wrote");
+        let mut scripts_again = 0;
+        println!("--- read back from {} ---", args[2]);
+        walk(&again, again.root_ref(), 0, &mut scripts_again);
+        assert_eq!(scripts, scripts_again, "script count changed in the binary file");
+        println!("binary read back OK: {} scripts with source", scripts_again);
     }
 }

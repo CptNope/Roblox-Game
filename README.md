@@ -197,6 +197,12 @@ Studio. `docs/PLAYTEST.md` is the checklist for the first run. If a script
 error happens during a dream, it is logged, shown on screen in Studio, the
 dream is closed down and the next one starts.
 
+**Place file settings.** `tools/build_place.py` turns streaming off (the
+client scripts expect the whole mall to be loaded) and asks for Future
+lighting. The big ceiling lights cast shadows so their light stops at walls;
+`Config.LIGHT_SHADOWS = false` turns that off. `tools/rbxcheck` reads the
+binary place file back after writing it.
+
 Known rough edges: the Night Manager is moved by the server every frame, so it
 may look slightly steppy on a slow connection, and when it chases someone
 inside a room it goes straight at them, through shelves.
