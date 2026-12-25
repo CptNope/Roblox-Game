@@ -1,0 +1,462 @@
+--!strict
+-- Saved player data and everything that touches Robux: game passes, developer
+-- products, Mall Tokens and cosmetics. All purchases are validated here, on the
+-- server. The client only ever asks.
+
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+
+local Data = {}
+
+export type Profile = {
+	tokens: number,
+	revives: number,
+	owned: { [string]: boolean },
+	beam: string,
+	title: string,
+	escapes: number,
+	dreams: number,
+	lastDay: number,
+	streak: number,
+	receipts: { string },
+}
+
+local store: DataStore? = nil
+do
+	local ok, result = pcall(function()
+		return DataStoreService:GetDataStore(Config.DATASTORE)
+	end)
+	if ok then
+		store = result
+	else
+		warn("[Evermall] DataStore unavailable, progress will not save this session:", result)
+	end
+end
+
+local profiles: { [Player]: Profile } = {}
+local loadedFromStore: { [Player]: boolean } = {}
+local passCache: { [Player]: { [string]: boolean } } = {}
+local onChanged: { (player: Player) -> () } = {}
+
+local function defaultProfile(): Profile
+	return {
+		tokens = 0,
+		revives = Config.STARTING_REVIVES,
+		owned = { beam_classic = true, title_shopper = true },
+		beam = "beam_classic",
+		title = "title_shopper",
+		escapes = 0,
+		dreams = 0,
+		lastDay = 0,
+		streak = 0,
+		receipts = {},
+	}
+end
+
+local function sanitize(raw: any): Profile
+	local p = defaultProfile()
+	if type(raw) ~= "table" then
+		return p
+	end
+	for _, field in { "tokens", "revives", "escapes", "dreams", "lastDay", "streak" } do
+		if type(raw[field]) == "number" then
+			(p :: any)[field] = math.max(0, math.floor(raw[field]))
+		end
+	end
+	if type(raw.owned) == "table" then
+		for id, has in raw.owned do
+			if type(id) == "string" and has == true then
+				p.owned[id] = true
+			end
+		end
+	end
+	if type(raw.beam) == "string" then
+		p.beam = raw.beam
+	end
+	if type(raw.title) == "string" then
+		p.title = raw.title
+	end
+	if type(raw.receipts) == "table" then
+		for _, id in raw.receipts do
+			if type(id) == "string" then
+				table.insert(p.receipts, id)
+			end
+		end
+	end
+	return p
+end
+
+function Data.get(player: Player): Profile?
+	return profiles[player]
+end
+
+function Data.onChanged(callback: (player: Player) -> ())
+	table.insert(onChanged, callback)
+end
+
+function Data.ownsPass(player: Player, key: string): boolean
+	local cache = passCache[player]
+	return cache ~= nil and cache[key] == true
+end
+
+function Data.beamColor(player: Player): Color3
+	local profile = profiles[player]
+	if profile then
+		for _, beam in Config.Beams do
+			if beam.id == profile.beam then
+				return beam.color
+			end
+		end
+	end
+	return Config.Beams[1].color
+end
+
+function Data.titleText(player: Player): string
+	local profile = profiles[player]
+	if profile then
+		for _, title in Config.Titles do
+			if title.id == profile.title then
+				return title.name
+			end
+		end
+	end
+	return Config.Titles[1].name
+end
+
+-- Publish the profile to the client through attributes, and to the leaderboard.
+function Data.sync(player: Player)
+	local profile = profiles[player]
+	if not profile then
+		return
+	end
+	player:SetAttribute("Tokens", profile.tokens)
+	player:SetAttribute("Revives", profile.revives)
+	player:SetAttribute("Escapes", profile.escapes)
+	player:SetAttribute("Beam", profile.beam)
+	player:SetAttribute("Title", profile.title)
+	player:SetAttribute("Owned", HttpService:JSONEncode(profile.owned))
+	player:SetAttribute("VIP", Data.ownsPass(player, "VIP"))
+	player:SetAttribute("LightSleeper", Data.ownsPass(player, "LightSleeper"))
+
+	local stats = player:FindFirstChild("leaderstats")
+	if stats then
+		local escapes = stats:FindFirstChild("Escapes")
+		if escapes and escapes:IsA("IntValue") then
+			escapes.Value = profile.escapes
+		end
+		local tokens = stats:FindFirstChild("Tokens")
+		if tokens and tokens:IsA("IntValue") then
+			tokens.Value = profile.tokens
+		end
+	end
+	for _, callback in onChanged do
+		task.spawn(callback, player)
+	end
+end
+
+function Data.save(player: Player)
+	local profile = profiles[player]
+	local ds = store
+	if not profile or not ds or not loadedFromStore[player] then
+		return
+	end
+	local ok, err = pcall(function()
+		ds:SetAsync("u_" .. tostring(player.UserId), profile)
+	end)
+	if not ok then
+		warn("[Evermall] save failed for", player.Name, err)
+	end
+end
+
+-- Mall Tokens earned through play get the VIP and Premium multipliers.
+function Data.reward(player: Player, base: number): number
+	local profile = profiles[player]
+	if not profile then
+		return 0
+	end
+	local amount = base
+	if Data.ownsPass(player, "VIP") then
+		amount *= Config.REWARD.vipMultiplier
+	end
+	if player.MembershipType == Enum.MembershipType.Premium then
+		amount *= Config.REWARD.premiumMultiplier
+	end
+	amount = math.floor(amount + 0.5)
+	profile.tokens += amount
+	Data.sync(player)
+	return amount
+end
+
+local function refreshPasses(player: Player)
+	local cache: { [string]: boolean } = {}
+	for key, pass in Config.Passes do
+		if pass.id > 0 then
+			local ok, owns = pcall(function()
+				return MarketplaceService:UserOwnsGamePassAsync(player.UserId, pass.id)
+			end)
+			cache[key] = ok and owns == true
+		end
+	end
+	passCache[player] = cache
+end
+
+local function unlockEarned(player: Player, profile: Profile)
+	for _, title in Config.Titles do
+		if title.cost == -2 and profile.escapes >= title.need then
+			profile.owned[title.id] = true
+		end
+	end
+	if Data.ownsPass(player, "VIP") then
+		for _, beam in Config.Beams do
+			if beam.cost == -1 then
+				profile.owned[beam.id] = true
+			end
+		end
+		for _, title in Config.Titles do
+			if title.cost == -1 then
+				profile.owned[title.id] = true
+			end
+		end
+	end
+end
+
+function Data.recordEscape(player: Player)
+	local profile = profiles[player]
+	if profile then
+		profile.escapes += 1
+		unlockEarned(player, profile)
+		Data.sync(player)
+	end
+end
+
+-- Returns a message for the player if they earned a daily reward.
+function Data.load(player: Player): string?
+	local profile = defaultProfile()
+	local ds = store
+	local loaded = false
+	if ds then
+		for attempt = 1, 3 do
+			local ok, raw = pcall(function()
+				return ds:GetAsync("u_" .. tostring(player.UserId))
+			end)
+			if ok then
+				profile = sanitize(raw)
+				loaded = true
+				break
+			end
+			task.wait(attempt)
+		end
+		if not loaded then
+			warn("[Evermall] could not load data for", player.Name, "- playing without saving")
+		end
+	end
+	if not player:IsDescendantOf(Players) then
+		return nil
+	end
+	profiles[player] = profile
+	loadedFromStore[player] = loaded
+	refreshPasses(player)
+	unlockEarned(player, profile)
+
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	local escapes = Instance.new("IntValue")
+	escapes.Name = "Escapes"
+	escapes.Parent = stats
+	local tokens = Instance.new("IntValue")
+	tokens.Name = "Tokens"
+	tokens.Parent = stats
+	stats.Parent = player
+
+	-- Daily reward with a streak.
+	local message: string? = nil
+	local today = math.floor(os.time() / 86400)
+	if today > profile.lastDay then
+		profile.streak = if today == profile.lastDay + 1 then profile.streak + 1 else 1
+		profile.lastDay = today
+		local base = Config.REWARD.dailyBase + Config.REWARD.dailyStreakBonus * math.min(profile.streak - 1, 6)
+		local got = Data.reward(player, base)
+		message = string.format("Welcome back. Day %d: +%d Mall Tokens.", profile.streak, got)
+	end
+	Data.sync(player)
+	return message
+end
+
+function Data.unload(player: Player)
+	Data.save(player)
+	profiles[player] = nil
+	loadedFromStore[player] = nil
+	passCache[player] = nil
+end
+
+-- Spend Mall Tokens on a cosmetic. Returns a message to show the player.
+function Data.buyCosmetic(player: Player, id: string): string
+	local profile = profiles[player]
+	if not profile then
+		return "Your data is still loading."
+	end
+	if profile.owned[id] then
+		return "You already own that."
+	end
+	local cost: number? = nil
+	for _, beam in Config.Beams do
+		if beam.id == id then
+			cost = beam.cost
+		end
+	end
+	for _, title in Config.Titles do
+		if title.id == id then
+			cost = title.cost
+		end
+	end
+	if not cost then
+		return "That is not for sale."
+	elseif cost == -1 then
+		return "That comes with the Lifetime Member pass."
+	elseif cost == -2 then
+		return "That one is earned by escaping."
+	elseif profile.tokens < cost then
+		return "Not enough Mall Tokens."
+	end
+	profile.tokens -= cost
+	profile.owned[id] = true
+	Data.sync(player)
+	return "Purchased."
+end
+
+function Data.equip(player: Player, id: string): boolean
+	local profile = profiles[player]
+	if not profile or not profile.owned[id] then
+		return false
+	end
+	if string.sub(id, 1, 5) == "beam_" then
+		profile.beam = id
+	elseif string.sub(id, 1, 6) == "title_" then
+		profile.title = id
+	else
+		return false
+	end
+	Data.sync(player)
+	return true
+end
+
+function Data.buyReviveWithTokens(player: Player): string
+	local profile = profiles[player]
+	if not profile then
+		return "Your data is still loading."
+	end
+	if profile.tokens < Config.REVIVE_TOKEN_COST then
+		return "Not enough Mall Tokens."
+	end
+	profile.tokens -= Config.REVIVE_TOKEN_COST
+	profile.revives += 1
+	Data.sync(player)
+	return "Wake-Up Token added."
+end
+
+function Data.spendRevive(player: Player): boolean
+	local profile = profiles[player]
+	if not profile or profile.revives < 1 then
+		return false
+	end
+	profile.revives -= 1
+	Data.sync(player)
+	return true
+end
+
+function Data.promptProduct(player: Player, key: string): string?
+	local product = Config.Products[key]
+	if not product then
+		return "Unknown product."
+	end
+	if product.id <= 0 then
+		return "Coming soon: this product has no ID yet (see Config)."
+	end
+	MarketplaceService:PromptProductPurchase(player, product.id)
+	return nil
+end
+
+function Data.promptPass(player: Player, key: string): string?
+	local pass = Config.Passes[key]
+	if not pass then
+		return "Unknown pass."
+	end
+	if pass.id <= 0 then
+		return "Coming soon: this pass has no ID yet (see Config)."
+	end
+	if Data.ownsPass(player, key) then
+		return "You already own that pass."
+	end
+	MarketplaceService:PromptGamePassPurchase(player, pass.id)
+	return nil
+end
+
+function Data.init()
+	-- Developer products. Roblox calls this for every purchase and will call it
+	-- again later if we do not answer PurchaseGranted, so it must be idempotent.
+	MarketplaceService.ProcessReceipt = function(info: { [string]: any }): Enum.ProductPurchaseDecision
+		local player = Players:GetPlayerByUserId(info.PlayerId)
+		local profile = if player then profiles[player] else nil
+		if not player or not profile then
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+		local purchaseId = tostring(info.PurchaseId)
+		if table.find(profile.receipts, purchaseId) then
+			return Enum.ProductPurchaseDecision.PurchaseGranted
+		end
+		for _, product in Config.Products do
+			if product.id > 0 and product.id == info.ProductId then
+				profile.tokens += product.tokens
+				profile.revives += product.revives
+				table.insert(profile.receipts, purchaseId)
+				while #profile.receipts > 40 do
+					table.remove(profile.receipts, 1)
+				end
+				Data.sync(player)
+				Data.save(player)
+				return Enum.ProductPurchaseDecision.PurchaseGranted
+			end
+		end
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+
+	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, passId: number, purchased: boolean)
+		if not purchased then
+			return
+		end
+		for key, pass in Config.Passes do
+			if pass.id == passId then
+				local cache = passCache[player] or {}
+				cache[key] = true
+				passCache[player] = cache
+				local profile = profiles[player]
+				if profile then
+					unlockEarned(player, profile)
+				end
+				Data.sync(player)
+			end
+		end
+	end)
+
+	-- Autosave, and save everyone when the server shuts down.
+	task.spawn(function()
+		while true do
+			task.wait(120)
+			for _, player in Players:GetPlayers() do
+				Data.save(player)
+			end
+		end
+	end)
+	game:BindToClose(function()
+		for _, player in Players:GetPlayers() do
+			Data.save(player)
+		end
+	end)
+end
+
+return Data

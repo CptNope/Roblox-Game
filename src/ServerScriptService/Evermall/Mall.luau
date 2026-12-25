@@ -1,0 +1,668 @@
+--!strict
+-- Builds one dream's mall out of parts, from a Layout. Everything is generated,
+-- so each dream has different stores, doors, puzzle locations and codes.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Layout = require(Shared:WaitForChild("Layout"))
+local Build = require(script.Parent:WaitForChild("Build"))
+
+local Mall = {}
+
+local CELL = Layout.CELL
+local HALF = CELL / 2
+local H = Config.WALL_HEIGHT
+
+export type Booth = { prompt: ProximityPrompt, inside: CFrame, outside: CFrame, occupant: Player? }
+export type Mannequin = { model: Model, spots: { CFrame }, origin: Vector3 }
+export type Product = { name: string, part: Part, prompt: ProximityPrompt }
+export type Shutter = { part: Part, open: CFrame, closed: CFrame }
+export type Built = {
+	folder: Folder,
+	layout: Layout.MallLayout,
+	shutters: { [string]: Shutter },
+	products: { Product },
+	registers: { ProximityPrompt },
+	keypad: ProximityPrompt,
+	keypadPos: Vector3,
+	securityDoor: Part,
+	stampDesk: ProximityPrompt,
+	fuses: { ProximityPrompt },
+	breaker: ProximityPrompt,
+	breakerLabel: TextLabel,
+	batteries: { ProximityPrompt },
+	lostPrompt: ProximityPrompt,
+	lostInside: Vector3,
+	lostOutside: Vector3,
+	exitDoor: Part,
+	exitLabel: TextLabel,
+	exitTrigger: Part,
+	booths: { Booth },
+	mannequins: { Mannequin },
+	spawn: Vector3,
+	code: string,
+}
+
+local CORNERS = {
+	Vector3.new(13, 0, 13),
+	Vector3.new(-13, 0, 13),
+	Vector3.new(13, 0, -13),
+	Vector3.new(-13, 0, -13),
+}
+
+local WALL = Color3.fromRGB(176, 170, 160)
+local CEILING = Color3.fromRGB(38, 38, 42)
+local DARK = Color3.fromRGB(24, 24, 28)
+local FLUORESCENT = Color3.fromRGB(214, 232, 226)
+
+local function originOf(c: Layout.Cell): Vector3
+	local wx, wz = Layout.center(c.x, c.z)
+	return Vector3.new(wx, 0, wz)
+end
+
+-- A frame centred on an edge whose X axis runs along the wall.
+local function wallFrame(mid: Vector3, alongX: boolean): CFrame
+	if alongX then
+		return CFrame.new(mid)
+	end
+	return CFrame.new(mid) * CFrame.Angles(0, math.rad(90), 0)
+end
+
+local function solidWall(parent: Instance, mid: Vector3, alongX: boolean, color: Color3)
+	Build.block(parent, "Wall", Vector3.new(CELL, H, 1), wallFrame(mid, alongX) * CFrame.new(0, H / 2, 0), color)
+end
+
+local function doorway(parent: Instance, mid: Vector3, alongX: boolean, color: Color3, w: number, h: number): CFrame
+	local f = wallFrame(mid, alongX)
+	local side = (CELL - w) / 2
+	Build.block(parent, "Wall", Vector3.new(side, H, 1), f * CFrame.new(-(w + side) / 2, H / 2, 0), color)
+	Build.block(parent, "Wall", Vector3.new(side, H, 1), f * CFrame.new((w + side) / 2, H / 2, 0), color)
+	Build.block(parent, "Lintel", Vector3.new(w, H - h, 1), f * CFrame.new(0, h + (H - h) / 2, 0), color)
+	return f
+end
+
+local function displayTable(parent: Instance, pos: Vector3, accent: Color3, rng: Random)
+	Build.block(parent, "Table", Vector3.new(7, 3, 7), CFrame.new(pos + Vector3.new(0, 1.5, 0)), Color3.fromRGB(62, 52, 46), Enum.Material.Wood)
+	for i = 1, 4 do
+		local s = Vector3.new(rng:NextNumber(1, 2.2), rng:NextNumber(0.8, 2.4), rng:NextNumber(1, 2.2))
+		local off = Vector3.new((i % 2 == 0 and 1.7 or -1.7), 3 + s.Y / 2, (i > 2 and 1.7 or -1.7))
+		local tint = accent:Lerp(Color3.fromHSV(rng:NextNumber(), 0.35, 0.8), 0.45)
+		Build.block(parent, "Merchandise", s, CFrame.new(pos + off) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), tint)
+	end
+end
+
+local function lamp(parent: Instance, pos: Vector3, color: Color3)
+	Build.block(parent, "LampPole", Vector3.new(0.4, 6, 0.4), CFrame.new(pos + Vector3.new(0, 3, 0)), DARK, Enum.Material.Metal)
+	local shade = Build.neon(parent, "LampShade", Vector3.new(2, 1.5, 2), CFrame.new(pos + Vector3.new(0, 6.6, 0)), color)
+	Build.light(shade, color, 0.8, 14, true):SetAttribute("Lit", true)
+end
+
+local function bed(parent: Instance, pos: Vector3, accent: Color3)
+	Build.block(parent, "Mattress", Vector3.new(8, 2, 12), CFrame.new(pos + Vector3.new(0, 1, 0)), Color3.fromRGB(236, 236, 240), Enum.Material.Fabric)
+	Build.block(parent, "Pillow", Vector3.new(5, 0.8, 2.4), CFrame.new(pos + Vector3.new(0, 2.4, -4)), accent, Enum.Material.Fabric)
+end
+
+local function arcadeCabinet(parent: Instance, pos: Vector3, center: Vector3, accent: Color3)
+	local f = CFrame.lookAt(pos, center)
+	Build.block(parent, "Cabinet", Vector3.new(3.5, 7, 3), f * CFrame.new(0, 3.5, 0), DARK)
+	local screen = Build.neon(parent, "Screen", Vector3.new(2.6, 2, 0.2), f * CFrame.new(0, 4.6, -1.55), accent)
+	Build.light(screen, accent, 0.6, 10, true):SetAttribute("Lit", true)
+end
+
+local function mannequin(parent: Instance, cf: CFrame): Model
+	local m = Instance.new("Model")
+	m.Name = "Mannequin"
+	local color = Color3.fromRGB(226, 221, 211)
+	local torso = Build.block(m, "Torso", Vector3.new(2, 2.4, 1), cf * CFrame.new(0, 3.9, 0), color)
+	torso.PivotOffset = CFrame.new(0, -3.9, 0)
+	Build.block(m, "Hips", Vector3.new(1.8, 0.7, 1), cf * CFrame.new(0, 2.45, 0), color)
+	Build.block(m, "LegL", Vector3.new(0.8, 2.2, 0.8), cf * CFrame.new(-0.5, 1.1, 0), color)
+	Build.block(m, "LegR", Vector3.new(0.8, 2.2, 0.8), cf * CFrame.new(0.5, 1.1, 0), color)
+	Build.block(m, "ArmL", Vector3.new(0.6, 2.4, 0.6), cf * CFrame.new(-1.35, 3.9, 0), color)
+	Build.block(m, "ArmR", Vector3.new(0.6, 2.4, 0.6), cf * CFrame.new(1.35, 3.9, 0), color)
+	local head = Build.block(m, "Head", Vector3.new(1.3, 1.3, 1.3), cf * CFrame.new(0, 5.85, 0), color)
+	head.Shape = Enum.PartType.Ball
+	m.PrimaryPart = torso
+	m.Parent = parent
+	return m
+end
+
+local function booth(parent: Instance, pos: Vector3, center: Vector3): Booth
+	local f = CFrame.lookAt(pos, center)
+	local shell = Color3.fromRGB(58, 44, 40)
+	Build.block(parent, "BoothBack", Vector3.new(5, 8, 0.4), f * CFrame.new(0, 4, 2.5), shell)
+	Build.block(parent, "BoothSide", Vector3.new(0.4, 8, 5), f * CFrame.new(-2.5, 4, 0), shell)
+	Build.block(parent, "BoothSide", Vector3.new(0.4, 8, 5), f * CFrame.new(2.5, 4, 0), shell)
+	Build.block(parent, "BoothTop", Vector3.new(5.4, 0.4, 5.4), f * CFrame.new(0, 8.2, 0), shell)
+	local curtain = Build.block(parent, "BoothCurtain", Vector3.new(4.6, 8, 0.2), f * CFrame.new(0, 4, -2.5), Color3.fromRGB(96, 24, 30), Enum.Material.Fabric)
+	curtain.CanCollide = false
+	curtain.Transparency = 0.25
+	local prompt = Build.prompt(curtain, "Hide", "Photo booth", 0, 8)
+	return { prompt = prompt, inside = f * CFrame.new(0, 3, 0.4), outside = f * CFrame.new(0, 3, -6), occupant = nil }
+end
+
+-- A pedestal with something to take on top. Returns the pickup's prompt.
+local function pickup(parent: Instance, pos: Vector3, object: string, color: Color3): ProximityPrompt
+	Build.block(parent, "Pedestal", Vector3.new(3, 3, 3), CFrame.new(pos + Vector3.new(0, 1.5, 0)), Color3.fromRGB(70, 70, 76))
+	local item = Build.neon(parent, object, Vector3.new(0.8, 1.6, 0.8), CFrame.new(pos + Vector3.new(0, 3.8, 0)), color)
+	Build.light(item, color, 0.7, 8, false)
+	return Build.prompt(item, "Take", object, 0, 8)
+end
+
+local DOOR_SIZE: { [string]: { number } } = {
+	door = { 12, 10 },
+	wide = { 24, 12 },
+	locked = { 8, 10 },
+	bars = { 12, 10 },
+	exit = { 20, 12 },
+}
+
+function Mall.build(seed: number): Built
+	local rng = Random.new(seed)
+	local layout = Layout.generate(rng :: any, #Config.Themes)
+
+	local folder = Instance.new("Folder")
+	folder.Name = "Mall"
+
+	-- The sale-code puzzle: one digit per colour, read in the order the directory shows.
+	local order: { number } = { 1, 2, 3, 4 }
+	Layout.shuffle(order, rng :: any)
+	local digits: { number } = {}
+	for i = 1, 4 do
+		digits[i] = rng:NextInteger(0, 9)
+	end
+	local code = ""
+	for _, colorIndex in order do
+		code ..= tostring(digits[colorIndex])
+	end
+
+	local shutters: { [string]: Shutter } = {}
+	local products: { Product } = {}
+	local registers: { ProximityPrompt } = {}
+	local fuses: { ProximityPrompt } = {}
+	local batteries: { ProximityPrompt } = {}
+	local booths: { Booth } = {}
+	local mannequins: { Mannequin } = {}
+	local keypad: ProximityPrompt? = nil
+	local keypadPos = Vector3.zero
+	local securityDoor: Part? = nil
+	local lostPrompt: ProximityPrompt? = nil
+	local exitDoor: Part? = nil
+	local exitLabel: TextLabel? = nil
+
+	local function themeOf(c: Layout.Cell): Config.Theme?
+		if c.kind == "store" and c.theme > 0 then
+			return Config.Themes[c.theme]
+		end
+		return nil
+	end
+
+	-- A wall side of this room that has no door in it, and the direction to it.
+	local function freeWall(c: Layout.Cell): Vector3
+		for _, d in Layout.DIRS do
+			if not layout.doors[Layout.edge(c.x, c.z, c.x + d[1], c.z + d[2])] then
+				return Vector3.new(d[1], 0, d[2])
+			end
+		end
+		return Vector3.new(1, 0, 0)
+	end
+
+	---------------------------------------------------------------------------
+	-- Floors and ceilings
+	---------------------------------------------------------------------------
+	for _, c in layout.cells do
+		local o = originOf(c)
+		local floorColor = Color3.fromRGB(198, 190, 172)
+		local material = Enum.Material.Marble
+		local theme = themeOf(c)
+		if c.kind == "corridor" then
+			if (c.x + c.z) % 2 == 0 then
+				floorColor = Color3.fromRGB(184, 176, 160)
+			end
+		elseif c.kind == "super" then
+			floorColor = if (c.x + c.z) % 2 == 0 then Color3.fromRGB(236, 234, 226) else Color3.fromRGB(214, 222, 220)
+			material = Enum.Material.SmoothPlastic
+		elseif theme then
+			floorColor = theme.floor
+			material = Enum.Material.Fabric
+		else
+			floorColor = Color3.fromRGB(72, 74, 80)
+			material = Enum.Material.Concrete
+		end
+		Build.block(folder, "Floor", Vector3.new(CELL, 1, CELL), CFrame.new(o + Vector3.new(0, -0.5, 0)), floorColor, material)
+		Build.block(folder, "Ceiling", Vector3.new(CELL, 1, CELL), CFrame.new(o + Vector3.new(0, H + 0.5, 0)), CEILING)
+	end
+
+	---------------------------------------------------------------------------
+	-- Walls, doorways and their signs
+	---------------------------------------------------------------------------
+	local built: { [string]: boolean } = {}
+	for _, c in layout.cells do
+		local o = originOf(c)
+		for _, d in Layout.DIRS do
+			local nx, nz = c.x + d[1], c.z + d[2]
+			local e = Layout.edge(c.x, c.z, nx, nz)
+			if not built[e] then
+				built[e] = true
+				local n = layout.cells[Layout.key(nx, nz)]
+				local mid = o + Vector3.new(d[1] * HALF, 0, d[2] * HALF)
+				local alongX = d[2] ~= 0
+				local doorKind = layout.doors[e]
+
+				if n == nil then
+					solidWall(folder, mid, alongX, WALL)
+				elseif (c.kind == "corridor" and n.kind == "corridor") or (c.kind == "super" and n.kind == "super") then
+					-- open floor
+				elseif doorKind then
+					local room = if c.kind == "corridor" then n else c
+					local corridor = if c.kind == "corridor" then c else n
+					local toCorridor = (originOf(corridor) - mid).Unit
+					local theme = themeOf(room)
+					local size = DOOR_SIZE[doorKind]
+					local w, h = size[1], size[2]
+					local wallColor = if theme then theme.wall else WALL
+					local f = doorway(folder, mid, alongX, wallColor, w, h)
+
+					local signText = "STORE"
+					local signColor = Color3.fromRGB(240, 236, 220)
+					if theme then
+						signText = theme.name
+						signColor = theme.accent
+					elseif room.kind == "maint" then
+						signText = "MAINTENANCE · STAFF ONLY"
+					elseif room.kind == "security" then
+						signText = "MALL SECURITY"
+					elseif room.kind == "lost" then
+						signText = "LOST & FOUND"
+					elseif room.kind == "exit" then
+						signText = "EXIT · PARKING"
+						signColor = Color3.fromRGB(120, 255, 150)
+					elseif room.kind == "super" then
+						signText = Config.SUPERMARKET_NAME
+						signColor = Color3.fromRGB(255, 230, 120)
+					end
+					local signPos = mid + toCorridor * 0.75 + Vector3.new(0, h + 2.5, 0)
+					local sign = Build.block(folder, "StoreSign", Vector3.new(math.min(CELL - 4, w + 14), 3, 0.4), Build.facing(signPos, toCorridor), DARK)
+					sign.CanCollide = false
+					Build.label(sign, Enum.NormalId.Front, signText, signColor, nil)
+
+					-- A small panel on the corridor side, beside the door.
+					local function sidePanel(name: string, text: string, color: Color3): Part
+						local pos = mid + toCorridor * 0.75 + f.RightVector * (w / 2 + 2.5) + Vector3.new(0, 5, 0)
+						local panel = Build.block(folder, name, Vector3.new(2.6, 3.4, 0.4), Build.facing(pos, toCorridor), DARK)
+						Build.label(panel, Enum.NormalId.Front, text, color, nil)
+						Build.light(panel, color, 0.5, 8, false)
+						return panel
+					end
+
+					if doorKind == "locked" then
+						securityDoor = Build.block(folder, "SecurityDoor", Vector3.new(w, h, 0.6), f * CFrame.new(0, h / 2, 0), Color3.fromRGB(64, 70, 84), Enum.Material.Metal)
+						local panel = sidePanel("Keypad", "CODE", Color3.fromRGB(120, 220, 255))
+						keypad = Build.prompt(panel, "Enter code", "Keypad", 0, 9)
+						keypadPos = panel.Position
+					elseif doorKind == "bars" then
+						local bars = Build.block(folder, "LostBars", Vector3.new(w, h, 0.6), f * CFrame.new(0, h / 2, 0), Color3.fromRGB(120, 120, 126), Enum.Material.DiamondPlate)
+						bars.Transparency = 0.45
+						local panel = sidePanel("ClaimDesk", "CLAIM", Color3.fromRGB(255, 200, 110))
+						lostPrompt = Build.prompt(panel, "Claim lost shoppers", "Lost & Found", 3, 10)
+					elseif doorKind == "exit" then
+						local door = Build.block(folder, "ExitDoor", Vector3.new(w, h, 0.6), f * CFrame.new(0, h / 2, 0), Color3.fromRGB(110, 170, 190), Enum.Material.Glass)
+						door.Transparency = 0.3
+						exitDoor = door
+						local face = if f.LookVector:Dot(toCorridor) > 0 then Enum.NormalId.Front else Enum.NormalId.Back
+						exitLabel = Build.label(door, face, "LOCKED\n3 STAMPS REQUIRED", Color3.fromRGB(255, 255, 255), nil)
+					end
+				else
+					local theme = themeOf(c) or themeOf(n)
+					solidWall(folder, mid, alongX, if theme then theme.wall else WALL)
+				end
+			end
+		end
+	end
+
+	---------------------------------------------------------------------------
+	-- Security shutters (start open, tucked above the ceiling)
+	---------------------------------------------------------------------------
+	for _, g in layout.gates do
+		local ax, az = Layout.center(g.ax, g.az)
+		local bx, bz = Layout.center(g.bx, g.bz)
+		local mid = Vector3.new((ax + bx) / 2, 0, (az + bz) / 2)
+		local f = wallFrame(mid, g.az ~= g.bz)
+		local closedCF = f * CFrame.new(0, H / 2, 0)
+		local openCF = f * CFrame.new(0, H / 2 + H + 0.4, 0)
+		local part = Build.block(folder, "Shutter", Vector3.new(CELL, H, 1.2), openCF, Color3.fromRGB(92, 96, 102), Enum.Material.DiamondPlate)
+		shutters[g.edge] = { part = part, open = openCF, closed = closedCF }
+	end
+
+	---------------------------------------------------------------------------
+	-- Corridors
+	---------------------------------------------------------------------------
+	for _, c in layout.corridors do
+		local o = originOf(c)
+		local isAtrium = c.key == layout.atrium
+		local lit = isAtrium or rng:NextNumber() < 0.7
+		local panel = Build.block(folder, "LightPanel", Vector3.new(8, 0.3, 8), CFrame.new(o + Vector3.new(0, H - 0.2, 0)), if lit then FLUORESCENT else DARK, if lit then Enum.Material.Neon else Enum.Material.SmoothPlastic)
+		panel.CanCollide = false
+		local light = Build.light(panel, FLUORESCENT, if isAtrium then 1.3 else 0.9, if isAtrium then 44 else 34, true)
+		light.Enabled = lit
+		light:SetAttribute("Lit", lit)
+
+		for i, corner in CORNERS do
+			if isAtrium and i == 1 then
+				continue -- the directory stands here
+			end
+			if rng:NextNumber() < 0.35 then
+				local p = o + corner * (15 / 13)
+				local pick = rng:NextInteger(1, 3)
+				if pick == 1 then
+					Build.block(folder, "Planter", Vector3.new(4, 2, 4), CFrame.new(p + Vector3.new(0, 1, 0)), Color3.fromRGB(96, 72, 56))
+					Build.block(folder, "Plant", Vector3.new(3, 4, 3), CFrame.new(p + Vector3.new(0, 4, 0)), Color3.fromRGB(52, 92, 58), Enum.Material.Grass)
+				elseif pick == 2 then
+					Build.block(folder, "Bench", Vector3.new(6, 0.6, 2), CFrame.new(p + Vector3.new(0, 1.6, 0)), Color3.fromRGB(104, 78, 58), Enum.Material.Wood)
+					Build.block(folder, "BenchLeg", Vector3.new(0.6, 1.3, 2), CFrame.new(p + Vector3.new(-2.4, 0.65, 0)), DARK)
+					Build.block(folder, "BenchLeg", Vector3.new(0.6, 1.3, 2), CFrame.new(p + Vector3.new(2.4, 0.65, 0)), DARK)
+				else
+					Build.block(folder, "Bin", Vector3.new(2, 3, 2), CFrame.new(p + Vector3.new(0, 1.5, 0)), Color3.fromRGB(70, 80, 78), Enum.Material.Metal)
+				end
+			end
+		end
+	end
+
+	-- Atrium directory: shows the colour order for the security code.
+	do
+		local o = originOf(layout.cells[layout.atrium])
+		local pos = o + Vector3.new(12, 4.5, 12)
+		local kiosk = Build.block(folder, "Directory", Vector3.new(7, 9, 1.2), CFrame.lookAt(pos, o + Vector3.new(0, 4.5, 0)), DARK)
+		Build.light(kiosk, Color3.fromRGB(255, 255, 255), 0.9, 16, false)
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = Enum.NormalId.Front
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 24
+		gui.LightInfluence = 0
+		gui.Parent = kiosk
+		local title = Instance.new("TextLabel")
+		title.Size = UDim2.fromScale(1, 0.36)
+		title.BackgroundTransparency = 1
+		title.Text = "DIRECTORY\nTODAY'S SALE ORDER"
+		title.TextColor3 = Color3.fromRGB(240, 236, 220)
+		title.TextScaled = true
+		title.Font = Enum.Font.GothamBold
+		title.Parent = gui
+		for slot, colorIndex in order do
+			local swatch = Instance.new("TextLabel")
+			swatch.Size = UDim2.fromScale(0.2, 0.26)
+			swatch.Position = UDim2.fromScale(0.04 + (slot - 1) * 0.24, 0.42)
+			swatch.BackgroundColor3 = Config.SaleColors[colorIndex].color
+			swatch.BorderSizePixel = 0
+			swatch.Text = tostring(slot)
+			swatch.TextColor3 = Color3.fromRGB(10, 10, 10)
+			swatch.TextScaled = true
+			swatch.Font = Enum.Font.GothamBold
+			swatch.Parent = gui
+		end
+		local footer = Instance.new("TextLabel")
+		footer.Size = UDim2.fromScale(1, 0.2)
+		footer.Position = UDim2.fromScale(0, 0.76)
+		footer.BackgroundTransparency = 1
+		footer.Text = "find each sale tag\nenter at MALL SECURITY"
+		footer.TextColor3 = Color3.fromRGB(160, 160, 150)
+		footer.TextScaled = true
+		footer.Font = Enum.Font.Gotham
+		footer.Parent = gui
+	end
+
+	---------------------------------------------------------------------------
+	-- Stores
+	---------------------------------------------------------------------------
+	for index, c in layout.stores do
+		local theme = Config.Themes[c.theme]
+		local o = originOf(c)
+
+		local lit = rng:NextNumber() < 0.6
+		local panel = Build.block(folder, "StoreLight", Vector3.new(6, 0.3, 6), CFrame.new(o + Vector3.new(0, H - 0.2, 0)), if lit then theme.accent else DARK, if lit then Enum.Material.Neon else Enum.Material.SmoothPlastic)
+		panel.CanCollide = false
+		local light = Build.light(panel, theme.accent:Lerp(Color3.new(1, 1, 1), 0.5), 0.55, 28, true)
+		light.Enabled = lit
+		light:SetAttribute("Lit", lit)
+
+		local slots = table.clone(CORNERS)
+		Layout.shuffle(slots, rng :: any)
+		local function take(): Vector3?
+			return table.remove(slots)
+		end
+
+		-- Puzzle contents, spread over the shuffled store list.
+		if index <= 4 then
+			local sale = Config.SaleColors[index]
+			local dir = freeWall(c)
+			local tag = Build.neon(folder, "SaleTag", Vector3.new(7, 5, 0.4), Build.facing(o + dir * (HALF - 0.8) + Vector3.new(0, 7, 0), -dir), sale.color)
+			Build.label(tag, Enum.NormalId.Front, "SALE\n" .. tostring(digits[index]), Color3.fromRGB(12, 12, 12), nil)
+			Build.light(tag, sale.color, 0.8, 14, false)
+		elseif index <= 7 then
+			local slot = take()
+			if slot then
+				table.insert(fuses, pickup(folder, o + slot, "Fuse", Color3.fromRGB(255, 214, 70)))
+			end
+		elseif index <= 12 then
+			local slot = take()
+			if slot then
+				table.insert(batteries, pickup(folder, o + slot, "Battery", Color3.fromRGB(110, 255, 150)))
+			end
+		else
+			local slot = take()
+			if slot then
+				table.insert(booths, booth(folder, o + slot, o))
+			end
+		end
+
+		-- Fixtures fill whatever corners are left.
+		local placed = 0
+		while #slots > 0 do
+			local slot = take() :: Vector3
+			local pos = o + slot
+			placed += 1
+			local kind = theme.kind
+			if kind ~= "mannequins" and #slots == 0 and rng:NextNumber() < 0.35 then
+				kind = "mannequins"
+			end
+			if kind == "lamps" then
+				lamp(folder, pos, theme.accent)
+				lamp(folder, pos + Vector3.new(3, 0, -2), theme.accent:Lerp(Color3.new(1, 1, 1), 0.4))
+				lamp(folder, pos + Vector3.new(-2, 0, 3), theme.accent)
+			elseif kind == "beds" then
+				bed(folder, pos, theme.accent)
+			elseif kind == "arcade" then
+				arcadeCabinet(folder, pos, o, theme.accent)
+			elseif kind == "mannequins" then
+				-- A mannequin has two places to stand: its corner, and one step out of it.
+				local model = mannequin(folder, CFrame.lookAt(pos, o))
+				local spots = { CFrame.lookAt(pos, o), CFrame.lookAt(o + slot * 0.55, o) }
+				table.insert(mannequins, { model = model, spots = spots, origin = o })
+			elseif kind == "booths" and placed <= 2 then
+				table.insert(booths, booth(folder, pos, o))
+			else
+				displayTable(folder, pos, theme.accent, rng)
+			end
+		end
+
+		if theme.kind == "clocks" then
+			local dir = freeWall(c)
+			local tangent = Vector3.new(-dir.Z, 0, dir.X)
+			for i, offset in { -13, -7, 7, 13 } do
+				local pos = o + dir * (HALF - 0.8) + tangent * offset + Vector3.new(0, 6 + (i % 2) * 3, 0)
+				local clock = Build.block(folder, "Clock", Vector3.new(3.4, 2, 0.3), Build.facing(pos, -dir), DARK)
+				clock.CanCollide = false
+				local text = string.format("%d:%02d", rng:NextInteger(1, 12), rng:NextInteger(0, 59))
+				Build.label(clock, Enum.NormalId.Front, text, Color3.fromRGB(255, 80, 70), nil)
+			end
+		end
+	end
+
+	---------------------------------------------------------------------------
+	-- Maintenance room and the breaker box
+	---------------------------------------------------------------------------
+	local breaker: ProximityPrompt
+	local breakerLabel: TextLabel
+	do
+		local c = layout.maint
+		local o = originOf(c)
+		local dir = freeWall(c)
+		local box = Build.block(folder, "Breaker", Vector3.new(6, 7, 1), Build.facing(o + dir * (HALF - 1.1) + Vector3.new(0, 5, 0), -dir), Color3.fromRGB(70, 84, 72), Enum.Material.Metal)
+		breakerLabel = Build.label(box, Enum.NormalId.Front, "MAIN BREAKER\n0 / 3 FUSES", Color3.fromRGB(255, 214, 70), nil)
+		breaker = Build.prompt(box, "Insert fuses", "Main breaker", 1, 10)
+		local lightPart = Build.neon(folder, "WorkLight", Vector3.new(2, 0.3, 2), CFrame.new(o + Vector3.new(0, H - 0.2, 0)), Color3.fromRGB(255, 160, 80))
+		Build.light(lightPart, Color3.fromRGB(255, 160, 80), 0.7, 30, true):SetAttribute("Lit", true)
+		displayTable(folder, o + CORNERS[1], Color3.fromRGB(110, 110, 110), rng)
+		displayTable(folder, o + CORNERS[4], Color3.fromRGB(110, 110, 110), rng)
+	end
+
+	---------------------------------------------------------------------------
+	-- Security office (opened by the sale code)
+	---------------------------------------------------------------------------
+	local stampDesk: ProximityPrompt
+	do
+		local o = originOf(layout.cells[layout.securityKey])
+		Build.block(folder, "Desk", Vector3.new(4, 3, 9), CFrame.new(o + Vector3.new(-9, 1.5, 0)), Color3.fromRGB(70, 60, 52), Enum.Material.Wood)
+		local machine = Build.neon(folder, "StampMachine", Vector3.new(1.6, 1.4, 1.6), CFrame.new(o + Vector3.new(-9, 3.7, 0)), Color3.fromRGB(120, 220, 255))
+		stampDesk = Build.prompt(machine, "Stamp loyalty card", "Security stamp", 0.5, 10)
+		for row = 0, 1 do
+			for col = -1, 1 do
+				local pos = o + Vector3.new(-HALF + 0.8, 6 + row * 3.4, col * 5)
+				local screen = Build.neon(folder, "Monitor", Vector3.new(4.4, 3, 0.3), Build.facing(pos, Vector3.new(1, 0, 0)), Color3.fromRGB(28, 44, 80))
+				Build.label(screen, Enum.NormalId.Front, if (row + col) % 2 == 0 then "NO SIGNAL" else "CAM " .. tostring(rng:NextInteger(10, 99)), Color3.fromRGB(150, 190, 255), nil)
+			end
+		end
+		local lightPart = Build.neon(folder, "OfficeLight", Vector3.new(2, 0.3, 2), CFrame.new(o + Vector3.new(0, H - 0.2, 0)), Color3.fromRGB(110, 150, 255))
+		Build.light(lightPart, Color3.fromRGB(110, 150, 255), 0.7, 30, false)
+	end
+
+	---------------------------------------------------------------------------
+	-- Lost and Found (where caught players wait)
+	---------------------------------------------------------------------------
+	local lostInside: Vector3
+	local lostOutside: Vector3
+	do
+		local c = layout.cells[layout.lostKey]
+		local o = originOf(c)
+		lostInside = o
+		lostOutside = o
+		for _, d in Layout.DIRS do
+			if layout.doors[Layout.edge(c.x, c.z, c.x + d[1], c.z + d[2])] then
+				lostOutside = o + Vector3.new(d[1] * (CELL - 8), 0, d[2] * (CELL - 8))
+			end
+		end
+		displayTable(folder, o + CORNERS[1], Color3.fromRGB(200, 170, 110), rng)
+		displayTable(folder, o + CORNERS[2], Color3.fromRGB(200, 170, 110), rng)
+		displayTable(folder, o + CORNERS[3], Color3.fromRGB(200, 170, 110), rng)
+		local lightPart = Build.neon(folder, "LostLight", Vector3.new(2, 0.3, 2), CFrame.new(o + Vector3.new(0, H - 0.2, 0)), Color3.fromRGB(255, 200, 110))
+		Build.light(lightPart, Color3.fromRGB(255, 200, 110), 0.8, 32, false)
+	end
+
+	---------------------------------------------------------------------------
+	-- Exit vestibule
+	---------------------------------------------------------------------------
+	local exitTrigger: Part
+	do
+		local c = layout.cells[layout.exitKey]
+		local o = originOf(c)
+		local away = Vector3.new(0, 0, 1)
+		for _, d in Layout.DIRS do
+			if layout.doors[Layout.edge(c.x, c.z, c.x + d[1], c.z + d[2])] then
+				away = Vector3.new(-d[1], 0, -d[2])
+			end
+		end
+		exitTrigger = Build.neon(folder, "ExitLight", Vector3.new(16, 12, 1), Build.facing(o + away * (HALF - 1.5) + Vector3.new(0, 6, 0), -away), Color3.fromRGB(235, 245, 255))
+		Build.label(exitTrigger, Enum.NormalId.Front, "WAKE UP", Color3.fromRGB(40, 60, 80), nil)
+		Build.light(exitTrigger, Color3.fromRGB(235, 245, 255), 1.4, 40, false)
+	end
+
+	---------------------------------------------------------------------------
+	-- Supermarket: x = 3..5, z = 0..1. Local coordinates run 0..120 by 0..80.
+	---------------------------------------------------------------------------
+	do
+		local base = Vector3.new(2 * CELL, 0, 0)
+		local function at(lx: number, y: number, lz: number): CFrame
+			return CFrame.new(base + Vector3.new(lx, y, lz))
+		end
+		local white = Color3.fromRGB(232, 232, 226)
+
+		for _, key in { "3,0", "4,0", "5,0", "3,1", "4,1", "5,1" } do
+			local o = originOf(layout.cells[key])
+			local panel = Build.neon(folder, "MarketLight", Vector3.new(10, 0.3, 10), CFrame.new(o + Vector3.new(0, H - 0.2, 0)), Color3.fromRGB(255, 255, 250))
+			Build.light(panel, Color3.fromRGB(255, 255, 250), 1.4, 46, false)
+		end
+
+		-- Six gondolas. The aisles between them line up with the cell centres,
+		-- which is where the Night Manager walks.
+		local slots: { CFrame } = {}
+		for _, gx in { 10, 30, 50, 70, 90, 110 } do
+			Build.block(folder, "Gondola", Vector3.new(4, 6, 28), at(gx, 3, 40), white)
+			for _, side in { -1, 1 } do
+				for level = 0, 1 do
+					for seg = 0, 2 do
+						local hue = rng:NextNumber()
+						Build.block(folder, "Stock", Vector3.new(0.9, 1.3, 8), at(gx + side * 2.45, 1.6 + level * 2.4, 31 + seg * 9), Color3.fromHSV(hue, 0.45, 0.85))
+					end
+				end
+				for _, lz in { 31, 40, 49 } do
+					table.insert(slots, at(gx + side * 1, 7.25, lz))
+				end
+			end
+		end
+		Layout.shuffle(slots, rng :: any)
+		for i, item in Config.Groceries do
+			local part = Build.block(folder, "Grocery", Vector3.new(1.6, 2.5, 1.6), slots[i], Color3.fromHSV(rng:NextNumber(), 0.7, 0.95))
+			Build.label(part, Enum.NormalId.Left, item.name, Color3.fromRGB(15, 15, 15), nil)
+			Build.label(part, Enum.NormalId.Right, item.name, Color3.fromRGB(15, 15, 15), nil)
+			local prompt = Build.prompt(part, "Add to cart", item.name, 0, 10)
+			table.insert(products, { name = item.name, part = part, prompt = prompt })
+		end
+
+		Build.block(folder, "Freezers", Vector3.new(112, 7, 3), at(60, 3.5, 2.5), Color3.fromRGB(208, 224, 234))
+		local glow = Build.neon(folder, "FreezerGlow", Vector3.new(112, 0.4, 0.4), at(60, 6.6, 4.2), Color3.fromRGB(150, 230, 255))
+		Build.light(glow, Color3.fromRGB(150, 230, 255), 0.6, 20, false)
+		Build.block(folder, "WallShelf", Vector3.new(2, 6, 50), at(1.6, 3, 40), white)
+		Build.block(folder, "WallShelf", Vector3.new(2, 6, 50), at(118.4, 3, 40), white)
+
+		for _, rx in { 38, 82 } do
+			Build.block(folder, "Checkout", Vector3.new(8, 3.5, 4), at(rx, 1.75, 70), Color3.fromRGB(96, 100, 110))
+			local till = Build.neon(folder, "Register", Vector3.new(2, 1.5, 2), at(rx, 4.25, 70), Color3.fromRGB(120, 255, 150))
+			table.insert(registers, Build.prompt(till, "Check out", "Register", 0.5, 10))
+		end
+	end
+
+	assert(keypad and securityDoor and lostPrompt and exitDoor and exitLabel, "mall is missing a special room")
+
+	local spawn = originOf(layout.cells[layout.atrium])
+	folder.Parent = workspace
+
+	return {
+		folder = folder,
+		layout = layout,
+		shutters = shutters,
+		products = products,
+		registers = registers,
+		keypad = keypad,
+		keypadPos = keypadPos,
+		securityDoor = securityDoor,
+		stampDesk = stampDesk,
+		fuses = fuses,
+		breaker = breaker,
+		breakerLabel = breakerLabel,
+		batteries = batteries,
+		lostPrompt = lostPrompt,
+		lostInside = lostInside,
+		lostOutside = lostOutside,
+		exitDoor = exitDoor,
+		exitLabel = exitLabel,
+		exitTrigger = exitTrigger,
+		booths = booths,
+		mannequins = mannequins,
+		spawn = spawn,
+		code = code,
+	}
+end
+
+return Mall

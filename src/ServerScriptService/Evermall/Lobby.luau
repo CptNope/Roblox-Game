@@ -1,0 +1,107 @@
+--!strict
+-- The lobby: a parking lot outside the mall at night. Players spawn here, shop
+-- here, and fall asleep here. It is built once and never regenerated.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Build = require(script.Parent:WaitForChild("Build"))
+
+local Lobby = {}
+
+export type Built = {
+	spawn: Vector3,
+	doors: ProximityPrompt,
+	status: TextLabel,
+}
+
+function Lobby.build(): Built
+	local c = Config.LOBBY_CENTER
+	local folder = Instance.new("Folder")
+	folder.Name = "ParkingLot"
+
+	-- Night lighting for the whole experience. The mall is lit by its own lamps.
+	Lighting.ClockTime = 0
+	Lighting.Brightness = 0.4
+	Lighting.Ambient = Color3.fromRGB(22, 24, 32)
+	Lighting.OutdoorAmbient = Color3.fromRGB(16, 18, 26)
+	Lighting.FogColor = Color3.fromRGB(6, 7, 11)
+	Lighting.FogStart = 30
+	Lighting.FogEnd = 260
+	Lighting.GlobalShadows = true
+	Lighting.EnvironmentDiffuseScale = 0
+	Lighting.EnvironmentSpecularScale = 0
+
+	local asphalt = Color3.fromRGB(34, 35, 40)
+	Build.block(folder, "Asphalt", Vector3.new(240, 2, 160), CFrame.new(c + Vector3.new(0, -1, 0)), asphalt, Enum.Material.Asphalt)
+
+	-- Parking bays and a few cars.
+	for i = -5, 5 do
+		Build.block(folder, "BayLine", Vector3.new(0.5, 0.1, 16), CFrame.new(c + Vector3.new(i * 12, 0.05, -40)), Color3.fromRGB(190, 190, 180))
+	end
+	local carColors = { Color3.fromRGB(110, 40, 40), Color3.fromRGB(50, 70, 110), Color3.fromRGB(150, 150, 140), Color3.fromRGB(40, 80, 60) }
+	for i, bay in { -4, -1, 2, 4 } do
+		local base = c + Vector3.new(bay * 12 + 6, 0, -40)
+		Build.block(folder, "CarBody", Vector3.new(7, 2.4, 13), CFrame.new(base + Vector3.new(0, 2, 0)), carColors[i], Enum.Material.Metal)
+		Build.block(folder, "CarCabin", Vector3.new(6.4, 2, 7), CFrame.new(base + Vector3.new(0, 4.2, 0.5)), Color3.fromRGB(20, 24, 30), Enum.Material.Glass)
+	end
+
+	-- Lamp posts.
+	for _, x in { -80, 0, 80 } do
+		for _, z in { -55, -5 } do
+			local base = c + Vector3.new(x, 0, z)
+			Build.block(folder, "LampPost", Vector3.new(0.8, 22, 0.8), CFrame.new(base + Vector3.new(0, 11, 0)), Color3.fromRGB(50, 50, 54), Enum.Material.Metal)
+			local head = Build.neon(folder, "LampHead", Vector3.new(4, 0.6, 2), CFrame.new(base + Vector3.new(0, 22, 0)), Color3.fromRGB(255, 190, 110))
+			Build.light(head, Color3.fromRGB(255, 190, 110), 1.6, 60, false)
+		end
+	end
+
+	-- The mall's front.
+	local facadeZ = 40
+	Build.block(folder, "Facade", Vector3.new(240, 44, 4), CFrame.new(c + Vector3.new(0, 22, facadeZ + 2)), Color3.fromRGB(150, 144, 134), Enum.Material.Concrete)
+	local outward = Vector3.new(0, 0, -1)
+	local sign = Build.block(folder, "MallSign", Vector3.new(90, 12, 0.6), Build.facing(c + Vector3.new(0, 32, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	Build.label(sign, Enum.NormalId.Front, Config.GAME_NAME, Color3.fromRGB(255, 120, 170), nil)
+	Build.light(sign, Color3.fromRGB(255, 120, 170), 1.2, 60, false)
+
+	local status = Build.block(folder, "StatusBoard", Vector3.new(44, 4, 0.6), Build.facing(c + Vector3.new(0, 19, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	local statusLabel = Build.label(status, Enum.NormalId.Front, "DOORS OPEN SOON", Color3.fromRGB(240, 236, 220), nil)
+
+	local doors = Build.block(folder, "Doors", Vector3.new(24, 14, 0.8), Build.facing(c + Vector3.new(0, 7, facadeZ - 0.2), outward), Color3.fromRGB(120, 180, 200), Enum.Material.Glass)
+	doors.Transparency = 0.35
+	Build.light(doors, Color3.fromRGB(190, 230, 255), 1.2, 36, false)
+	local prompt = Build.prompt(doors, "Fall asleep", "Join the dream in progress", 0.6, 16)
+	prompt.Enabled = false
+
+	local hint = Build.block(folder, "ShopHint", Vector3.new(20, 5, 0.6), Build.facing(c + Vector3.new(-34, 6, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	Build.label(hint, Enum.NormalId.Front, "MEMBER SERVICES\nopen SHOP (top right) or press B", Color3.fromRGB(255, 214, 70), nil)
+	Build.light(hint, Color3.fromRGB(255, 214, 70), 0.8, 20, false)
+
+	local how = Build.block(folder, "HowTo", Vector3.new(26, 9, 0.6), Build.facing(c + Vector3.new(38, 7, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	Build.label(
+		how,
+		Enum.NormalId.Front,
+		"HOW TO WAKE UP\n1  Collect 3 loyalty stamps\n2  Reach the EXIT before closing\n3  Do not let the Night Manager help you\nF = flashlight",
+		Color3.fromRGB(240, 236, 220),
+		nil
+	)
+	Build.light(how, Color3.fromRGB(240, 236, 220), 0.7, 22, false)
+
+	local spawnPos = c + Vector3.new(0, 0, -10)
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Name = "LobbySpawn"
+	spawn.Anchored = true
+	spawn.Neutral = true
+	spawn.Duration = 0
+	spawn.Transparency = 1
+	spawn.CanCollide = false
+	spawn.Size = Vector3.new(24, 1, 16)
+	spawn.CFrame = CFrame.new(spawnPos + Vector3.new(0, 0.5, 0))
+	spawn.Parent = folder
+
+	folder.Parent = workspace
+	return { spawn = spawnPos, doors = prompt, status = statusLabel }
+end
+
+return Lobby

@@ -1,0 +1,184 @@
+--!strict
+-- EVERMALL: every tunable number, name and price lives here.
+-- MONETIZATION SETUP: after publishing, create the passes and products in
+-- Creator Hub > your experience > Monetization, then paste each ID below.
+-- An id of 0 means "not set up yet": the shop shows the item as coming soon.
+
+local Config = {}
+
+Config.GAME_NAME = "EVERMALL"
+Config.SUPERMARKET_NAME = "PLEASANT GOODS"
+Config.DATASTORE = "Evermall_v1"
+
+-- Round pacing (seconds)
+Config.INTERMISSION = 25
+Config.ROUND_LENGTH = 12 * 60
+Config.LATE_JOIN_CUTOFF = 120 -- no joining a dream with less than this left
+Config.EMPTY_GRACE = 15 -- time everyone-lost players get to use a wake-up token
+Config.SHIFT_MIN = 75 -- the mall rearranges itself every SHIFT_MIN..SHIFT_MAX
+Config.SHIFT_MAX = 110
+Config.CLOSED_GATES = 4
+
+-- World
+Config.WALL_HEIGHT = 16
+Config.LOBBY_CENTER = Vector3.new(140, 0, -1200)
+
+-- Flashlight
+Config.BATTERY_SECONDS = 200 -- a full battery lasts this long switched on
+Config.BATTERY_PICKUP = 50
+
+-- The Night Manager
+Config.MANAGER = {
+	patrolSpeed = 9,
+	chaseSpeed = 14.5, -- players walk at 16
+	exitSpeed = 16.5, -- once the exit opens
+	sightLit = 75, -- how far it sees a player whose flashlight is on
+	sightDark = 40,
+	loseAfter = 6, -- seconds without line of sight before it gives up
+	catchRadius = 4.5,
+	reviveImmunity = 6,
+}
+
+-- Mall Tokens (soft currency)
+Config.REWARD = {
+	stamp = 15,
+	escape = 60,
+	consolation = 5,
+	dailyBase = 25,
+	dailyStreakBonus = 10, -- per streak day, up to 6
+	vipMultiplier = 2,
+	premiumMultiplier = 1.1,
+}
+Config.STARTING_REVIVES = 2
+Config.REVIVE_TOKEN_COST = 150 -- Mall Tokens for one wake-up token
+
+export type Pass = { id: number, name: string, desc: string, suggestedRobux: number }
+export type Product = { id: number, name: string, revives: number, tokens: number, suggestedRobux: number }
+
+-- Robux: game passes
+local passes: { [string]: Pass } = {
+	VIP = {
+		id = 0,
+		name = "Lifetime Member",
+		desc = "2x Mall Tokens forever, gold title, Rose and Gold beams.",
+		suggestedRobux = 299,
+	},
+	LightSleeper = {
+		id = 0,
+		name = "Light Sleeper",
+		desc = "One free wake-up in every dream.",
+		suggestedRobux = 199,
+	},
+}
+
+Config.Passes = passes
+
+-- Robux: developer products (can be bought again and again)
+local products: { [string]: Product } = {
+	Revive1 = { id = 0, name = "1 Wake-Up Token", revives = 1, tokens = 0, suggestedRobux = 25 },
+	Revive5 = { id = 0, name = "5 Wake-Up Tokens", revives = 5, tokens = 0, suggestedRobux = 99 },
+	Tokens250 = { id = 0, name = "250 Mall Tokens", revives = 0, tokens = 250, suggestedRobux = 49 },
+	Tokens1000 = { id = 0, name = "1,000 Mall Tokens", revives = 0, tokens = 1000, suggestedRobux = 149 },
+	Tokens3000 = { id = 0, name = "3,000 Mall Tokens", revives = 0, tokens = 3000, suggestedRobux = 399 },
+}
+Config.Products = products
+Config.ProductOrder = { "Revive1", "Revive5", "Tokens250", "Tokens1000", "Tokens3000" }
+Config.PassOrder = { "VIP", "LightSleeper" }
+
+-- Cosmetics bought with Mall Tokens. cost = -1 means VIP only, cost = -2 means earned.
+Config.Beams = {
+	{ id = "beam_classic", name = "Classic", cost = 0, color = Color3.fromRGB(255, 244, 214) },
+	{ id = "beam_ice", name = "Ice", cost = 100, color = Color3.fromRGB(170, 215, 255) },
+	{ id = "beam_mint", name = "Mint", cost = 150, color = Color3.fromRGB(160, 255, 200) },
+	{ id = "beam_sodium", name = "Sodium", cost = 150, color = Color3.fromRGB(255, 170, 70) },
+	{ id = "beam_violet", name = "Violet", cost = 250, color = Color3.fromRGB(190, 140, 255) },
+	{ id = "beam_rose", name = "Rose", cost = -1, color = Color3.fromRGB(255, 130, 170) },
+	{ id = "beam_gold", name = "Gold", cost = -1, color = Color3.fromRGB(255, 205, 90) },
+}
+Config.Titles = {
+	{ id = "title_shopper", name = "Shopper", cost = 0, need = 0 },
+	{ id = "title_regular", name = "Regular", cost = 200, need = 0 },
+	{ id = "title_nightowl", name = "Night Owl", cost = 400, need = 0 },
+	{ id = "title_mallrat", name = "Mallrat", cost = 600, need = 0 },
+	{ id = "title_woke", name = "Woke Up Once", cost = -2, need = 1 }, -- earned: 1 escape
+	{ id = "title_sleepwalker", name = "Sleepwalker", cost = -2, need = 10 }, -- earned: 10 escapes
+	{ id = "title_member", name = "Lifetime Member", cost = -1, need = 0 },
+}
+
+-- Sounds are optional. Put audio asset IDs you own (or free Creator Store audio) here.
+local sounds: { [string]: number } = {
+	Ambience = 0, -- looping mall hum / muzak
+	Shift = 0, -- lights flicker, shutters move
+	Stamp = 0, -- objective complete
+	Caught = 0,
+	Heartbeat = 0, -- loops while the Night Manager is near
+}
+Config.Sounds = sounds
+
+-- Store themes: name on the sign, colors, and which fixtures the store gets.
+export type Theme = { name: string, wall: Color3, accent: Color3, floor: Color3, kind: string }
+local function theme(name: string, kind: string, wall: { number }, accent: { number }, floor: { number }): Theme
+	return {
+		name = name,
+		kind = kind,
+		wall = Color3.fromRGB(wall[1], wall[2], wall[3]),
+		accent = Color3.fromRGB(accent[1], accent[2], accent[3]),
+		floor = Color3.fromRGB(floor[1], floor[2], floor[3]),
+	}
+end
+Config.Themes = {
+	theme("LEFT SHOES ONLY", "tables", { 196, 180, 160 }, { 200, 90, 70 }, { 120, 100, 90 }),
+	theme("CLOCKS, ALL WRONG", "clocks", { 70, 80, 95 }, { 240, 220, 150 }, { 60, 60, 70 }),
+	theme("TOYS YOU ALMOST REMEMBER", "tables", { 235, 200, 90 }, { 90, 160, 230 }, { 200, 80, 80 }),
+	theme("THE LAMP ROOM", "lamps", { 120, 90, 70 }, { 255, 200, 120 }, { 80, 60, 50 }),
+	theme("MATTRESS HORIZON", "beds", { 170, 190, 210 }, { 240, 240, 250 }, { 110, 120, 140 }),
+	theme("PORTRAITS WHILE YOU SLEEP", "mannequins", { 90, 70, 90 }, { 220, 180, 220 }, { 60, 50, 60 }),
+	theme("VHS & FEELINGS", "tables", { 40, 50, 110 }, { 250, 220, 60 }, { 30, 30, 60 }),
+	theme("ARCADE (OUT OF ORDER)", "arcade", { 30, 30, 40 }, { 255, 60, 200 }, { 20, 20, 30 }),
+	theme("SOFT PRETZEL?", "tables", { 210, 170, 110 }, { 150, 90, 50 }, { 150, 120, 90 }),
+	theme("FORMALWEAR FOR NO OCCASION", "mannequins", { 60, 60, 65 }, { 200, 200, 210 }, { 40, 40, 45 }),
+	theme("KEYS CUT, DOORS NOT INCLUDED", "tables", { 150, 150, 140 }, { 220, 190, 80 }, { 90, 90, 85 }),
+	theme("AQUARIUM SUPPLY (NO FISH)", "lamps", { 40, 90, 110 }, { 90, 220, 230 }, { 30, 60, 80 }),
+	theme("GREETING CARDS FOR STRANGERS", "tables", { 230, 190, 200 }, { 230, 110, 140 }, { 160, 130, 140 }),
+	theme("TRAVEL AGENCY: NOWHERE", "clocks", { 200, 210, 190 }, { 70, 130, 110 }, { 120, 130, 115 }),
+	theme("PERFUME OF RAIN", "tables", { 180, 170, 200 }, { 140, 120, 220 }, { 110, 100, 130 }),
+	theme("THE CARPET STORE", "beds", { 140, 70, 60 }, { 200, 150, 90 }, { 110, 50, 45 }),
+	theme("PHONE BOOTHS", "booths", { 170, 60, 55 }, { 240, 230, 210 }, { 70, 70, 75 }),
+	theme("SEASONAL (WHICH?)", "mannequins", { 90, 130, 90 }, { 230, 120, 60 }, { 60, 80, 60 }),
+}
+
+-- The shopping-list puzzle: every dream stocks all of these and asks for three.
+Config.Groceries = {
+	{ name = "Canned Echoes", riddle = "You can still hear it after it is gone." },
+	{ name = "Family-Size Silence", riddle = "The quietest thing in the store, in bulk." },
+	{ name = "Boneless Water", riddle = "A drink with nothing hard in it. Extra nothing." },
+	{ name = "Tuesday, Frozen", riddle = "One day of the week, kept cold." },
+	{ name = "Whole Grain Static", riddle = "Breakfast that sounds like an untuned TV." },
+	{ name = "Milk (Remembered)", riddle = "You drank this as a kid. You think." },
+	{ name = "Assorted Left Socks", riddle = "Half of every pair." },
+	{ name = "Unscented Scent", riddle = "It smells exactly like nothing." },
+	{ name = "Spare Shadows, 3-Pack", riddle = "In case the lights take yours." },
+	{ name = "Instant Hallway", riddle = "Just add water. Then keep walking." },
+	{ name = "Diet Gravity", riddle = "The same pull with none of the weight." },
+	{ name = "Yesterday's Bread", riddle = "It was fresh once. Still on sale." },
+}
+
+Config.SaleColors = {
+	{ name = "Red", color = Color3.fromRGB(225, 60, 60) },
+	{ name = "Blue", color = Color3.fromRGB(70, 125, 235) },
+	{ name = "Green", color = Color3.fromRGB(80, 205, 115) },
+	{ name = "Yellow", color = Color3.fromRGB(245, 215, 70) },
+}
+
+Config.Announcements = {
+	"Attention shoppers: the mall closed several years ago.",
+	"Would the owner of a recurring dream please come to the atrium.",
+	"A reminder that the food court has moved. It will move again.",
+	"Shoppers are asked not to look for the stairs. There have never been stairs.",
+	"Lost children may be collected from Lost and Found. So may lost adults.",
+	"Pleasant Goods thanks you for shopping. Pleasant Goods has always thanked you.",
+	"The Night Manager is on the floor and happy to help.",
+	"If you recognise this hallway, please keep that to yourself.",
+}
+
+return Config

@@ -1,0 +1,3908 @@
+<roblox version="4">
+<Item class="Workspace" referent="RBX00000001">
+<Properties><string name="Name">Workspace</string></Properties>
+</Item>
+<Item class="Lighting" referent="RBX00000002">
+<Properties><string name="Name">Lighting</string></Properties>
+</Item>
+<Item class="ReplicatedStorage" referent="RBX00000003">
+<Properties><string name="Name">ReplicatedStorage</string></Properties>
+<Item class="Folder" referent="RBX00000004">
+<Properties><string name="Name">Shared</string></Properties>
+<Item class="ModuleScript" referent="RBX00000005">
+<Properties>
+<string name="Name">Config</string>
+<ProtectedString name="Source"><![CDATA[--!strict
+-- EVERMALL: every tunable number, name and price lives here.
+-- MONETIZATION SETUP: after publishing, create the passes and products in
+-- Creator Hub > your experience > Monetization, then paste each ID below.
+-- An id of 0 means "not set up yet": the shop shows the item as coming soon.
+
+local Config = {}
+
+Config.GAME_NAME = "EVERMALL"
+Config.SUPERMARKET_NAME = "PLEASANT GOODS"
+Config.DATASTORE = "Evermall_v1"
+
+-- Round pacing (seconds)
+Config.INTERMISSION = 25
+Config.ROUND_LENGTH = 12 * 60
+Config.LATE_JOIN_CUTOFF = 120 -- no joining a dream with less than this left
+Config.EMPTY_GRACE = 15 -- time everyone-lost players get to use a wake-up token
+Config.SHIFT_MIN = 75 -- the mall rearranges itself every SHIFT_MIN..SHIFT_MAX
+Config.SHIFT_MAX = 110
+Config.CLOSED_GATES = 4
+
+-- World
+Config.WALL_HEIGHT = 16
+Config.LOBBY_CENTER = Vector3.new(140, 0, -1200)
+
+-- Flashlight
+Config.BATTERY_SECONDS = 200 -- a full battery lasts this long switched on
+Config.BATTERY_PICKUP = 50
+
+-- The Night Manager
+Config.MANAGER = {
+	patrolSpeed = 9,
+	chaseSpeed = 14.5, -- players walk at 16
+	exitSpeed = 16.5, -- once the exit opens
+	sightLit = 75, -- how far it sees a player whose flashlight is on
+	sightDark = 40,
+	loseAfter = 6, -- seconds without line of sight before it gives up
+	catchRadius = 4.5,
+	reviveImmunity = 6,
+}
+
+-- Mall Tokens (soft currency)
+Config.REWARD = {
+	stamp = 15,
+	escape = 60,
+	consolation = 5,
+	dailyBase = 25,
+	dailyStreakBonus = 10, -- per streak day, up to 6
+	vipMultiplier = 2,
+	premiumMultiplier = 1.1,
+}
+Config.STARTING_REVIVES = 2
+Config.REVIVE_TOKEN_COST = 150 -- Mall Tokens for one wake-up token
+
+export type Pass = { id: number, name: string, desc: string, suggestedRobux: number }
+export type Product = { id: number, name: string, revives: number, tokens: number, suggestedRobux: number }
+
+-- Robux: game passes
+local passes: { [string]: Pass } = {
+	VIP = {
+		id = 0,
+		name = "Lifetime Member",
+		desc = "2x Mall Tokens forever, gold title, Rose and Gold beams.",
+		suggestedRobux = 299,
+	},
+	LightSleeper = {
+		id = 0,
+		name = "Light Sleeper",
+		desc = "One free wake-up in every dream.",
+		suggestedRobux = 199,
+	},
+}
+
+Config.Passes = passes
+
+-- Robux: developer products (can be bought again and again)
+local products: { [string]: Product } = {
+	Revive1 = { id = 0, name = "1 Wake-Up Token", revives = 1, tokens = 0, suggestedRobux = 25 },
+	Revive5 = { id = 0, name = "5 Wake-Up Tokens", revives = 5, tokens = 0, suggestedRobux = 99 },
+	Tokens250 = { id = 0, name = "250 Mall Tokens", revives = 0, tokens = 250, suggestedRobux = 49 },
+	Tokens1000 = { id = 0, name = "1,000 Mall Tokens", revives = 0, tokens = 1000, suggestedRobux = 149 },
+	Tokens3000 = { id = 0, name = "3,000 Mall Tokens", revives = 0, tokens = 3000, suggestedRobux = 399 },
+}
+Config.Products = products
+Config.ProductOrder = { "Revive1", "Revive5", "Tokens250", "Tokens1000", "Tokens3000" }
+Config.PassOrder = { "VIP", "LightSleeper" }
+
+-- Cosmetics bought with Mall Tokens. cost = -1 means VIP only, cost = -2 means earned.
+Config.Beams = {
+	{ id = "beam_classic", name = "Classic", cost = 0, color = Color3.fromRGB(255, 244, 214) },
+	{ id = "beam_ice", name = "Ice", cost = 100, color = Color3.fromRGB(170, 215, 255) },
+	{ id = "beam_mint", name = "Mint", cost = 150, color = Color3.fromRGB(160, 255, 200) },
+	{ id = "beam_sodium", name = "Sodium", cost = 150, color = Color3.fromRGB(255, 170, 70) },
+	{ id = "beam_violet", name = "Violet", cost = 250, color = Color3.fromRGB(190, 140, 255) },
+	{ id = "beam_rose", name = "Rose", cost = -1, color = Color3.fromRGB(255, 130, 170) },
+	{ id = "beam_gold", name = "Gold", cost = -1, color = Color3.fromRGB(255, 205, 90) },
+}
+Config.Titles = {
+	{ id = "title_shopper", name = "Shopper", cost = 0, need = 0 },
+	{ id = "title_regular", name = "Regular", cost = 200, need = 0 },
+	{ id = "title_nightowl", name = "Night Owl", cost = 400, need = 0 },
+	{ id = "title_mallrat", name = "Mallrat", cost = 600, need = 0 },
+	{ id = "title_woke", name = "Woke Up Once", cost = -2, need = 1 }, -- earned: 1 escape
+	{ id = "title_sleepwalker", name = "Sleepwalker", cost = -2, need = 10 }, -- earned: 10 escapes
+	{ id = "title_member", name = "Lifetime Member", cost = -1, need = 0 },
+}
+
+-- Sounds are optional. Put audio asset IDs you own (or free Creator Store audio) here.
+local sounds: { [string]: number } = {
+	Ambience = 0, -- looping mall hum / muzak
+	Shift = 0, -- lights flicker, shutters move
+	Stamp = 0, -- objective complete
+	Caught = 0,
+	Heartbeat = 0, -- loops while the Night Manager is near
+}
+Config.Sounds = sounds
+
+-- Store themes: name on the sign, colors, and which fixtures the store gets.
+export type Theme = { name: string, wall: Color3, accent: Color3, floor: Color3, kind: string }
+local function theme(name: string, kind: string, wall: { number }, accent: { number }, floor: { number }): Theme
+	return {
+		name = name,
+		kind = kind,
+		wall = Color3.fromRGB(wall[1], wall[2], wall[3]),
+		accent = Color3.fromRGB(accent[1], accent[2], accent[3]),
+		floor = Color3.fromRGB(floor[1], floor[2], floor[3]),
+	}
+end
+Config.Themes = {
+	theme("LEFT SHOES ONLY", "tables", { 196, 180, 160 }, { 200, 90, 70 }, { 120, 100, 90 }),
+	theme("CLOCKS, ALL WRONG", "clocks", { 70, 80, 95 }, { 240, 220, 150 }, { 60, 60, 70 }),
+	theme("TOYS YOU ALMOST REMEMBER", "tables", { 235, 200, 90 }, { 90, 160, 230 }, { 200, 80, 80 }),
+	theme("THE LAMP ROOM", "lamps", { 120, 90, 70 }, { 255, 200, 120 }, { 80, 60, 50 }),
+	theme("MATTRESS HORIZON", "beds", { 170, 190, 210 }, { 240, 240, 250 }, { 110, 120, 140 }),
+	theme("PORTRAITS WHILE YOU SLEEP", "mannequins", { 90, 70, 90 }, { 220, 180, 220 }, { 60, 50, 60 }),
+	theme("VHS & FEELINGS", "tables", { 40, 50, 110 }, { 250, 220, 60 }, { 30, 30, 60 }),
+	theme("ARCADE (OUT OF ORDER)", "arcade", { 30, 30, 40 }, { 255, 60, 200 }, { 20, 20, 30 }),
+	theme("SOFT PRETZEL?", "tables", { 210, 170, 110 }, { 150, 90, 50 }, { 150, 120, 90 }),
+	theme("FORMALWEAR FOR NO OCCASION", "mannequins", { 60, 60, 65 }, { 200, 200, 210 }, { 40, 40, 45 }),
+	theme("KEYS CUT, DOORS NOT INCLUDED", "tables", { 150, 150, 140 }, { 220, 190, 80 }, { 90, 90, 85 }),
+	theme("AQUARIUM SUPPLY (NO FISH)", "lamps", { 40, 90, 110 }, { 90, 220, 230 }, { 30, 60, 80 }),
+	theme("GREETING CARDS FOR STRANGERS", "tables", { 230, 190, 200 }, { 230, 110, 140 }, { 160, 130, 140 }),
+	theme("TRAVEL AGENCY: NOWHERE", "clocks", { 200, 210, 190 }, { 70, 130, 110 }, { 120, 130, 115 }),
+	theme("PERFUME OF RAIN", "tables", { 180, 170, 200 }, { 140, 120, 220 }, { 110, 100, 130 }),
+	theme("THE CARPET STORE", "beds", { 140, 70, 60 }, { 200, 150, 90 }, { 110, 50, 45 }),
+	theme("PHONE BOOTHS", "booths", { 170, 60, 55 }, { 240, 230, 210 }, { 70, 70, 75 }),
+	theme("SEASONAL (WHICH?)", "mannequins", { 90, 130, 90 }, { 230, 120, 60 }, { 60, 80, 60 }),
+}
+
+-- The shopping-list puzzle: every dream stocks all of these and asks for three.
+Config.Groceries = {
+	{ name = "Canned Echoes", riddle = "You can still hear it after it is gone." },
+	{ name = "Family-Size Silence", riddle = "The quietest thing in the store, in bulk." },
+	{ name = "Boneless Water", riddle = "A drink with nothing hard in it. Extra nothing." },
+	{ name = "Tuesday, Frozen", riddle = "One day of the week, kept cold." },
+	{ name = "Whole Grain Static", riddle = "Breakfast that sounds like an untuned TV." },
+	{ name = "Milk (Remembered)", riddle = "You drank this as a kid. You think." },
+	{ name = "Assorted Left Socks", riddle = "Half of every pair." },
+	{ name = "Unscented Scent", riddle = "It smells exactly like nothing." },
+	{ name = "Spare Shadows, 3-Pack", riddle = "In case the lights take yours." },
+	{ name = "Instant Hallway", riddle = "Just add water. Then keep walking." },
+	{ name = "Diet Gravity", riddle = "The same pull with none of the weight." },
+	{ name = "Yesterday's Bread", riddle = "It was fresh once. Still on sale." },
+}
+
+Config.SaleColors = {
+	{ name = "Red", color = Color3.fromRGB(225, 60, 60) },
+	{ name = "Blue", color = Color3.fromRGB(70, 125, 235) },
+	{ name = "Green", color = Color3.fromRGB(80, 205, 115) },
+	{ name = "Yellow", color = Color3.fromRGB(245, 215, 70) },
+}
+
+Config.Announcements = {
+	"Attention shoppers: the mall closed several years ago.",
+	"Would the owner of a recurring dream please come to the atrium.",
+	"A reminder that the food court has moved. It will move again.",
+	"Shoppers are asked not to look for the stairs. There have never been stairs.",
+	"Lost children may be collected from Lost and Found. So may lost adults.",
+	"Pleasant Goods thanks you for shopping. Pleasant Goods has always thanked you.",
+	"The Night Manager is on the floor and happy to help.",
+	"If you recognise this hallway, please keep that to yourself.",
+}
+
+return Config
+]]></ProtectedString>
+</Properties>
+</Item>
+<Item class="ModuleScript" referent="RBX00000006">
+<Properties>
+<string name="Name">Layout</string>
+<ProtectedString name="Source"><![CDATA[--!strict
+-- Pure layout logic for the mall grid: which cell is what, where the doors and
+-- shutters are, and path-finding over cells. No Roblox instances are used here,
+-- so this file can be unit-tested outside Roblox (see tests/layout_test.luau).
+--
+-- Grid: x = 1..7 (west to east), z = 0..7 (north to south).
+--   corridors form a 3 x 3 lattice (x or z in {2, 4, 6}, between 2 and 6)
+--   the supermarket fills x = 3..5, z = 0..1 at the north end
+--   the exit is (4,7), security office (1,4), lost and found (7,4)
+--   every other cell touching a corridor is a store
+
+local Layout = {}
+
+Layout.CELL = 40 -- studs per cell
+
+export type Rng = { NextInteger: (self: any, min: number, max: number) -> number }
+export type Cell = {
+	x: number,
+	z: number,
+	key: string,
+	kind: string, -- "corridor" | "store" | "super" | "exit" | "security" | "lost" | "maint"
+	theme: number, -- index into Config.Themes for stores, 0 otherwise
+}
+export type Gate = { edge: string, ax: number, az: number, bx: number, bz: number }
+export type MallLayout = {
+	cells: { [string]: Cell },
+	doors: { [string]: string }, -- edge key -> "door" | "wide" | "locked" | "bars" | "exit"
+	gates: { Gate },
+	stores: { Cell }, -- themed stores, in a stable shuffled order
+	corridors: { Cell },
+	maint: Cell,
+	atrium: string,
+	exitKey: string,
+	securityKey: string,
+	lostKey: string,
+}
+
+local DIRS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
+Layout.DIRS = DIRS
+
+function Layout.key(x: number, z: number): string
+	return x .. "," .. z
+end
+
+function Layout.edge(ax: number, az: number, bx: number, bz: number): string
+	if ax > bx or (ax == bx and az > bz) then
+		ax, az, bx, bz = bx, bz, ax, az
+	end
+	return ax .. "," .. az .. "|" .. bx .. "," .. bz
+end
+
+function Layout.edgeOf(a: Cell, b: Cell): string
+	return Layout.edge(a.x, a.z, b.x, b.z)
+end
+
+-- World X/Z of a cell's centre.
+function Layout.center(x: number, z: number): (number, number)
+	return (x - 0.5) * Layout.CELL, (z + 0.5) * Layout.CELL
+end
+
+-- Which cell a world position is in (may be outside the mall).
+function Layout.cellAt(wx: number, wz: number): (number, number)
+	return math.floor(wx / Layout.CELL) + 1, math.floor(wz / Layout.CELL)
+end
+
+function Layout.shuffle<T>(list: { T }, rng: Rng)
+	for i = #list, 2, -1 do
+		local j = rng:NextInteger(1, i)
+		list[i], list[j] = list[j], list[i]
+	end
+end
+
+function Layout.generate(rng: Rng, themeCount: number): MallLayout
+	local cells: { [string]: Cell } = {}
+	local function add(x: number, z: number, kind: string): Cell
+		local c: Cell = { x = x, z = z, key = Layout.key(x, z), kind = kind, theme = 0 }
+		cells[c.key] = c
+		return c
+	end
+
+	for x = 2, 6 do
+		for z = 2, 6 do
+			if x % 2 == 0 or z % 2 == 0 then
+				add(x, z, "corridor")
+			else
+				add(x, z, "store")
+			end
+		end
+	end
+	for z = 2, 6 do
+		add(1, z, "store")
+		add(7, z, "store")
+	end
+	for x = 2, 6 do
+		add(x, 7, "store")
+		if x < 3 or x > 5 then
+			add(x, 1, "store")
+		end
+	end
+	for x = 3, 5 do
+		add(x, 0, "super")
+		add(x, 1, "super")
+	end
+	cells["4,7"].kind = "exit"
+	cells["1,4"].kind = "security"
+	cells["7,4"].kind = "lost"
+
+	-- Stable ordering (pairs order is not guaranteed).
+	local ordered: { Cell } = {}
+	for _, c in cells do
+		table.insert(ordered, c)
+	end
+	table.sort(ordered, function(a: Cell, b: Cell)
+		if a.x ~= b.x then
+			return a.x < b.x
+		end
+		return a.z < b.z
+	end)
+
+	local stores: { Cell } = {}
+	local corridors: { Cell } = {}
+	local outer: { Cell } = {}
+	for _, c in ordered do
+		if c.kind == "store" then
+			table.insert(stores, c)
+			if c.x == 1 or c.x == 7 or c.z == 1 or c.z == 7 then
+				table.insert(outer, c)
+			end
+		elseif c.kind == "corridor" then
+			table.insert(corridors, c)
+		end
+	end
+
+	-- One outer store becomes the maintenance room.
+	local maint = outer[rng:NextInteger(1, #outer)]
+	maint.kind = "maint"
+	local themed: { Cell } = {}
+	for _, c in stores do
+		if c ~= maint then
+			table.insert(themed, c)
+		end
+	end
+	Layout.shuffle(themed, rng)
+	local themeIds: { number } = {}
+	for i = 1, themeCount do
+		themeIds[i] = i
+	end
+	Layout.shuffle(themeIds, rng)
+	for i, c in themed do
+		c.theme = themeIds[((i - 1) % themeCount) + 1]
+	end
+
+	-- Doors: every non-corridor room opens onto the corridors next to it.
+	local doors: { [string]: string } = {}
+	local doorKind = { store = "door", maint = "door", security = "locked", lost = "bars", exit = "exit" }
+	for _, c in ordered do
+		local kind = doorKind[c.kind]
+		if kind then
+			local adj: { Cell } = {}
+			for _, d in DIRS do
+				local n = cells[Layout.key(c.x + d[1], c.z + d[2])]
+				if n and n.kind == "corridor" then
+					table.insert(adj, n)
+				end
+			end
+			-- Stores inside the lattice touch four corridors: give them two doors,
+			-- which makes them shortcuts.
+			if #adj > 2 then
+				Layout.shuffle(adj, rng)
+				adj = { adj[1], adj[2] }
+			end
+			for _, n in adj do
+				doors[Layout.edgeOf(c, n)] = kind
+			end
+		end
+	end
+	doors[Layout.edge(4, 1, 4, 2)] = "wide" -- supermarket entrance
+
+	-- Shutters: one per corridor segment between two junctions.
+	local gates: { Gate } = {}
+	local function gate(ax: number, az: number, bx: number, bz: number)
+		table.insert(gates, { edge = Layout.edge(ax, az, bx, bz), ax = ax, az = az, bx = bx, bz = bz })
+	end
+	for _, z in { 2, 4, 6 } do
+		gate(2, z, 3, z)
+		gate(4, z, 5, z)
+	end
+	for _, x in { 2, 4, 6 } do
+		gate(x, 2, x, 3)
+		gate(x, 4, x, 5)
+	end
+
+	return {
+		cells = cells,
+		doors = doors,
+		gates = gates,
+		stores = themed,
+		corridors = corridors,
+		maint = maint,
+		atrium = "4,4",
+		exitKey = "4,7",
+		securityKey = "1,4",
+		lostKey = "7,4",
+	}
+end
+
+-- Can something walk from cell a to the neighbouring cell b?
+function Layout.traversable(layout: MallLayout, a: Cell, b: Cell, closed: { [string]: boolean }): boolean
+	local e = Layout.edgeOf(a, b)
+	if a.kind == "corridor" and b.kind == "corridor" then
+		return not closed[e]
+	end
+	if a.kind == "super" and b.kind == "super" then
+		return true
+	end
+	local door = layout.doors[e]
+	return door == "door" or door == "wide"
+end
+
+function Layout.neighbors(layout: MallLayout, key: string, closed: { [string]: boolean }): { string }
+	local out: { string } = {}
+	local c = layout.cells[key]
+	if not c then
+		return out
+	end
+	for _, d in DIRS do
+		local n = layout.cells[Layout.key(c.x + d[1], c.z + d[2])]
+		if n and Layout.traversable(layout, c, n, closed) then
+			table.insert(out, n.key)
+		end
+	end
+	return out
+end
+
+-- Breadth-first path of cell keys from `from` to `to` (both included), or nil.
+function Layout.path(layout: MallLayout, from: string, to: string, closed: { [string]: boolean }): { string }?
+	if not layout.cells[from] or not layout.cells[to] then
+		return nil
+	end
+	if from == to then
+		return { from }
+	end
+	local prev: { [string]: string } = { [from] = from }
+	local queue = { from }
+	local head = 1
+	while head <= #queue do
+		local cur = queue[head]
+		head += 1
+		for _, n in Layout.neighbors(layout, cur, closed) do
+			if not prev[n] then
+				prev[n] = cur
+				if n == to then
+					local path = { to }
+					local at = to
+					while at ~= from do
+						at = prev[at]
+						table.insert(path, 1, at)
+					end
+					return path
+				end
+				table.insert(queue, n)
+			end
+		end
+	end
+	return nil
+end
+
+-- True when every corridor cell can still be reached from the atrium.
+function Layout.corridorsConnected(layout: MallLayout, closed: { [string]: boolean }): boolean
+	local seen: { [string]: boolean } = { [layout.atrium] = true }
+	local queue = { layout.atrium }
+	local head = 1
+	local count = 1
+	while head <= #queue do
+		local cur = queue[head]
+		head += 1
+		for _, n in Layout.neighbors(layout, cur, closed) do
+			if not seen[n] and layout.cells[n].kind == "corridor" then
+				seen[n] = true
+				count += 1
+				table.insert(queue, n)
+			end
+		end
+	end
+	return count == #layout.corridors
+end
+
+-- Pick `count` shutters to close without cutting any corridor off.
+function Layout.pickClosedGates(layout: MallLayout, rng: Rng, count: number): { [string]: boolean }
+	local edges: { string } = {}
+	for _, g in layout.gates do
+		table.insert(edges, g.edge)
+	end
+	for _ = 1, 40 do
+		Layout.shuffle(edges, rng)
+		local closed: { [string]: boolean } = {}
+		for i = 1, math.min(count, #edges) do
+			closed[edges[i]] = true
+		end
+		if Layout.corridorsConnected(layout, closed) then
+			return closed
+		end
+	end
+	return {}
+end
+
+return Layout
+]]></ProtectedString>
+</Properties>
+</Item>
+</Item>
+</Item>
+<Item class="ServerScriptService" referent="RBX00000007">
+<Properties><string name="Name">ServerScriptService</string></Properties>
+<Item class="Folder" referent="RBX00000008">
+<Properties><string name="Name">Evermall</string></Properties>
+<Item class="ModuleScript" referent="RBX00000009">
+<Properties>
+<string name="Name">Build</string>
+<ProtectedString name="Source"><![CDATA[--!strict
+-- Small helpers for building the world out of anchored parts.
+
+local CollectionService = game:GetService("CollectionService")
+
+local Build = {}
+
+function Build.block(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material?
+): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Anchored = true
+	p.Size = size
+	p.CFrame = cf
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+-- A part that glows and never blocks movement.
+function Build.neon(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3): Part
+	local p = Build.block(parent, name, size, cf, color, Enum.Material.Neon)
+	p.CanCollide = false
+	p.CastShadow = false
+	return p
+end
+
+-- Text on one face of a part. Returns the label so the text can change later.
+function Build.label(part: BasePart, face: Enum.NormalId, text: string, textColor: Color3, bg: Color3?): TextLabel
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "Sign"
+	gui.Face = face
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 24
+	gui.LightInfluence = 0
+	gui.Brightness = 1
+	gui.Parent = part
+
+	local label = Instance.new("TextLabel")
+	label.Name = "Text"
+	label.Size = UDim2.fromScale(1, 1)
+	label.BorderSizePixel = 0
+	if bg then
+		label.BackgroundColor3 = bg
+		label.BackgroundTransparency = 0
+	else
+		label.BackgroundTransparency = 1
+	end
+	label.Text = text
+	label.TextColor3 = textColor
+	label.TextScaled = true
+	label.Font = Enum.Font.GothamBold
+	label.Parent = gui
+
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0.04, 0)
+	pad.PaddingRight = UDim.new(0.04, 0)
+	pad.PaddingTop = UDim.new(0.08, 0)
+	pad.PaddingBottom = UDim.new(0.08, 0)
+	pad.Parent = label
+	return label
+end
+
+function Build.prompt(part: BasePart, action: string, object: string, hold: number?, distance: number?): ProximityPrompt
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = action
+	prompt.ObjectText = object
+	prompt.HoldDuration = hold or 0
+	prompt.MaxActivationDistance = distance or 9
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = part
+	return prompt
+end
+
+-- A point light. Lights tagged "MallLight" flicker on every client when the mall shifts.
+function Build.light(part: BasePart, color: Color3, brightness: number, range: number, flickers: boolean?): PointLight
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Brightness = brightness
+	light.Range = range
+	light.Shadows = false
+	light.Parent = part
+	if flickers then
+		CollectionService:AddTag(light, "MallLight")
+	end
+	return light
+end
+
+-- A frame whose Front face (the side a SurfaceGui on Enum.NormalId.Front shows on)
+-- points along `normal`. Used for anything mounted on a wall.
+function Build.facing(pos: Vector3, normal: Vector3): CFrame
+	return CFrame.lookAt(pos, pos + normal)
+end
+
+return Build
+]]></ProtectedString>
+</Properties>
+</Item>
+<Item class="ModuleScript" referent="RBX00000010">
+<Properties>
+<string name="Name">Data</string>
+<ProtectedString name="Source"><![CDATA[--!strict
+-- Saved player data and everything that touches Robux: game passes, developer
+-- products, Mall Tokens and cosmetics. All purchases are validated here, on the
+-- server. The client only ever asks.
+
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+
+local Data = {}
+
+export type Profile = {
+	tokens: number,
+	revives: number,
+	owned: { [string]: boolean },
+	beam: string,
+	title: string,
+	escapes: number,
+	dreams: number,
+	lastDay: number,
+	streak: number,
+	receipts: { string },
+}
+
+local store: DataStore? = nil
+do
+	local ok, result = pcall(function()
+		return DataStoreService:GetDataStore(Config.DATASTORE)
+	end)
+	if ok then
+		store = result
+	else
+		warn("[Evermall] DataStore unavailable, progress will not save this session:", result)
+	end
+end
+
+local profiles: { [Player]: Profile } = {}
+local loadedFromStore: { [Player]: boolean } = {}
+local passCache: { [Player]: { [string]: boolean } } = {}
+local onChanged: { (player: Player) -> () } = {}
+
+local function defaultProfile(): Profile
+	return {
+		tokens = 0,
+		revives = Config.STARTING_REVIVES,
+		owned = { beam_classic = true, title_shopper = true },
+		beam = "beam_classic",
+		title = "title_shopper",
+		escapes = 0,
+		dreams = 0,
+		lastDay = 0,
+		streak = 0,
+		receipts = {},
+	}
+end
+
+local function sanitize(raw: any): Profile
+	local p = defaultProfile()
+	if type(raw) ~= "table" then
+		return p
+	end
+	for _, field in { "tokens", "revives", "escapes", "dreams", "lastDay", "streak" } do
+		if type(raw[field]) == "number" then
+			(p :: any)[field] = math.max(0, math.floor(raw[field]))
+		end
+	end
+	if type(raw.owned) == "table" then
+		for id, has in raw.owned do
+			if type(id) == "string" and has == true then
+				p.owned[id] = true
+			end
+		end
+	end
+	if type(raw.beam) == "string" then
+		p.beam = raw.beam
+	end
+	if type(raw.title) == "string" then
+		p.title = raw.title
+	end
+	if type(raw.receipts) == "table" then
+		for _, id in raw.receipts do
+			if type(id) == "string" then
+				table.insert(p.receipts, id)
+			end
+		end
+	end
+	return p
+end
+
+function Data.get(player: Player): Profile?
+	return profiles[player]
+end
+
+function Data.onChanged(callback: (player: Player) -> ())
+	table.insert(onChanged, callback)
+end
+
+function Data.ownsPass(player: Player, key: string): boolean
+	local cache = passCache[player]
+	return cache ~= nil and cache[key] == true
+end
+
+function Data.beamColor(player: Player): Color3
+	local profile = profiles[player]
+	if profile then
+		for _, beam in Config.Beams do
+			if beam.id == profile.beam then
+				return beam.color
+			end
+		end
+	end
+	return Config.Beams[1].color
+end
+
+function Data.titleText(player: Player): string
+	local profile = profiles[player]
+	if profile then
+		for _, title in Config.Titles do
+			if title.id == profile.title then
+				return title.name
+			end
+		end
+	end
+	return Config.Titles[1].name
+end
+
+-- Publish the profile to the client through attributes, and to the leaderboard.
+function Data.sync(player: Player)
+	local profile = profiles[player]
+	if not profile then
+		return
+	end
+	player:SetAttribute("Tokens", profile.tokens)
+	player:SetAttribute("Revives", profile.revives)
+	player:SetAttribute("Escapes", profile.escapes)
+	player:SetAttribute("Beam", profile.beam)
+	player:SetAttribute("Title", profile.title)
+	player:SetAttribute("Owned", HttpService:JSONEncode(profile.owned))
+	player:SetAttribute("VIP", Data.ownsPass(player, "VIP"))
+	player:SetAttribute("LightSleeper", Data.ownsPass(player, "LightSleeper"))
+
+	local stats = player:FindFirstChild("leaderstats")
+	if stats then
+		local escapes = stats:FindFirstChild("Escapes")
+		if escapes and escapes:IsA("IntValue") then
+			escapes.Value = profile.escapes
+		end
+		local tokens = stats:FindFirstChild("Tokens")
+		if tokens and tokens:IsA("IntValue") then
+			tokens.Value = profile.tokens
+		end
+	end
+	for _, callback in onChanged do
+		task.spawn(callback, player)
+	end
+end
+
+function Data.save(player: Player)
+	local profile = profiles[player]
+	local ds = store
+	if not profile or not ds or not loadedFromStore[player] then
+		return
+	end
+	local ok, err = pcall(function()
+		ds:SetAsync("u_" .. tostring(player.UserId), profile)
+	end)
+	if not ok then
+		warn("[Evermall] save failed for", player.Name, err)
+	end
+end
+
+-- Mall Tokens earned through play get the VIP and Premium multipliers.
+function Data.reward(player: Player, base: number): number
+	local profile = profiles[player]
+	if not profile then
+		return 0
+	end
+	local amount = base
+	if Data.ownsPass(player, "VIP") then
+		amount *= Config.REWARD.vipMultiplier
+	end
+	if player.MembershipType == Enum.MembershipType.Premium then
+		amount *= Config.REWARD.premiumMultiplier
+	end
+	amount = math.floor(amount + 0.5)
+	profile.tokens += amount
+	Data.sync(player)
+	return amount
+end
+
+local function refreshPasses(player: Player)
+	local cache: { [string]: boolean } = {}
+	for key, pass in Config.Passes do
+		if pass.id > 0 then
+			local ok, owns = pcall(function()
+				return MarketplaceService:UserOwnsGamePassAsync(player.UserId, pass.id)
+			end)
+			cache[key] = ok and owns == true
+		end
+	end
+	passCache[player] = cache
+end
+
+local function unlockEarned(player: Player, profile: Profile)
+	for _, title in Config.Titles do
+		if title.cost == -2 and profile.escapes >= title.need then
+			profile.owned[title.id] = true
+		end
+	end
+	if Data.ownsPass(player, "VIP") then
+		for _, beam in Config.Beams do
+			if beam.cost == -1 then
+				profile.owned[beam.id] = true
+			end
+		end
+		for _, title in Config.Titles do
+			if title.cost == -1 then
+				profile.owned[title.id] = true
+			end
+		end
+	end
+end
+
+function Data.recordEscape(player: Player)
+	local profile = profiles[player]
+	if profile then
+		profile.escapes += 1
+		unlockEarned(player, profile)
+		Data.sync(player)
+	end
+end
+
+-- Returns a message for the player if they earned a daily reward.
+function Data.load(player: Player): string?
+	local profile = defaultProfile()
+	local ds = store
+	local loaded = false
+	if ds then
+		for attempt = 1, 3 do
+			local ok, raw = pcall(function()
+				return ds:GetAsync("u_" .. tostring(player.UserId))
+			end)
+			if ok then
+				profile = sanitize(raw)
+				loaded = true
+				break
+			end
+			task.wait(attempt)
+		end
+		if not loaded then
+			warn("[Evermall] could not load data for", player.Name, "- playing without saving")
+		end
+	end
+	if not player:IsDescendantOf(Players) then
+		return nil
+	end
+	profiles[player] = profile
+	loadedFromStore[player] = loaded
+	refreshPasses(player)
+	unlockEarned(player, profile)
+
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	local escapes = Instance.new("IntValue")
+	escapes.Name = "Escapes"
+	escapes.Parent = stats
+	local tokens = Instance.new("IntValue")
+	tokens.Name = "Tokens"
+	tokens.Parent = stats
+	stats.Parent = player
+
+	-- Daily reward with a streak.
+	local message: string? = nil
+	local today = math.floor(os.time() / 86400)
+	if today > profile.lastDay then
+		profile.streak = if today == profile.lastDay + 1 then profile.streak + 1 else 1
+		profile.lastDay = today
+		local base = Config.REWARD.dailyBase + Config.REWARD.dailyStreakBonus * math.min(profile.streak - 1, 6)
+		local got = Data.reward(player, base)
+		message = string.format("Welcome back. Day %d: +%d Mall Tokens.", profile.streak, got)
+	end
+	Data.sync(player)
+	return message
+end
+
+function Data.unload(player: Player)
+	Data.save(player)
+	profiles[player] = nil
+	loadedFromStore[player] = nil
+	passCache[player] = nil
+end
+
+-- Spend Mall Tokens on a cosmetic. Returns a message to show the player.
+function Data.buyCosmetic(player: Player, id: string): string
+	local profile = profiles[player]
+	if not profile then
+		return "Your data is still loading."
+	end
+	if profile.owned[id] then
+		return "You already own that."
+	end
+	local cost: number? = nil
+	for _, beam in Config.Beams do
+		if beam.id == id then
+			cost = beam.cost
+		end
+	end
+	for _, title in Config.Titles do
+		if title.id == id then
+			cost = title.cost
+		end
+	end
+	if not cost then
+		return "That is not for sale."
+	elseif cost == -1 then
+		return "That comes with the Lifetime Member pass."
+	elseif cost == -2 then
+		return "That one is earned by escaping."
+	elseif profile.tokens < cost then
+		return "Not enough Mall Tokens."
+	end
+	profile.tokens -= cost
+	profile.owned[id] = true
+	Data.sync(player)
+	return "Purchased."
+end
+
+function Data.equip(player: Player, id: string): boolean
+	local profile = profiles[player]
+	if not profile or not profile.owned[id] then
+		return false
+	end
+	if string.sub(id, 1, 5) == "beam_" then
+		profile.beam = id
+	elseif string.sub(id, 1, 6) == "title_" then
+		profile.title = id
+	else
+		return false
+	end
+	Data.sync(player)
+	return true
+end
+
+function Data.buyReviveWithTokens(player: Player): string
+	local profile = profiles[player]
+	if not profile then
+		return "Your data is still loading."
+	end
+	if profile.tokens < Config.REVIVE_TOKEN_COST then
+		return "Not enough Mall Tokens."
+	end
+	profile.tokens -= Config.REVIVE_TOKEN_COST
+	profile.revives += 1
+	Data.sync(player)
+	return "Wake-Up Token added."
+end
+
+function Data.spendRevive(player: Player): boolean
+	local profile = profiles[player]
+	if not profile or profile.revives < 1 then
+		return false
+	end
+	profile.revives -= 1
+	Data.sync(player)
+	return true
+end
+
+function Data.promptProduct(player: Player, key: string): string?
+	local product = Config.Products[key]
+	if not product then
+		return "Unknown product."
+	end
+	if product.id <= 0 then
+		return "Coming soon: this product has no ID yet (see Config)."
+	end
+	MarketplaceService:PromptProductPurchase(player, product.id)
+	return nil
+end
+
+function Data.promptPass(player: Player, key: string): string?
+	local pass = Config.Passes[key]
+	if not pass then
+		return "Unknown pass."
+	end
+	if pass.id <= 0 then
+		return "Coming soon: this pass has no ID yet (see Config)."
+	end
+	if Data.ownsPass(player, key) then
+		return "You already own that pass."
+	end
+	MarketplaceService:PromptGamePassPurchase(player, pass.id)
+	return nil
+end
+
+function Data.init()
+	-- Developer products. Roblox calls this for every purchase and will call it
+	-- again later if we do not answer PurchaseGranted, so it must be idempotent.
+	MarketplaceService.ProcessReceipt = function(info: { [string]: any }): Enum.ProductPurchaseDecision
+		local player = Players:GetPlayerByUserId(info.PlayerId)
+		local profile = if player then profiles[player] else nil
+		if not player or not profile then
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+		local purchaseId = tostring(info.PurchaseId)
+		if table.find(profile.receipts, purchaseId) then
+			return Enum.ProductPurchaseDecision.PurchaseGranted
+		end
+		for _, product in Config.Products do
+			if product.id > 0 and product.id == info.ProductId then
+				profile.tokens += product.tokens
+				profile.revives += product.revives
+				table.insert(profile.receipts, purchaseId)
+				while #profile.receipts > 40 do
+					table.remove(profile.receipts, 1)
+				end
+				Data.sync(player)
+				Data.save(player)
+				return Enum.ProductPurchaseDecision.PurchaseGranted
+			end
+		end
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+
+	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Player, passId: number, purchased: boolean)
+		if not purchased then
+			return
+		end
+		for key, pass in Config.Passes do
+			if pass.id == passId then
+				local cache = passCache[player] or {}
+				cache[key] = true
+				passCache[player] = cache
+				local profile = profiles[player]
+				if profile then
+					unlockEarned(player, profile)
+				end
+				Data.sync(player)
+			end
+		end
+	end)
+
+	-- Autosave, and save everyone when the server shuts down.
+	task.spawn(function()
+		while true do
+			task.wait(120)
+			for _, player in Players:GetPlayers() do
+				Data.save(player)
+			end
+		end
+	end)
+	game:BindToClose(function()
+		for _, player in Players:GetPlayers() do
+			Data.save(player)
+		end
+	end)
+end
+
+return Data
+]]></ProtectedString>
+</Properties>
+</Item>
+<Item class="ModuleScript" referent="RBX00000011">
+<Properties>
+<string name="Name">Lobby</string>
+<ProtectedString name="Source"><![CDATA[--!strict
+-- The lobby: a parking lot outside the mall at night. Players spawn here, shop
+-- here, and fall asleep here. It is built once and never regenerated.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Build = require(script.Parent:WaitForChild("Build"))
+
+local Lobby = {}
+
+export type Built = {
+	spawn: Vector3,
+	doors: ProximityPrompt,
+	status: TextLabel,
+}
+
+function Lobby.build(): Built
+	local c = Config.LOBBY_CENTER
+	local folder = Instance.new("Folder")
+	folder.Name = "ParkingLot"
+
+	-- Night lighting for the whole experience. The mall is lit by its own lamps.
+	Lighting.ClockTime = 0
+	Lighting.Brightness = 0.4
+	Lighting.Ambient = Color3.fromRGB(22, 24, 32)
+	Lighting.OutdoorAmbient = Color3.fromRGB(16, 18, 26)
+	Lighting.FogColor = Color3.fromRGB(6, 7, 11)
+	Lighting.FogStart = 30
+	Lighting.FogEnd = 260
+	Lighting.GlobalShadows = true
+	Lighting.EnvironmentDiffuseScale = 0
+	Lighting.EnvironmentSpecularScale = 0
+
+	local asphalt = Color3.fromRGB(34, 35, 40)
+	Build.block(folder, "Asphalt", Vector3.new(240, 2, 160), CFrame.new(c + Vector3.new(0, -1, 0)), asphalt, Enum.Material.Asphalt)
+
+	-- Parking bays and a few cars.
+	for i = -5, 5 do
+		Build.block(folder, "BayLine", Vector3.new(0.5, 0.1, 16), CFrame.new(c + Vector3.new(i * 12, 0.05, -40)), Color3.fromRGB(190, 190, 180))
+	end
+	local carColors = { Color3.fromRGB(110, 40, 40), Color3.fromRGB(50, 70, 110), Color3.fromRGB(150, 150, 140), Color3.fromRGB(40, 80, 60) }
+	for i, bay in { -4, -1, 2, 4 } do
+		local base = c + Vector3.new(bay * 12 + 6, 0, -40)
+		Build.block(folder, "CarBody", Vector3.new(7, 2.4, 13), CFrame.new(base + Vector3.new(0, 2, 0)), carColors[i], Enum.Material.Metal)
+		Build.block(folder, "CarCabin", Vector3.new(6.4, 2, 7), CFrame.new(base + Vector3.new(0, 4.2, 0.5)), Color3.fromRGB(20, 24, 30), Enum.Material.Glass)
+	end
+
+	-- Lamp posts.
+	for _, x in { -80, 0, 80 } do
+		for _, z in { -55, -5 } do
+			local base = c + Vector3.new(x, 0, z)
+			Build.block(folder, "LampPost", Vector3.new(0.8, 22, 0.8), CFrame.new(base + Vector3.new(0, 11, 0)), Color3.fromRGB(50, 50, 54), Enum.Material.Metal)
+			local head = Build.neon(folder, "LampHead", Vector3.new(4, 0.6, 2), CFrame.new(base + Vector3.new(0, 22, 0)), Color3.fromRGB(255, 190, 110))
+			Build.light(head, Color3.fromRGB(255, 190, 110), 1.6, 60, false)
+		end
+	end
+
+	-- The mall's front.
+	local facadeZ = 40
+	Build.block(folder, "Facade", Vector3.new(240, 44, 4), CFrame.new(c + Vector3.new(0, 22, facadeZ + 2)), Color3.fromRGB(150, 144, 134), Enum.Material.Concrete)
+	local outward = Vector3.new(0, 0, -1)
+	local sign = Build.block(folder, "MallSign", Vector3.new(90, 12, 0.6), Build.facing(c + Vector3.new(0, 32, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	Build.label(sign, Enum.NormalId.Front, Config.GAME_NAME, Color3.fromRGB(255, 120, 170), nil)
+	Build.light(sign, Color3.fromRGB(255, 120, 170), 1.2, 60, false)
+
+	local status = Build.block(folder, "StatusBoard", Vector3.new(44, 4, 0.6), Build.facing(c + Vector3.new(0, 19, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	local statusLabel = Build.label(status, Enum.NormalId.Front, "DOORS OPEN SOON", Color3.fromRGB(240, 236, 220), nil)
+
+	local doors = Build.block(folder, "Doors", Vector3.new(24, 14, 0.8), Build.facing(c + Vector3.new(0, 7, facadeZ - 0.2), outward), Color3.fromRGB(120, 180, 200), Enum.Material.Glass)
+	doors.Transparency = 0.35
+	Build.light(doors, Color3.fromRGB(190, 230, 255), 1.2, 36, false)
+	local prompt = Build.prompt(doors, "Fall asleep", "Join the dream in progress", 0.6, 16)
+	prompt.Enabled = false
+
+	local hint = Build.block(folder, "ShopHint", Vector3.new(20, 5, 0.6), Build.facing(c + Vector3.new(-34, 6, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	Build.label(hint, Enum.NormalId.Front, "MEMBER SERVICES\nopen SHOP (top right) or press B", Color3.fromRGB(255, 214, 70), nil)
+	Build.light(hint, Color3.fromRGB(255, 214, 70), 0.8, 20, false)
+
+	local how = Build.block(folder, "HowTo", Vector3.new(26, 9, 0.6), Build.facing(c + Vector3.new(38, 7, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	Build.label(
+		how,
+		Enum.NormalId.Front,
+		"HOW TO WAKE UP\n1  Collect 3 loyalty stamps\n2  Reach the EXIT before closing\n3  Do not let the Night Manager help you\nF = flashlight",
+		Color3.fromRGB(240, 236, 220),
+		nil
+	)
+	Build.light(how, Color3.fromRGB(240, 236, 220), 0.7, 22, false)
+
+	local spawnPos = c + Vector3.new(0, 0, -10)
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Name = "LobbySpawn"
+	spawn.Anchored = true
+	spawn.Neutral = true
+	spawn.Duration = 0
+	spawn.Transparency = 1
+	spawn.CanCollide = false
+	spawn.Size = Vector3.new(24, 1, 16)
+	spawn.CFrame = CFrame.new(spawnPos + Vector3.new(0, 0.5, 0))
+	spawn.Parent = folder
+
+	folder.Parent = workspace
+	return { spawn = spawnPos, doors = prompt, status = statusLabel }
+end
+
+return Lobby
+]]></ProtectedString>
+</Properties>
+</Item>
+<Item class="Script" referent="RBX00000012">
+<Properties>
+<string name="Name">Main</string>
+<ProtectedString name="Source"><![CDATA[--!strict
+-- EVERMALL server: lobby, round loop, puzzles and player handling.
+--
+-- A round is one "dream": the mall is generated, players are dropped in the
+-- atrium, and they need three loyalty stamps to open the exit before closing
+-- time while the Night Manager walks the floor.
+--   Stamp 1  Pleasant Goods: put the three riddle items in the cart, check out
+--   Stamp 2  Security: read four sale tags in the directory's order, enter the code
+--   Stamp 3  Maintenance: find three fuses and fit them to the main breaker
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Layout = require(Shared:WaitForChild("Layout"))
+local Data = require(script.Parent:WaitForChild("Data"))
+local Lobby = require(script.Parent:WaitForChild("Lobby"))
+local Mall = require(script.Parent:WaitForChild("Mall"))
+local Manager = require(script.Parent:WaitForChild("Manager"))
+
+-- Build the lobby before anything can yield, so the first player has a spawn.
+local lobby = Lobby.build()
+
+-- Shared state replicates to every client through attributes on this object.
+local state = Instance.new("Configuration")
+state.Name = "GameState"
+state:SetAttribute("Phase", "Intermission")
+state:SetAttribute("EndsAt", 0)
+state.Parent = ReplicatedStorage
+
+local net = Instance.new("RemoteEvent")
+net.Name = "Net"
+net.Parent = ReplicatedStorage
+
+Data.init()
+
+type Round = {
+	mall: Mall.Built,
+	manager: Manager.Handle,
+	stamps: { boolean },
+	cart: { [string]: boolean },
+	needed: { string },
+	fuses: number,
+	unlocked: boolean,
+	exitOpen: boolean,
+	endsAt: number,
+	entered: { [Player]: boolean },
+	sleeperUsed: { [Player]: boolean },
+	immuneUntil: { [Player]: number },
+	hiding: { [Player]: Mall.Booth },
+	codeCooldown: { [Player]: number },
+	nextShift: number,
+	nextAnnouncement: number,
+	emptySince: number?,
+	anyEscaped: boolean,
+	over: boolean,
+}
+
+local rng = Random.new()
+local round: Round? = nil
+local status: { [Player]: string } = {} -- "Lobby" | "Active" | "Lost" | "Escaped"
+local lastAction: { [Player]: number } = {}
+
+-------------------------------------------------------------------------------
+-- Small helpers
+-------------------------------------------------------------------------------
+local function toast(player: Player?, text: string, tone: string?)
+	if player then
+		net:FireClient(player, "Toast", text, tone)
+	else
+		net:FireAllClients("Toast", text, tone)
+	end
+end
+
+local function setStatus(player: Player, value: string)
+	status[player] = value
+	player:SetAttribute("Status", value)
+end
+
+local function rootOf(player: Player): BasePart?
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+local function flashlightOf(player: Player): SpotLight?
+	local character = player.Character
+	local light = if character then character:FindFirstChild("Flashlight", true) else nil
+	if light and light:IsA("SpotLight") then
+		return light
+	end
+	return nil
+end
+
+local function setFlash(player: Player, on: boolean)
+	local light = flashlightOf(player)
+	if light then
+		light.Enabled = on
+	end
+	player:SetAttribute("FlashOn", on)
+end
+
+local function teleport(player: Player, pos: Vector3, spread: number)
+	local character = player.Character
+	if not character then
+		return
+	end
+	local offset = Vector3.new(rng:NextNumber(-spread, spread), 3.5, rng:NextNumber(-spread, spread))
+	local dest = pos + offset
+	task.spawn(function()
+		pcall(function()
+			player:RequestStreamAroundAsync(dest, 3)
+		end)
+		if player.Character == character and character.Parent then
+			local root = rootOf(player)
+			if root then
+				root.Anchored = false
+				root.AssemblyLinearVelocity = Vector3.zero
+			end
+			character:PivotTo(CFrame.new(dest))
+		end
+	end)
+end
+
+local function leaveBooth(player: Player)
+	local r = round
+	player:SetAttribute("Hidden", false)
+	local root = rootOf(player)
+	if root then
+		root.Anchored = false
+	end
+	if r then
+		local booth = r.hiding[player]
+		if booth then
+			booth.occupant = nil
+			booth.prompt.ActionText = "Hide"
+			r.hiding[player] = nil
+		end
+	end
+end
+
+local function canTarget(player: Player): boolean
+	local r = round
+	if not r or status[player] ~= "Active" then
+		return false
+	end
+	return (r.immuneUntil[player] or 0) < os.clock()
+end
+
+-------------------------------------------------------------------------------
+-- Entering and leaving a dream
+-------------------------------------------------------------------------------
+local function enterDream(player: Player, r: Round)
+	if not player.Character then
+		return
+	end
+	setStatus(player, "Active")
+	r.entered[player] = true
+	r.immuneUntil[player] = os.clock() + Config.MANAGER.reviveImmunity
+	player:SetAttribute("Battery", 100)
+	local profile = Data.get(player)
+	if profile then
+		profile.dreams += 1
+	end
+	net:FireClient(player, "Fade", "You fall asleep in the parking lot.")
+	task.delay(0.8, function()
+		if round == r and status[player] == "Active" then
+			teleport(player, r.mall.spawn, 6)
+		end
+	end)
+end
+
+local function escape(player: Player, r: Round)
+	leaveBooth(player)
+	setStatus(player, "Escaped")
+	setFlash(player, false)
+	r.anyEscaped = true
+	Data.recordEscape(player)
+	local got = Data.reward(player, Config.REWARD.escape)
+	net:FireClient(player, "Fade", "You wake up in your car.")
+	task.delay(0.8, function()
+		teleport(player, lobby.spawn, 6)
+	end)
+	toast(nil, string.format("%s woke up. (+%d Mall Tokens)", player.DisplayName, got), "good")
+end
+
+local function loseShopper(player: Player, r: Round, moveNow: boolean)
+	leaveBooth(player)
+	setFlash(player, false)
+	setStatus(player, "Lost")
+	if moveNow then
+		teleport(player, r.mall.lostInside, 5)
+	end
+	toast(nil, player.DisplayName .. " was helped to Lost & Found.", "bad")
+end
+
+local function onCaught(player: Player)
+	local r = round
+	if not r or r.over or status[player] ~= "Active" then
+		return
+	end
+	net:FireClient(player, "Caught")
+	if Data.ownsPass(player, "LightSleeper") and not r.sleeperUsed[player] then
+		r.sleeperUsed[player] = true
+		r.immuneUntil[player] = os.clock() + Config.MANAGER.reviveImmunity + 2
+		leaveBooth(player)
+		teleport(player, r.mall.spawn, 6)
+		toast(player, "Light Sleeper: you jolt awake back in the atrium.", "good")
+		return
+	end
+	loseShopper(player, r, true)
+end
+
+local function useRevive(player: Player)
+	local r = round
+	if not r or r.over or status[player] ~= "Lost" then
+		return
+	end
+	if not player.Character then
+		return
+	end
+	if not Data.spendRevive(player) then
+		toast(player, "No Wake-Up Tokens left. Open the shop to get more.", "bad")
+		return
+	end
+	setStatus(player, "Active")
+	r.immuneUntil[player] = os.clock() + Config.MANAGER.reviveImmunity
+	teleport(player, r.mall.spawn, 6)
+	toast(nil, player.DisplayName .. " used a Wake-Up Token.", "good")
+end
+
+-------------------------------------------------------------------------------
+-- Objectives
+-------------------------------------------------------------------------------
+local function openExit(r: Round)
+	r.exitOpen = true
+	state:SetAttribute("ExitOpen", true)
+	local door = r.mall.exitDoor
+	door.CanCollide = false
+	r.mall.exitLabel.Text = "OPEN"
+	TweenService:Create(door, TweenInfo.new(2), { Transparency = 0.92 }):Play()
+	r.manager.setBoost(true)
+	toast(nil, "All three stamps. The EXIT is open. The Night Manager has noticed.", "good")
+end
+
+local function awardStamp(r: Round, index: number, text: string)
+	if r.stamps[index] then
+		return
+	end
+	r.stamps[index] = true
+	state:SetAttribute("Stamp" .. tostring(index), true)
+	for player, value in status do
+		if value == "Active" then
+			Data.reward(player, Config.REWARD.stamp)
+		end
+	end
+	net:FireAllClients("Stamp", index)
+	toast(nil, text, "good")
+	if r.stamps[1] and r.stamps[2] and r.stamps[3] then
+		openExit(r)
+	end
+end
+
+local function setProductVisible(product: Mall.Product, visible: boolean)
+	product.part.Transparency = if visible then 0 else 1
+	product.part.CanCollide = visible
+	product.prompt.Enabled = visible
+	for _, child in product.part:GetChildren() do
+		if child:IsA("SurfaceGui") then
+			child.Enabled = visible
+		end
+	end
+end
+
+local function publishCart(r: Round)
+	local names: { string } = {}
+	for name in r.cart do
+		table.insert(names, name)
+	end
+	table.sort(names)
+	state:SetAttribute("Cart", table.concat(names, ", "))
+end
+
+local function checkout(player: Player, r: Round, registerPos: Vector3)
+	if r.stamps[1] then
+		toast(player, "This register is closed.")
+		return
+	end
+	local count, correct = 0, 0
+	for name in r.cart do
+		count += 1
+		if table.find(r.needed, name) then
+			correct += 1
+		end
+	end
+	if count == 0 then
+		toast(player, "The cart is empty. Read the shopping list.")
+		return
+	end
+	if count == #r.needed and correct == #r.needed then
+		awardStamp(r, 1, "Pleasant Goods thanks you. Stamp 1: groceries.")
+		return
+	end
+	r.cart = {}
+	publishCart(r)
+	for _, product in r.mall.products do
+		setProductVisible(product, true)
+	end
+	r.manager.alert(registerPos)
+	toast(nil, string.format("%d of %d items were on the list. Everything was restocked, loudly.", correct, count), "bad")
+end
+
+local function submitCode(player: Player, code: string)
+	local r = round
+	if not r or r.over or status[player] ~= "Active" or r.unlocked then
+		return
+	end
+	if not string.match(code, "^%d%d%d%d$") then
+		return
+	end
+	local root = rootOf(player)
+	if not root or (root.Position - r.mall.keypadPos).Magnitude > 18 then
+		return
+	end
+	local now = os.clock()
+	if (r.codeCooldown[player] or 0) > now then
+		return
+	end
+	r.codeCooldown[player] = now + 3
+	if code == r.mall.code then
+		r.unlocked = true
+		local door = r.mall.securityDoor
+		door.CanCollide = false
+		TweenService:Create(door, TweenInfo.new(1.2), { Transparency = 1 }):Play()
+		r.mall.keypad.Enabled = false
+		toast(nil, "The security office unlocks. The stamp is on the desk.", "good")
+	else
+		r.manager.alert(r.mall.keypadPos)
+		toast(nil, "Wrong code at Mall Security. An alarm rings somewhere.", "bad")
+	end
+end
+
+-------------------------------------------------------------------------------
+-- The mall rearranging itself
+-------------------------------------------------------------------------------
+local function applyGates(r: Round, closed: { [string]: boolean }, instant: boolean)
+	for edge, shutter in r.mall.shutters do
+		local goal = if closed[edge] then shutter.closed else shutter.open
+		if instant then
+			shutter.part.CFrame = goal
+		else
+			TweenService:Create(shutter.part, TweenInfo.new(2.5, Enum.EasingStyle.Quad), { CFrame = goal }):Play()
+		end
+	end
+	r.manager.setClosed(closed)
+end
+
+local function shift(r: Round)
+	net:FireAllClients("Shift")
+	task.delay(1.2, function()
+		if round ~= r or r.over then
+			return
+		end
+		applyGates(r, Layout.pickClosedGates(r.mall.layout, rng :: any, Config.CLOSED_GATES), false)
+
+		-- Mannequins change places and turn to whoever is nearest.
+		local shoppers: { Vector3 } = {}
+		for player, value in status do
+			local root = rootOf(player)
+			if value == "Active" and root then
+				table.insert(shoppers, root.Position)
+			end
+		end
+		for _, m in r.mall.mannequins do
+			local spot = m.spots[rng:NextInteger(1, #m.spots)]
+			local nearest: Vector3? = nil
+			local best = math.huge
+			for _, p in shoppers do
+				local d = (p - spot.Position).Magnitude
+				if d < best then
+					best = d
+					nearest = p
+				end
+			end
+			if nearest and best > 2 then
+				m.model:PivotTo(CFrame.lookAt(spot.Position, Vector3.new(nearest.X, spot.Position.Y, nearest.Z)))
+			else
+				m.model:PivotTo(spot)
+			end
+		end
+	end)
+end
+
+-------------------------------------------------------------------------------
+-- Starting a round: build the mall and wire up everything in it
+-------------------------------------------------------------------------------
+local function startRound(): Round
+	local mall = Mall.build(rng:NextInteger(1, 2000000000))
+	local manager = Manager.spawn(mall, "4,0", canTarget, onCaught)
+
+	local names: { string } = {}
+	for _, item in Config.Groceries do
+		table.insert(names, item.name)
+	end
+	Layout.shuffle(names, rng :: any)
+	local needed = { names[1], names[2], names[3] }
+	local riddles: { string } = {}
+	for _, item in Config.Groceries do
+		if table.find(needed, item.name) then
+			table.insert(riddles, item.riddle)
+		end
+	end
+	Layout.shuffle(riddles, rng :: any)
+
+	local now = workspace:GetServerTimeNow()
+	local r: Round = {
+		mall = mall,
+		manager = manager,
+		stamps = { false, false, false },
+		cart = {},
+		needed = needed,
+		fuses = 0,
+		unlocked = false,
+		exitOpen = false,
+		endsAt = now + Config.ROUND_LENGTH,
+		entered = {},
+		sleeperUsed = {},
+		immuneUntil = {},
+		hiding = {},
+		codeCooldown = {},
+		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX),
+		nextAnnouncement = now + 40,
+		emptySince = nil,
+		anyEscaped = false,
+		over = false,
+	}
+	round = r
+
+	state:SetAttribute("Stamp1", false)
+	state:SetAttribute("Stamp2", false)
+	state:SetAttribute("Stamp3", false)
+	state:SetAttribute("Fuses", 0)
+	state:SetAttribute("ExitOpen", false)
+	state:SetAttribute("Cart", "")
+	state:SetAttribute("List", table.concat(riddles, "\n"))
+	state:SetAttribute("EndsAt", r.endsAt)
+	state:SetAttribute("Phase", "Dream")
+
+	local function active(player: Player): boolean
+		return round == r and not r.over and status[player] == "Active"
+	end
+
+	-- Stamp 1: groceries
+	for _, product in mall.products do
+		product.prompt.Triggered:Connect(function(player: Player)
+			if not active(player) or r.stamps[1] then
+				return
+			end
+			r.cart[product.name] = true
+			setProductVisible(product, false)
+			publishCart(r)
+			toast(nil, product.name .. " is in the cart.")
+		end)
+	end
+	for _, register in mall.registers do
+		register.Triggered:Connect(function(player: Player)
+			if active(player) then
+				local parent = register.Parent
+				local pos = if parent and parent:IsA("BasePart") then parent.Position else mall.spawn
+				checkout(player, r, pos)
+			end
+		end)
+	end
+
+	-- Stamp 2: security code
+	mall.keypad.Triggered:Connect(function(player: Player)
+		if active(player) and not r.unlocked then
+			net:FireClient(player, "Keypad")
+		end
+	end)
+	mall.stampDesk.Triggered:Connect(function(player: Player)
+		if active(player) and r.unlocked then
+			awardStamp(r, 2, "Stamp 2: security. Someone has been watching the cameras.")
+		end
+	end)
+
+	-- Stamp 3: fuses
+	for _, fuse in mall.fuses do
+		fuse.Triggered:Connect(function(player: Player)
+			if not active(player) then
+				return
+			end
+			local item = fuse.Parent
+			if item then
+				item:Destroy()
+			end
+			r.fuses += 1
+			state:SetAttribute("Fuses", r.fuses)
+			mall.breakerLabel.Text = string.format("MAIN BREAKER\n%d / 3 FUSES", math.min(r.fuses, 3))
+			toast(nil, string.format("%s found a fuse (%d of 3).", player.DisplayName, r.fuses))
+		end)
+	end
+	mall.breaker.Triggered:Connect(function(player: Player)
+		if not active(player) or r.stamps[3] then
+			return
+		end
+		if r.fuses >= 3 then
+			mall.breakerLabel.Text = "MAIN BREAKER\nONLINE"
+			awardStamp(r, 3, "Stamp 3: maintenance. Somewhere, an escalator starts moving.")
+		else
+			toast(player, string.format("The breaker needs 3 fuses. The team has %d.", r.fuses))
+		end
+	end)
+
+	-- Batteries
+	for _, battery in mall.batteries do
+		battery.Triggered:Connect(function(player: Player)
+			if not active(player) then
+				return
+			end
+			local item = battery.Parent
+			if item then
+				item:Destroy()
+			end
+			local level = player:GetAttribute("Battery")
+			local current = if type(level) == "number" then level else 0
+			player:SetAttribute("Battery", math.min(100, current + Config.BATTERY_PICKUP))
+			toast(player, "Battery topped up.", "good")
+		end)
+	end
+
+	-- Hiding booths
+	for _, booth in mall.booths do
+		booth.prompt.Triggered:Connect(function(player: Player)
+			if not active(player) then
+				return
+			end
+			if r.hiding[player] == booth then
+				leaveBooth(player)
+				local character = player.Character
+				if character then
+					character:PivotTo(booth.outside)
+				end
+				return
+			end
+			if booth.occupant or r.hiding[player] then
+				toast(player, "Someone is already in there.")
+				return
+			end
+			local root = rootOf(player)
+			local character = player.Character
+			if not root or not character then
+				return
+			end
+			if r.manager.isHunting(player) and (r.manager.position() - root.Position).Magnitude < 30 then
+				toast(player, "It watched you walk up to the booth.", "bad")
+				return
+			end
+			booth.occupant = player
+			r.hiding[player] = booth
+			booth.prompt.ActionText = "Step out"
+			setFlash(player, false)
+			character:PivotTo(booth.inside)
+			root.Anchored = true
+			player:SetAttribute("Hidden", true)
+		end)
+	end
+
+	-- Lost and Found
+	mall.lostPrompt.Triggered:Connect(function(player: Player)
+		if not active(player) then
+			return
+		end
+		local freed = 0
+		for other, value in status do
+			if value == "Lost" and other.Character then
+				setStatus(other, "Active")
+				r.immuneUntil[other] = os.clock() + Config.MANAGER.reviveImmunity
+				teleport(other, mall.lostOutside, 4)
+				freed += 1
+			end
+		end
+		if freed > 0 then
+			toast(nil, string.format("%s claimed %d lost shopper%s.", player.DisplayName, freed, if freed == 1 then "" else "s"), "good")
+		else
+			toast(player, "Nobody is waiting in Lost & Found.")
+		end
+	end)
+
+	-- Exit
+	mall.exitTrigger.Touched:Connect(function(hit: BasePart)
+		if round ~= r or r.over or not r.exitOpen then
+			return
+		end
+		local model = hit:FindFirstAncestorOfClass("Model")
+		local player = if model then Players:GetPlayerFromCharacter(model) else nil
+		if player and status[player] == "Active" then
+			escape(player, r)
+		end
+	end)
+
+	applyGates(r, Layout.pickClosedGates(mall.layout, rng :: any, Config.CLOSED_GATES - 1), true)
+
+	for _, player in Players:GetPlayers() do
+		if status[player] == "Lobby" then
+			enterDream(player, r)
+		end
+	end
+	return r
+end
+
+-------------------------------------------------------------------------------
+-- Running and finishing a round
+-------------------------------------------------------------------------------
+-- Returns the reason the round ended, or nil while it is still going.
+local function update(r: Round, dt: number): string?
+	local now = workspace:GetServerTimeNow()
+	state:SetAttribute("ManagerPos", r.manager.position())
+
+	local activeCount, lostCount = 0, 0
+	for player, value in status do
+		if value == "Active" then
+			activeCount += 1
+			if player:GetAttribute("FlashOn") then
+				local level = player:GetAttribute("Battery")
+				local current = if type(level) == "number" then level else 0
+				current = math.max(0, current - dt * 100 / Config.BATTERY_SECONDS)
+				player:SetAttribute("Battery", current)
+				if current <= 0 then
+					setFlash(player, false)
+					toast(player, "Your flashlight died. Find a battery.", "bad")
+				end
+			end
+		elseif value == "Lost" then
+			lostCount += 1
+		end
+	end
+
+	if now >= r.endsAt then
+		return "closed"
+	end
+	if activeCount == 0 then
+		if lostCount == 0 then
+			-- Nobody is inside. If nobody has come in yet, hold the doors for a bit.
+			local started = r.endsAt - Config.ROUND_LENGTH
+			if next(r.entered) == nil and now - started < 30 then
+				return nil
+			end
+			return if r.anyEscaped then "escaped" else "empty"
+		end
+		local since = r.emptySince or now
+		r.emptySince = since
+		state:SetAttribute("GraceEndsAt", since + Config.EMPTY_GRACE)
+		if now - since >= Config.EMPTY_GRACE then
+			return if r.anyEscaped then "escaped" else "lost"
+		end
+	else
+		if r.emptySince then
+			r.emptySince = nil
+			state:SetAttribute("GraceEndsAt", 0)
+		end
+	end
+
+	if now >= r.nextShift then
+		r.nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX)
+		shift(r)
+	end
+	if now >= r.nextAnnouncement then
+		r.nextAnnouncement = now + rng:NextNumber(45, 80)
+		toast(nil, Config.Announcements[rng:NextInteger(1, #Config.Announcements)], "pa")
+	end
+	return nil
+end
+
+local function finish(r: Round, reason: string)
+	r.over = true
+	local message = "The dream ends."
+	if reason == "closed" then
+		message = "The mall is closed. Everyone still inside stays inside."
+	elseif reason == "lost" then
+		message = "Everyone is in Lost & Found. Nobody came to claim you."
+	elseif reason == "escaped" then
+		message = "The dream ends. Some of you woke up."
+	end
+	state:SetAttribute("Phase", "Results")
+	state:SetAttribute("GraceEndsAt", 0)
+	toast(nil, message, if reason == "escaped" then "good" else "bad")
+
+	for _, player in Players:GetPlayers() do
+		local value = status[player]
+		if value == "Active" or value == "Lost" then
+			leaveBooth(player)
+			setFlash(player, false)
+			Data.reward(player, Config.REWARD.consolation)
+			net:FireClient(player, "Fade", "You wake up in your car. Mostly.")
+		end
+	end
+	task.wait(0.8)
+	for _, player in Players:GetPlayers() do
+		local value = status[player]
+		if value == "Active" or value == "Lost" then
+			teleport(player, lobby.spawn, 6)
+		end
+		setStatus(player, "Lobby")
+	end
+	task.wait(1.5)
+	r.manager.destroy()
+	r.mall.folder:Destroy()
+	round = nil
+	for _, player in Players:GetPlayers() do
+		task.spawn(Data.save, player)
+	end
+end
+
+-------------------------------------------------------------------------------
+-- Players
+-------------------------------------------------------------------------------
+local function refreshLook(player: Player)
+	local light = flashlightOf(player)
+	if light then
+		light.Color = Data.beamColor(player)
+	end
+	local character = player.Character
+	local label = if character then character:FindFirstChild("TitleText", true) else nil
+	if label and label:IsA("TextLabel") then
+		label.Text = Data.titleText(player)
+		label.TextColor3 = if Data.ownsPass(player, "VIP") then Color3.fromRGB(255, 205, 90) else Color3.fromRGB(230, 230, 230)
+	end
+end
+Data.onChanged(refreshLook)
+
+local function onCharacter(player: Player, character: Model)
+	local root = character:WaitForChild("HumanoidRootPart", 10)
+	local head = character:WaitForChild("Head", 10)
+	local humanoid = character:WaitForChild("Humanoid", 10)
+	if not (root and root:IsA("BasePart") and head and head:IsA("BasePart") and humanoid and humanoid:IsA("Humanoid")) then
+		return
+	end
+
+	-- Flashlight, held a little in front of the chest so the body does not shadow it.
+	local mount = Instance.new("Attachment")
+	mount.Name = "FlashlightMount"
+	mount.Position = Vector3.new(0, 1.2, -1.4)
+	mount.Parent = root
+	local light = Instance.new("SpotLight")
+	light.Name = "Flashlight"
+	light.Face = Enum.NormalId.Front
+	light.Angle = 70
+	light.Range = 60
+	light.Brightness = 3
+	light.Shadows = true
+	light.Enabled = false
+	light.Parent = mount
+	player:SetAttribute("FlashOn", false)
+	player:SetAttribute("Hidden", false)
+
+	-- Title over the head.
+	local board = Instance.new("BillboardGui")
+	board.Name = "Title"
+	board.Size = UDim2.fromScale(7, 0.9)
+	board.StudsOffset = Vector3.new(0, 2.4, 0)
+	board.MaxDistance = 60
+	board.Adornee = head
+	board.Parent = head
+	local label = Instance.new("TextLabel")
+	label.Name = "TitleText"
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.TextScaled = true
+	label.Font = Enum.Font.GothamMedium
+	label.TextStrokeTransparency = 0.5
+	label.Text = ""
+	label.Parent = board
+	refreshLook(player)
+
+	humanoid.Died:Connect(function()
+		local r = round
+		if r and not r.over and status[player] == "Active" then
+			loseShopper(player, r, false)
+		end
+	end)
+
+	-- Anyone who respawns while lost goes back to Lost & Found.
+	task.wait(0.2)
+	local r = round
+	if r and not r.over and status[player] == "Lost" then
+		teleport(player, r.mall.lostInside, 5)
+	end
+end
+
+local function onPlayer(player: Player)
+	setStatus(player, "Lobby")
+	player:SetAttribute("Battery", 100)
+	player.CharacterAdded:Connect(function(character: Model)
+		onCharacter(player, character)
+	end)
+	local existing = player.Character
+	if existing then
+		task.spawn(onCharacter, player, existing)
+	end
+	local daily = Data.load(player)
+	refreshLook(player)
+	if daily then
+		task.delay(4, function()
+			if player.Parent then
+				toast(player, daily, "good")
+			end
+		end)
+	end
+end
+
+Players.PlayerAdded:Connect(onPlayer)
+for _, player in Players:GetPlayers() do
+	task.spawn(onPlayer, player)
+end
+
+Players.PlayerRemoving:Connect(function(player: Player)
+	leaveBooth(player)
+	local r = round
+	if r then
+		r.entered[player] = nil
+		r.sleeperUsed[player] = nil
+		r.immuneUntil[player] = nil
+		r.codeCooldown[player] = nil
+	end
+	status[player] = nil
+	lastAction[player] = nil
+	Data.unload(player)
+end)
+
+-- Walking into the mall doors joins a dream that is already running.
+lobby.doors.Triggered:Connect(function(player: Player)
+	local r = round
+	if not r or r.over then
+		toast(player, "The doors are locked. Wait for the next dream.")
+		return
+	end
+	if status[player] ~= "Lobby" then
+		return
+	end
+	if r.entered[player] then
+		toast(player, "You already left this dream. Wait for the next one.")
+		return
+	end
+	if r.endsAt - workspace:GetServerTimeNow() < Config.LATE_JOIN_CUTOFF then
+		toast(player, "The mall is about to close. Wait for the next dream.")
+		return
+	end
+	enterDream(player, r)
+end)
+
+-------------------------------------------------------------------------------
+-- Requests from clients. Everything is validated; nothing here trusts the client.
+-------------------------------------------------------------------------------
+net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
+	if type(kind) ~= "string" then
+		return
+	end
+	local now = os.clock()
+	if now - (lastAction[player] or 0) < 0.12 then
+		return
+	end
+	lastAction[player] = now
+
+	if kind == "Flash" then
+		local light = flashlightOf(player)
+		if not light or player:GetAttribute("Hidden") then
+			return
+		end
+		local turnOn = not light.Enabled
+		local level = player:GetAttribute("Battery")
+		if turnOn and status[player] == "Active" and type(level) == "number" and level <= 0 then
+			toast(player, "The battery is dead. Find another.", "bad")
+			return
+		end
+		setFlash(player, turnOn)
+	elseif kind == "Revive" then
+		useRevive(player)
+	elseif kind == "ReviveTokens" then
+		toast(player, Data.buyReviveWithTokens(player))
+	elseif type(arg) == "string" and #arg <= 40 then
+		if kind == "Code" then
+			submitCode(player, arg)
+		elseif kind == "Buy" then
+			toast(player, Data.buyCosmetic(player, arg))
+		elseif kind == "Equip" then
+			Data.equip(player, arg)
+		elseif kind == "Product" then
+			local problem = Data.promptProduct(player, arg)
+			if problem then
+				toast(player, problem)
+			end
+		elseif kind == "Pass" then
+			local problem = Data.promptPass(player, arg)
+			if problem then
+				toast(player, problem)
+			end
+		end
+	end
+end)
+
+-------------------------------------------------------------------------------
+-- The loop: intermission in the parking lot, then a dream, forever.
+-------------------------------------------------------------------------------
+while true do
+	state:SetAttribute("Phase", "Intermission")
+	lobby.doors.Enabled = false
+	lobby.status.Text = "WAITING FOR SHOPPERS"
+	while #Players:GetPlayers() == 0 do
+		task.wait(1)
+	end
+
+	local opensAt = workspace:GetServerTimeNow() + Config.INTERMISSION
+	state:SetAttribute("EndsAt", opensAt)
+	while workspace:GetServerTimeNow() < opensAt do
+		lobby.status.Text = string.format("DOORS OPEN IN %d", math.max(0, math.ceil(opensAt - workspace:GetServerTimeNow())))
+		task.wait(0.5)
+	end
+
+	if #Players:GetPlayers() > 0 then
+		local r = startRound()
+		lobby.status.Text = "DREAM IN PROGRESS · WALK IN TO JOIN"
+		lobby.doors.Enabled = true
+		local reason: string? = nil
+		while reason == nil do
+			task.wait(0.25)
+			reason = update(r, 0.25)
+		end
+		lobby.doors.Enabled = false
+		lobby.status.Text = "CLOSED FOR CLEANING"
+		finish(r, reason or "empty")
+		task.wait(6)
+	end
+end
+]]></ProtectedString>
+</Properties>
+</Item>
+<Item class="ModuleScript" referent="RBX00000013">
+<Properties>
+<string name="Name">Mall</string>
+<ProtectedString name="Source"><![CDATA[--!strict
+-- Builds one dream's mall out of parts, from a Layout. Everything is generated,
+-- so each dream has different stores, doors, puzzle locations and codes.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Layout = require(Shared:WaitForChild("Layout"))
+local Build = require(script.Parent:WaitForChild("Build"))
+
+local Mall = {}
+
+local CELL = Layout.CELL
+local HALF = CELL / 2
+local H = Config.WALL_HEIGHT
+
+export type Booth = { prompt: ProximityPrompt, inside: CFrame, outside: CFrame, occupant: Player? }
+export type Mannequin = { model: Model, spots: { CFrame }, origin: Vector3 }
+export type Product = { name: string, part: Part, prompt: ProximityPrompt }
+export type Shutter = { part: Part, open: CFrame, closed: CFrame }
+export type Built = {
+	folder: Folder,
+	layout: Layout.MallLayout,
+	shutters: { [string]: Shutter },
+	products: { Product },
+	registers: { ProximityPrompt },
+	keypad: ProximityPrompt,
+	keypadPos: Vector3,
+	securityDoor: Part,
+	stampDesk: ProximityPrompt,
+	fuses: { ProximityPrompt },
+	breaker: ProximityPrompt,
+	breakerLabel: TextLabel,
+	batteries: { ProximityPrompt },
+	lostPrompt: ProximityPrompt,
+	lostInside: Vector3,
+	lostOutside: Vector3,
+	exitDoor: Part,
+	exitLabel: TextLabel,
+	exitTrigger: Part,
+	booths: { Booth },
+	mannequins: { Mannequin },
+	spawn: Vector3,
+	code: string,
+}
+
+local CORNERS = {
+	Vector3.new(13, 0, 13),
+	Vector3.new(-13, 0, 13),
+	Vector3.new(13, 0, -13),
+	Vector3.new(-13, 0, -13),
+}
+
+local WALL = Color3.fromRGB(176, 170, 160)
+local CEILING = Color3.fromRGB(38, 38, 42)
+local DARK = Color3.fromRGB(24, 24, 28)
+local FLUORESCENT = Color3.fromRGB(214, 232, 226)
+
+local function originOf(c: Layout.Cell): Vector3
+	local wx, wz = Layout.center(c.x, c.z)
+	return Vector3.new(wx, 0, wz)
+end
+
+-- A frame centred on an edge whose X axis runs along the wall.
+local function wallFrame(mid: Vector3, alongX: boolean): CFrame
+	if alongX then
+		return CFrame.new(mid)
+	end
+	return CFrame.new(mid) * CFrame.Angles(0, math.rad(90), 0)
+end
+
+local function solidWall(parent: Instance, mid: Vector3, alongX: boolean, color: Color3)
+	Build.block(parent, "Wall", Vector3.new(CELL, H, 1), wallFrame(mid, alongX) * CFrame.new(0, H / 2, 0), color)
+end
+
+local function doorway(parent: Instance, mid: Vector3, alongX: boolean, color: Color3, w: number, h: number): CFrame
+	local f = wallFrame(mid, alongX)
+	local side = (CELL - w) / 2
+	Build.block(parent, "Wall", Vector3.new(side, H, 1), f * CFrame.new(-(w + side) / 2, H / 2, 0), color)
+	Build.block(parent, "Wall", Vector3.new(side, H, 1), f * CFrame.new((w + side) / 2, H / 2, 0), color)
+	Build.block(parent, "Lintel", Vector3.new(w, H - h, 1), f * CFrame.new(0, h + (H - h) / 2, 0), color)
+	return f
+end
+
+local function displayTable(parent: Instance, pos: Vector3, accent: Color3, rng: Random)
+	Build.block(parent, "Table", Vector3.new(7, 3, 7), CFrame.new(pos + Vector3.new(0, 1.5, 0)), Color3.fromRGB(62, 52, 46), Enum.Material.Wood)
+	for i = 1, 4 do
+		local s = Vector3.new(rng:NextNumber(1, 2.2), rng:NextNumber(0.8, 2.4), rng:NextNumber(1, 2.2))
+		local off = Vector3.new((i % 2 == 0 and 1.7 or -1.7), 3 + s.Y / 2, (i > 2 and 1.7 or -1.7))
+		local tint = accent:Lerp(Color3.fromHSV(rng:NextNumber(), 0.35, 0.8), 0.45)
+		Build.block(parent, "Merchandise", s, CFrame.new(pos + off) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), tint)
+	end
+end
+
+local function lamp(parent: Instance, pos: Vector3, color: Color3)
+	Build.block(parent, "LampPole", Vector3.new(0.4, 6, 0.4), CFrame.new(pos + Vector3.new(0, 3, 0)), DARK, Enum.Material.Metal)
+	local shade = Build.neon(parent, "LampShade", Vector3.new(2, 1.5, 2), CFrame.new(pos + Vector3.new(0, 6.6, 0)), color)
+	Build.light(shade, color, 0.8, 14, true):SetAttribute("Lit", true)
+end
+
+local function bed(parent: Instance, pos: Vector3, accent: Color3)
+	Build.block(parent, "Mattress", Vector3.new(8, 2, 12), CFrame.new(pos + Vector3.new(0, 1, 0)), Color3.fromRGB(236, 236, 240), Enum.Material.Fabric)
+	Build.block(parent, "Pillow", Vector3.new(5, 0.8, 2.4), CFrame.new(pos + Vector3.new(0, 2.4, -4)), accent, Enum.Material.Fabric)
+end
+
+local function arcadeCabinet(parent: Instance, pos: Vector3, center: Vector3, accent: Color3)
+	local f = CFrame.lookAt(pos, center)
+	Build.block(parent, "Cabinet", Vector3.new(3.5, 7, 3), f * CFrame.new(0, 3.5, 0), DARK)
+	local screen = Build.neon(parent, "Screen", Vector3.new(2.6, 2, 0.2), f * CFrame.new(0, 4.6, -1.55), accent)
+	Build.light(screen, accent, 0.6, 10, true):SetAttribute("Lit", true)
+end
+
+local function mannequin(parent: Instance, cf: CFrame): Model
+	local m = Instance.new("Model")
+	m.Name = "Mannequin"
+	local color = Color3.fromRGB(226, 221, 211)
+	local torso = Build.block(m, "Torso", Vector3.new(2, 2.4, 1), cf * CFrame.new(0, 3.9, 0), color)
+	torso.PivotOffset = CFrame.new(0, -3.9, 0)
+	Build.block(m, "Hips", Vector3.new(1.8, 0.7, 1), cf * CFrame.new(0, 2.45, 0), color)
+	Build.block(m, "LegL", Vector3.new(0.8, 2.2, 0.8), cf * CFrame.new(-0.5, 1.1, 0), color)
+	Build.block(m, "LegR", Vector3.new(0.8, 2.2, 0.8), cf * CFrame.new(0.5, 1.1, 0), color)
+	Build.block(m, "ArmL", Vector3.new(0.6, 2.4, 0.6), cf * CFrame.new(-1.35, 3.9, 0), color)
+	Build.block(m, "ArmR", Vector3.new(0.6, 2.4, 0.6), cf * CFrame.new(1.35, 3.9, 0), color)
+	local head = Build.block(m, "Head", Vector3.new(1.3, 1.3, 1.3), cf * CFrame.new(0, 5.85, 0), color)
+	head.Shape = Enum.PartType.Ball
+	m.PrimaryPart = torso
+	m.Parent = parent
+	return m
+end
+
+local function booth(parent: Instance, pos: Vector3, center: Vector3): Booth
+	local f = CFrame.lookAt(pos, center)
+	local shell = Color3.fromRGB(58, 44, 40)
+	Build.block(parent, "BoothBack", Vector3.new(5, 8, 0.4), f * CFrame.new(0, 4, 2.5), shell)
+	Build.block(parent, "BoothSide", Vector3.new(0.4, 8, 5), f * CFrame.new(-2.5, 4, 0), shell)
+	Build.block(parent, "BoothSide", Vector3.new(0.4, 8, 5), f * CFrame.new(2.5, 4, 0), shell)
+	Build.block(parent, "BoothTop", Vector3.new(5.4, 0.4, 5.4), f * CFrame.new(0, 8.2, 0), shell)
+	local curtain = Build.block(parent, "BoothCurtain", Vector3.new(4.6, 8, 0.2), f * CFrame.new(0, 4, -2.5), Color3.fromRGB(96, 24, 30), Enum.Material.Fabric)
+	curtain.CanCollide = false
+	curtain.Transparency = 0.25
+	local prompt = Build.prompt(curtain, "Hide", "Photo booth", 0, 8)
+	return { prompt = prompt, inside = f * CFrame.new(0, 3, 0.4), outside = f * CFrame.new(0, 3, -6), occupant = nil }
+end
+
+-- A pedestal with something to take on top. Returns the pickup's prompt.
+local function pickup(parent: Instance, pos: Vector3, object: string, color: Color3): ProximityPrompt
+	Build.block(parent, "Pedestal", Vector3.new(3, 3, 3), CFrame.new(pos + Vector3.new(0, 1.5, 0)), Color3.fromRGB(70, 70, 76))
+	local item = Build.neon(parent, object, Vector3.new(0.8, 1.6, 0.8), CFrame.new(pos + Vector3.new(0, 3.8, 0)), color)
+	Build.light(item, color, 0.7, 8, false)
+	return Build.prompt(item, "Take", object, 0, 8)
+end
+
+local DOOR_SIZE: { [string]: { number } } = {
+	door = { 12, 10 },
+	wide = { 24, 12 },
+	locked = { 8, 10 },
+	bars = { 12, 10 },
+	exit = { 20, 12 },
+}
+
+function Mall.build(seed: number): Built
+	local rng = Random.new(seed)
+	local layout = Layout.generate(rng :: any, #Config.Themes)
+
+	local folder = Instance.new("Folder")
+	folder.Name = "Mall"
+
+	-- The sale-code puzzle: one digit per colour, read in the order the directory shows.
+	local order: { number } = { 1, 2, 3, 4 }
+	Layout.shuffle(order, rng :: any)
+	local digits: { number } = {}
+	for i = 1, 4 do
+		digits[i] = rng:NextInteger(0, 9)
+	end
+	local code = ""
+	for _, colorIndex in order do
+		code ..= tostring(digits[colorIndex])
+	end
+
+	local shutters: { [string]: Shutter } = {}
+	local products: { Product } = {}
+	local registers: { ProximityPrompt } = {}
+	local fuses: { ProximityPrompt } = {}
+	local batteries: { ProximityPrompt } = {}
+	local booths: { Booth } = {}
+	local mannequins: { Mannequin } = {}
+	local keypad: ProximityPrompt? = nil
+	local keypadPos = Vector3.zero
+	local securityDoor: Part? = nil
+	local lostPrompt: ProximityPrompt? = nil
+	local exitDoor: Part? = nil
+	local exitLabel: TextLabel? = nil
+
+	local function themeOf(c: Layout.Cell): Config.Theme?
+		if c.kind == "store" and c.theme > 0 then
+			return Config.Themes[c.theme]
+		end
+		return nil
+	end
+
+	-- A wall side of this room that has no door in it, and the direction to it.
+	local function freeWall(c: Layout.Cell): Vector3
+		for _, d in Layout.DIRS do
+			if not layout.doors[Layout.edge(c.x, c.z, c.x + d[1], c.z + d[2])] then
+				return Vector3.new(d[1], 0, d[2])
+			end
+		end
+		return Vector3.new(1, 0, 0)
+	end
+
+	---------------------------------------------------------------------------
+	-- Floors and ceilings
+	---------------------------------------------------------------------------
+	for _, c in layout.cells do
+		local o = originOf(c)
+		local floorColor = Color3.fromRGB(198, 190, 172)
+		local material = Enum.Material.Marble
+		local theme = themeOf(c)
+		if c.kind == "corridor" then
+			if (c.x + c.z) % 2 == 0 then
+				floorColor = Color3.fromRGB(184, 176, 160)
+			end
+		elseif c.kind == "super" then
+			floorColor = if (c.x + c.z) % 2 == 0 then Color3.fromRGB(236, 234, 226) else Color3.fromRGB(214, 222, 220)
+			material = Enum.Material.SmoothPlastic
+		elseif theme then
+			floorColor = theme.floor
+			material = Enum.Material.Fabric
+		else
+			floorColor = Color3.fromRGB(72, 74, 80)
+			material = Enum.Material.Concrete
+		end
+		Build.block(folder, "Floor", Vector3.new(CELL, 1, CELL), CFrame.new(o + Vector3.new(0, -0.5, 0)), floorColor, material)
+		Build.block(folder, "Ceiling", Vector3.new(CELL, 1, CELL), CFrame.new(o + Vector3.new(0, H + 0.5, 0)), CEILING)
+	end
+
+	---------------------------------------------------------------------------
+	-- Walls, doorways and their signs
+	---------------------------------------------------------------------------
+	local built: { [string]: boolean } = {}
+	for _, c in layout.cells do
+		local o = originOf(c)
+		for _, d in Layout.DIRS do
+			local nx, nz = c.x + d[1], c.z + d[2]
+			local e = Layout.edge(c.x, c.z, nx, nz)
+			if not built[e] then
+				built[e] = true
+				local n = layout.cells[Layout.key(nx, nz)]
+				local mid = o + Vector3.new(d[1] * HALF, 0, d[2] * HALF)
+				local alongX = d[2] ~= 0
+				local doorKind = layout.doors[e]
+
+				if n == nil then
+					solidWall(folder, mid, alongX, WALL)
+				elseif (c.kind == "corridor" and n.kind == "corridor") or (c.kind == "super" and n.kind == "super") then
+					-- open floor
+				elseif doorKind then
+					local room = if c.kind == "corridor" then n else c
+					local corridor = if c.kind == "corridor" then c else n
+					local toCorridor = (originOf(corridor) - mid).Unit
+					local theme = themeOf(room)
+					local size = DOOR_SIZE[doorKind]
+					local w, h = size[1], size[2]
+					local wallColor = if theme then theme.wall else WALL
+					local f = doorway(folder, mid, alongX, wallColor, w, h)
+
+					local signText = "STORE"
+					local signColor = Color3.fromRGB(240, 236, 220)
+					if theme then
+						signText = theme.name
+						signColor = theme.accent
+					elseif room.kind == "maint" then
+						signText = "MAINTENANCE · STAFF ONLY"
+					elseif room.kind == "security" then
+						signText = "MALL SECURITY"
+					elseif room.kind == "lost" then
+						signText = "LOST & FOUND"
+					elseif room.kind == "exit" then
+						signText = "EXIT · PARKING"
+						signColor = Color3.fromRGB(120, 255, 150)
+					elseif room.kind == "super" then
+						signText = Config.SUPERMARKET_NAME
+						signColor = Color3.fromRGB(255, 230, 120)
+					end
+					local signPos = mid + toCorridor * 0.75 + Vector3.new(0, h + 2.5, 0)
+					local sign = Build.block(folder, "StoreSign", Vector3.new(math.min(CELL - 4, w + 14), 3, 0.4), Build.facing(signPos, toCorridor), DARK)
+					sign.CanCollide = false
+					Build.label(sign, Enum.NormalId.Front, signText, signColor, nil)
+
+					-- A small panel on the corridor side, beside the door.
+					local function sidePanel(name: string, text: string, color: Color3): Part
+						local pos = mid + toCorridor * 0.75 + f.RightVector * (w / 2 + 2.5) + Vector3.new(0, 5, 0)
+						local panel = Build.block(folder, name, Vector3.new(2.6, 3.4, 0.4), Build.facing(pos, toCorridor), DARK)
+						Build.label(panel, Enum.NormalId.Front, text, color, nil)
+						Build.light(panel, color, 0.5, 8, false)
+						return panel
+					end
+
+					if doorKind == "locked" then
+						securityDoor = Build.block(folder, "SecurityDoor", Vector3.new(w, h, 0.6), f * CFrame.new(0, h / 2, 0), Color3.fromRGB(64, 70, 84), Enum.Material.Metal)
+						local panel = sidePanel("Keypad", "CODE", Color3.fromRGB(120, 220, 255))
+						keypad = Build.prompt(panel, "Enter code", "Keypad", 0, 9)
+						keypadPos = panel.Position
+					elseif doorKind == "bars" then
+						local bars = Build.block(folder, "LostBars", Vector3.new(w, h, 0.6), f * CFrame.new(0, h / 2, 0), Color3.fromRGB(120, 120, 126), Enum.Material.DiamondPlate)
+						bars.Transparency = 0.45
+						local panel = sidePanel("ClaimDesk", "CLAIM", Color3.fromRGB(255, 200, 110))
+						lostPrompt = Build.prompt(panel, "Claim lost shoppers", "Lost & Found", 3, 10)
+					elseif doorKind == "exit" then
+						local door = Build.block(folder, "ExitDoor", Vector3.new(w, h, 0.6), f * CFrame.new(0, h / 2, 0), Color3.fromRGB(110, 170, 190), Enum.Material.Glass)
+						door.Transparency = 0.3
+						exitDoor = door
+						local face = if f.LookVector:Dot(toCorridor) > 0 then Enum.NormalId.Front else Enum.NormalId.Back
+						exitLabel = Build.label(door, face, "LOCKED\n3 STAMPS REQUIRED", Color3.fromRGB(255, 255, 255), nil)
+					end
+				else
+					local theme = themeOf(c) or themeOf(n)
+					solidWall(folder, mid, alongX, if theme then theme.wall else WALL)
+				end
+			end
+		end
+	end
+
+	---------------------------------------------------------------------------
+	-- Security shutters (start open, tucked above the ceiling)
+	---------------------------------------------------------------------------
+	for _, g in layout.gates do
+		local ax, az = Layout.center(g.ax, g.az)
+		local bx, bz = Layout.center(g.bx, g.bz)
+		local mid = Vector3.new((ax + bx) / 2, 0, (az + bz) / 2)
+		local f = wallFrame(mid, g.az ~= g.bz)
+		local closedCF = f * CFrame.new(0, H / 2, 0)
+		local openCF = f * CFrame.new(0, H / 2 + H + 0.4, 0)
+		local part = Build.block(folder, "Shutter", Vector3.new(CELL, H, 1.2), openCF, Color3.fromRGB(92, 96, 102), Enum.Material.DiamondPlate)
+		shutters[g.edge] = { part = part, open = openCF, closed = closedCF }
+	end
+
+	---------------------------------------------------------------------------
+	-- Corridors
+	---------------------------------------------------------------------------
+	for _, c in layout.corridors do
+		local o = originOf(c)
+		local isAtrium = c.key == layout.atrium
+		local lit = isAtrium or rng:NextNumber() < 0.7
+		local panel = Build.block(folder, "LightPanel", Vector3.new(8, 0.3, 8), CFrame.new(o + Vector3.new(0, H - 0.2, 0)), if lit then FLUORESCENT else DARK, if lit then Enum.Material.Neon else Enum.Material.SmoothPlastic)
+		panel.CanCollide = false
+		local light = Build.light(panel, FLUORESCENT, if isAtrium then 1.3 else 0.9, if isAtrium then 44 else 34, true)
+		light.Enabled = lit
+		light:SetAttribute("Lit", lit)
+
+		for i, corner in CORNERS do
+			if isAtrium and i == 1 then
+				continue -- the directory stands here
+			end
+			if rng:NextNumber() < 0.35 then
+				local p = o + corner * (15 / 13)
+				local pick = rng:NextInteger(1, 3)
+				if pick == 1 then
+					Build.block(folder, "Planter", Vector3.new(4, 2, 4), CFrame.new(p + Vector3.new(0, 1, 0)), Color3.fromRGB(96, 72, 56))
+					Build.block(folder, "Plant", Vector3.new(3, 4, 3), CFrame.new(p + Vector3.new(0, 4, 0)), Color3.fromRGB(52, 92, 58), Enum.Material.Grass)
+				elseif pick == 2 then
+					Build.block(folder, "Bench", Vector3.new(6, 0.6, 2), CFrame.new(p + Vector3.new(0, 1.6, 0)), Color3.fromRGB(104, 78, 58), Enum.Material.Wood)
+					Build.block(folder, "BenchLeg", Vector3.new(0.6, 1.3, 2), CFrame.new(p + Vector3.new(-2.4, 0.65, 0)), DARK)
+					Build.block(folder, "BenchLeg", Vector3.new(0.6, 1.3, 2), CFrame.new(p + Vector3.new(2.4, 0.65, 0)), DARK)
+				else
+					Build.block(folder, "Bin", Vector3.new(2, 3, 2), CFrame.new(p + Vector3.new(0, 1.5, 0)), Color3.fromRGB(70, 80, 78), Enum.Material.Metal)
+				end
+			end
+		end
+	end
+
+	-- Atrium directory: shows the colour order for the security code.
+	do
+		local o = originOf(layout.cells[layout.atrium])
+		local pos = o + Vector3.new(12, 4.5, 12)
+		local kiosk = Build.block(folder, "Directory", Vector3.new(7, 9, 1.2), CFrame.lookAt(pos, o + Vector3.new(0, 4.5, 0)), DARK)
+		Build.light(kiosk, Color3.fromRGB(255, 255, 255), 0.9, 16, false)
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = Enum.NormalId.Front
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 24
+		gui.LightInfluence = 0
+		gui.Parent = kiosk
+		local title = Instance.new("TextLabel")
+		title.Size = UDim2.fromScale(1, 0.36)
+		title.BackgroundTransparency = 1
+		title.Text = "DIRECTORY\nTODAY'S SALE ORDER"
+		title.TextColor3 = Color3.fromRGB(240, 236, 220)
+		title.TextScaled = true
+		title.Font = Enum.Font.GothamBold
+		title.Parent = gui
+		for slot, colorIndex in order do
+			local swatch = Instance.new("TextLabel")
+			swatch.Size = UDim2.fromScale(0.2, 0.26)
+			swatch.Position = UDim2.fromScale(0.04 + (slot - 1) * 0.24, 0.42)
+			swatch.BackgroundColor3 = Config.SaleColors[colorIndex].color
+			swatch.BorderSizePixel = 0
+			swatch.Text = tostring(slot)
+			swatch.TextColor3 = Color3.fromRGB(10, 10, 10)
+			swatch.TextScaled = true
+			swatch.Font = Enum.Font.GothamBold
+			swatch.Parent = gui
+		end
+		local footer = Instance.new("TextLabel")
+		footer.Size = UDim2.fromScale(1, 0.2)
+		footer.Position = UDim2.fromScale(0, 0.76)
+		footer.BackgroundTransparency = 1
+		footer.Text = "find each sale tag\nenter at MALL SECURITY"
+		footer.TextColor3 = Color3.fromRGB(160, 160, 150)
+		footer.TextScaled = true
+		footer.Font = Enum.Font.Gotham
+		footer.Parent = gui
+	end
+
+	---------------------------------------------------------------------------
+	-- Stores
+	---------------------------------------------------------------------------
+	for index, c in layout.stores do
+		local theme = Config.Themes[c.theme]
+		local o = originOf(c)
+
+		local lit = rng:NextNumber() < 0.6
+		local panel = Build.block(folder, "StoreLight", Vector3.new(6, 0.3, 6), CFrame.new(o + Vector3.new(0, H - 0.2, 0)), if lit then theme.accent else DARK, if lit then Enum.Material.Neon else Enum.Material.SmoothPlastic)
+		panel.CanCollide = false
+		local light = Build.light(panel, theme.accent:Lerp(Color3.new(1, 1, 1), 0.5), 0.55, 28, true)
+		light.Enabled = lit
+		light:SetAttribute("Lit", lit)
+
+		local slots = table.clone(CORNERS)
+		Layout.shuffle(slots, rng :: any)
+		local function take(): Vector3?
+			return table.remove(slots)
+		end
+
+		-- Puzzle contents, spread over the shuffled store list.
+		if index <= 4 then
+			local sale = Config.SaleColors[index]
+			local dir = freeWall(c)
+			local tag = Build.neon(folder, "SaleTag", Vector3.new(7, 5, 0.4), Build.facing(o + dir * (HALF - 0.8) + Vector3.new(0, 7, 0), -dir), sale.color)
+			Build.label(tag, Enum.NormalId.Front, "SALE\n" .. tostring(digits[index]), Color3.fromRGB(12, 12, 12), nil)
+			Build.light(tag, sale.color, 0.8, 14, false)
+		elseif index <= 7 then
+			local slot = take()
+			if slot then
+				table.insert(fuses, pickup(folder, o + slot, "Fuse", Color3.fromRGB(255, 214, 70)))
+			end
+		elseif index <= 12 then
+			local slot = take()
+			if slot then
+				table.insert(batteries, pickup(folder, o + slot, "Battery", Color3.fromRGB(110, 255, 150)))
+			end
+		else
+			local slot = take()
+			if slot then
+				table.insert(booths, booth(folder, o + slot, o))
+			end
+		end
+
+		-- Fixtures fill whatever corners are left.
+		local placed = 0
+		while #slots > 0 do
+			local slot = take() :: Vector3
+			local pos = o + slot
+			placed += 1
+			local kind = theme.kind
+			if kind ~= "mannequins" and #slots == 0 and rng:NextNumber() < 0.35 then
+				kind = "mannequins"
+			end
+			if kind == "lamps" then
+				lamp(folder, pos, theme.accent)
+				lamp(folder, pos + Vector3.new(3, 0, -2), theme.accent:Lerp(Color3.new(1, 1, 1), 0.4))
+				lamp(folder, pos + Vector3.new(-2, 0, 3), theme.accent)
+			elseif kind == "beds" then
+				bed(folder, pos, theme.accent)
+			elseif kind == "arcade" then
+				arcadeCabinet(folder, pos, o, theme.accent)
+			elseif kind == "mannequins" then
+				-- A mannequin has two places to stand: its corner, and one step out of it.
+				local model = mannequin(folder, CFrame.lookAt(pos, o))
+				local spots = { CFrame.lookAt(pos, o), CFrame.lookAt(o + slot * 0.55, o) }
+				table.insert(mannequins, { model = model, spots = spots, origin = o })
+			elseif kind == "booths" and placed <= 2 then
+				table.insert(booths, booth(folder, pos, o))
+			else
+				displayTable(folder, pos, theme.accent, rng)
+			end
+		end
+
+		if theme.kind == "clocks" then
+			local dir = freeWall(c)
+			local tangent = Vector3.new(-dir.Z, 0, dir.X)
+			for i, offset in { -13, -7, 7, 13 } do
+				local pos = o + dir * (HALF - 0.8) + tangent * offset + Vector3.new(0, 6 + (i % 2) * 3, 0)
+				local clock = Build.block(folder, "Clock", Vector3.new(3.4, 2, 0.3), Build.facing(pos, -dir), DARK)
+				clock.CanCollide = false
+				local text = string.format("%d:%02d", rng:NextInteger(1, 12), rng:NextInteger(0, 59))
+				Build.label(clock, Enum.NormalId.Front, text, Color3.fromRGB(255, 80, 70), nil)
+			end
+		end
+	end
+
+	---------------------------------------------------------------------------
+	-- Maintenance room and the breaker box
+	---------------------------------------------------------------------------
+	local breaker: ProximityPrompt
+	local breakerLabel: TextLabel
+	do
+		local c = layout.maint
+		local o = originOf(c)
+		local dir = freeWall(c)
+		local box = Build.block(folder, "Breaker", Vector3.new(6, 7, 1), Build.facing(o + dir * (HALF - 1.1) + Vector3.new(0, 5, 0), -dir), Color3.fromRGB(70, 84, 72), Enum.Material.Metal)
+		breakerLabel = Build.label(box, Enum.NormalId.Front, "MAIN BREAKER\n0 / 3 FUSES", Color3.fromRGB(255, 214, 70), nil)
+		breaker = Build.prompt(box, "Insert fuses", "Main breaker", 1, 10)
+		local lightPart = Build.neon(folder, "WorkLight", Vector3.new(2, 0.3, 2), CFrame.new(o + Vector3.new(0, H - 0.2, 0)), Color3.fromRGB(255, 160, 80))
+		Build.light(lightPart, Color3.fromRGB(255, 160, 80), 0.7, 30, true):SetAttribute("Lit", true)
+		displayTable(folder, o + CORNERS[1], Color3.fromRGB(110, 110, 110), rng)
+		displayTable(folder, o + CORNERS[4], Color3.fromRGB(110, 110, 110), rng)
+	end
+
+	---------------------------------------------------------------------------
+	-- Security office (opened by the sale code)
+	---------------------------------------------------------------------------
+	local stampDesk: ProximityPrompt
+	do
+		local o = originOf(layout.cells[layout.securityKey])
+		Build.block(folder, "Desk", Vector3.new(4, 3, 9), CFrame.new(o + Vector3.new(-9, 1.5, 0)), Color3.fromRGB(70, 60, 52), Enum.Material.Wood)
+		local machine = Build.neon(folder, "StampMachine", Vector3.new(1.6, 1.4, 1.6), CFrame.new(o + Vector3.new(-9, 3.7, 0)), Color3.fromRGB(120, 220, 255))
+		stampDesk = Build.prompt(machine, "Stamp loyalty card", "Security stamp", 0.5, 10)
+		for row = 0, 1 do
+			for col = -1, 1 do
+				local pos = o + Vector3.new(-HALF + 0.8, 6 + row * 3.4, col * 5)
+				local screen = Build.neon(folder, "Monitor", Vector3.new(4.4, 3, 0.3), Build.facing(pos, Vector3.new(1, 0, 0)), Color3.fromRGB(28, 44, 80))
+				Build.label(screen, Enum.NormalId.Front, if (row + col) % 2 == 0 then "NO SIGNAL" else "CAM " .. tostring(rng:NextInteger(10, 99)), Color3.fromRGB(150, 190, 255), nil)
+			end
+		end
+		local lightPart = Build.neon(folder, "OfficeLight", Vector3.new(2, 0.3, 2), CFrame.new(o + Vector3.new(0, H - 0.2, 0)), Color3.fromRGB(110, 150, 255))
+		Build.light(lightPart, Color3.fromRGB(110, 150, 255), 0.7, 30, false)
+	end
+
+	---------------------------------------------------------------------------
+	-- Lost and Found (where caught players wait)
+	---------------------------------------------------------------------------
+	local lostInside: Vector3
+	local lostOutside: Vector3
+	do
+		local c = layout.cells[layout.lostKey]
+		local o = originOf(c)
+		lostInside = o
+		lostOutside = o
+		for _, d in Layout.DIRS do
+			if layout.doors[Layout.edge(c.x, c.z, c.x + d[1], c.z + d[2])] then
+				lostOutside = o + Vector3.new(d[1] * (CELL - 8), 0, d[2] * (CELL - 8))
+			end
+		end
+		displayTable(folder, o + CORNERS[1], Color3.fromRGB(200, 170, 110), rng)
+		displayTable(folder, o + CORNERS[2], Color3.fromRGB(200, 170, 110), rng)
+		displayTable(folder, o + CORNERS[3], Color3.fromRGB(200, 170, 110), rng)
+		local lightPart = Build.neon(folder, "LostLight", Vector3.new(2, 0.3, 2), CFrame.new(o + Vector3.new(0, H - 0.2, 0)), Color3.fromRGB(255, 200, 110))
+		Build.light(lightPart, Color3.fromRGB(255, 200, 110), 0.8, 32, false)
+	end
+
+	---------------------------------------------------------------------------
+	-- Exit vestibule
+	---------------------------------------------------------------------------
+	local exitTrigger: Part
+	do
+		local c = layout.cells[layout.exitKey]
+		local o = originOf(c)
+		local away = Vector3.new(0, 0, 1)
+		for _, d in Layout.DIRS do
+			if layout.doors[Layout.edge(c.x, c.z, c.x + d[1], c.z + d[2])] then
+				away = Vector3.new(-d[1], 0, -d[2])
+			end
+		end
+		exitTrigger = Build.neon(folder, "ExitLight", Vector3.new(16, 12, 1), Build.facing(o + away * (HALF - 1.5) + Vector3.new(0, 6, 0), -away), Color3.fromRGB(235, 245, 255))
+		Build.label(exitTrigger, Enum.NormalId.Front, "WAKE UP", Color3.fromRGB(40, 60, 80), nil)
+		Build.light(exitTrigger, Color3.fromRGB(235, 245, 255), 1.4, 40, false)
+	end
+
+	---------------------------------------------------------------------------
+	-- Supermarket: x = 3..5, z = 0..1. Local coordinates run 0..120 by 0..80.
+	---------------------------------------------------------------------------
+	do
+		local base = Vector3.new(2 * CELL, 0, 0)
+		local function at(lx: number, y: number, lz: number): CFrame
+			return CFrame.new(base + Vector3.new(lx, y, lz))
+		end
+		local white = Color3.fromRGB(232, 232, 226)
+
+		for _, key in { "3,0", "4,0", "5,0", "3,1", "4,1", "5,1" } do
+			local o = originOf(layout.cells[key])
+			local panel = Build.neon(folder, "MarketLight", Vector3.new(10, 0.3, 10), CFrame.new(o + Vector3.new(0, H - 0.2, 0)), Color3.fromRGB(255, 255, 250))
+			Build.light(panel, Color3.fromRGB(255, 255, 250), 1.4, 46, false)
+		end
+
+		-- Six gondolas. The aisles between them line up with the cell centres,
+		-- which is where the Night Manager walks.
+		local slots: { CFrame } = {}
+		for _, gx in { 10, 30, 50, 70, 90, 110 } do
+			Build.block(folder, "Gondola", Vector3.new(4, 6, 28), at(gx, 3, 40), white)
+			for _, side in { -1, 1 } do
+				for level = 0, 1 do
+					for seg = 0, 2 do
+						local hue = rng:NextNumber()
+						Build.block(folder, "Stock", Vector3.new(0.9, 1.3, 8), at(gx + side * 2.45, 1.6 + level * 2.4, 31 + seg * 9), Color3.fromHSV(hue, 0.45, 0.85))
+					end
+				end
+				for _, lz in { 31, 40, 49 } do
+					table.insert(slots, at(gx + side * 1, 7.25, lz))
+				end
+			end
+		end
+		Layout.shuffle(slots, rng :: any)
+		for i, item in Config.Groceries do
+			local part = Build.block(folder, "Grocery", Vector3.new(1.6, 2.5, 1.6), slots[i], Color3.fromHSV(rng:NextNumber(), 0.7, 0.95))
+			Build.label(part, Enum.NormalId.Left, item.name, Color3.fromRGB(15, 15, 15), nil)
+			Build.label(part, Enum.NormalId.Right, item.name, Color3.fromRGB(15, 15, 15), nil)
+			local prompt = Build.prompt(part, "Add to cart", item.name, 0, 10)
+			table.insert(products, { name = item.name, part = part, prompt = prompt })
+		end
+
+		Build.block(folder, "Freezers", Vector3.new(112, 7, 3), at(60, 3.5, 2.5), Color3.fromRGB(208, 224, 234))
+		local glow = Build.neon(folder, "FreezerGlow", Vector3.new(112, 0.4, 0.4), at(60, 6.6, 4.2), Color3.fromRGB(150, 230, 255))
+		Build.light(glow, Color3.fromRGB(150, 230, 255), 0.6, 20, false)
+		Build.block(folder, "WallShelf", Vector3.new(2, 6, 50), at(1.6, 3, 40), white)
+		Build.block(folder, "WallShelf", Vector3.new(2, 6, 50), at(118.4, 3, 40), white)
+
+		for _, rx in { 38, 82 } do
+			Build.block(folder, "Checkout", Vector3.new(8, 3.5, 4), at(rx, 1.75, 70), Color3.fromRGB(96, 100, 110))
+			local till = Build.neon(folder, "Register", Vector3.new(2, 1.5, 2), at(rx, 4.25, 70), Color3.fromRGB(120, 255, 150))
+			table.insert(registers, Build.prompt(till, "Check out", "Register", 0.5, 10))
+		end
+	end
+
+	assert(keypad and securityDoor and lostPrompt and exitDoor and exitLabel, "mall is missing a special room")
+
+	local spawn = originOf(layout.cells[layout.atrium])
+	folder.Parent = workspace
+
+	return {
+		folder = folder,
+		layout = layout,
+		shutters = shutters,
+		products = products,
+		registers = registers,
+		keypad = keypad,
+		keypadPos = keypadPos,
+		securityDoor = securityDoor,
+		stampDesk = stampDesk,
+		fuses = fuses,
+		breaker = breaker,
+		breakerLabel = breakerLabel,
+		batteries = batteries,
+		lostPrompt = lostPrompt,
+		lostInside = lostInside,
+		lostOutside = lostOutside,
+		exitDoor = exitDoor,
+		exitLabel = exitLabel,
+		exitTrigger = exitTrigger,
+		booths = booths,
+		mannequins = mannequins,
+		spawn = spawn,
+		code = code,
+	}
+end
+
+return Mall
+]]></ProtectedString>
+</Properties>
+</Item>
+<Item class="ModuleScript" referent="RBX00000014">
+<Properties>
+<string name="Name">Manager</string>
+<ProtectedString name="Source"><![CDATA[--!strict
+-- The Night Manager: the one thing in the mall that is still on shift.
+-- It glides between cell centres using the layout graph (so shutters and doors
+-- are respected), hunts by line of sight, and "helps" any shopper it reaches.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Layout = require(Shared:WaitForChild("Layout"))
+local Build = require(script.Parent:WaitForChild("Build"))
+local Mall = require(script.Parent:WaitForChild("Mall"))
+
+local Manager = {}
+
+export type Handle = {
+	alert: (pos: Vector3) -> (),
+	setClosed: (closed: { [string]: boolean }) -> (),
+	setBoost: (on: boolean) -> (),
+	position: () -> Vector3,
+	isHunting: (player: Player) -> boolean,
+	destroy: () -> (),
+}
+
+local SUIT = Color3.fromRGB(20, 20, 24)
+local SKIN = Color3.fromRGB(236, 231, 221)
+
+local function buildModel(parent: Instance): Model
+	local m = Instance.new("Model")
+	m.Name = "NightManager"
+	local function part(name: string, size: Vector3, offset: Vector3, color: Color3): Part
+		local p = Build.block(m, name, size, CFrame.new(offset), color)
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		return p
+	end
+	local torso = part("Torso", Vector3.new(2.4, 3.2, 1.2), Vector3.new(0, 5.6, 0), SUIT)
+	torso.PivotOffset = CFrame.new(0, -5.6, 0)
+	part("LegL", Vector3.new(0.9, 4, 0.9), Vector3.new(-0.6, 2, 0), SUIT)
+	part("LegR", Vector3.new(0.9, 4, 0.9), Vector3.new(0.6, 2, 0), SUIT)
+	part("ArmL", Vector3.new(0.6, 4.6, 0.6), Vector3.new(-1.6, 4.9, 0), SUIT)
+	part("ArmR", Vector3.new(0.6, 4.6, 0.6), Vector3.new(1.6, 4.9, 0), SUIT)
+	local head = part("Head", Vector3.new(1.5, 1.5, 1.5), Vector3.new(0, 8.1, 0), SKIN)
+	head.Shape = Enum.PartType.Ball
+	local tag = part("NameTag", Vector3.new(0.8, 0.4, 0.1), Vector3.new(0.6, 6.4, -0.65), Color3.fromRGB(255, 244, 224))
+	tag.Material = Enum.Material.Neon
+	Build.light(tag, Color3.fromRGB(255, 236, 210), 0.7, 10, false)
+	m.PrimaryPart = torso
+	m.Parent = parent
+	return m
+end
+
+function Manager.spawn(
+	mall: Mall.Built,
+	startKey: string,
+	canTarget: (player: Player) -> boolean,
+	onCatch: (player: Player) -> ()
+): Handle
+	local layout = mall.layout
+	local settings = Config.MANAGER
+	local rng = Random.new()
+
+	local function centerOf(key: string): Vector3
+		local c = layout.cells[key]
+		local wx, wz = Layout.center(c.x, c.z)
+		return Vector3.new(wx, 0, wz)
+	end
+	local function keyAt(p: Vector3): string?
+		local x, z = Layout.cellAt(p.X, p.Z)
+		local key = Layout.key(x, z)
+		if layout.cells[key] then
+			return key
+		end
+		return nil
+	end
+
+	-- Everywhere it is allowed to wander.
+	local haunts: { string } = {}
+	for key, c in layout.cells do
+		if c.kind == "corridor" or c.kind == "store" or c.kind == "super" or c.kind == "maint" then
+			table.insert(haunts, key)
+		end
+	end
+	table.sort(haunts)
+
+	local model = buildModel(mall.folder)
+	local pos = centerOf(startKey)
+	local facing = Vector3.new(0, 0, 1)
+	local state = "patrol" -- "patrol" | "investigate" | "chase"
+	local target: Player? = nil
+	local lastSeen = 0
+	local waypoints: { Vector3 } = {}
+	local closed: { [string]: boolean } = {}
+	local boosted = false
+	local pausedUntil = os.clock() + 8 -- give players a head start
+	local thinkAt = 0
+	local destroyed = false
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = { model }
+
+	local function rootOf(player: Player): BasePart?
+		local character = player.Character
+		if not character then
+			return nil
+		end
+		local root = character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			return root
+		end
+		return nil
+	end
+
+	local function flat(a: Vector3, b: Vector3): number
+		return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
+	end
+
+	local function canSee(root: BasePart): boolean
+		local eye = pos + Vector3.new(0, 7.5, 0)
+		local hit = workspace:Raycast(eye, root.Position - eye, rayParams)
+		if not hit then
+			return true
+		end
+		local owner = hit.Instance:FindFirstAncestorOfClass("Model")
+		return owner ~= nil and Players:GetPlayerFromCharacter(owner) ~= nil
+	end
+
+	-- Turn a path of cells into points to walk through: each doorway or cell
+	-- boundary in turn, then the destination. Moving boundary to boundary keeps
+	-- every leg inside one cell, so it never cuts through a wall.
+	local function route(fromKey: string, toKey: string, final: Vector3): { Vector3 }?
+		local path = Layout.path(layout, fromKey, toKey, closed)
+		if not path then
+			return nil
+		end
+		local points: { Vector3 } = {}
+		for i = 1, #path - 1 do
+			table.insert(points, (centerOf(path[i]) + centerOf(path[i + 1])) / 2)
+		end
+		table.insert(points, final)
+		return points
+	end
+
+	local function think(now: number)
+		local here = keyAt(pos)
+		if not here then
+			pos = centerOf(layout.atrium)
+			here = layout.atrium
+			waypoints = {}
+		end
+
+		-- Look for shoppers.
+		local best: Player? = nil
+		local bestDist = math.huge
+		for _, player in Players:GetPlayers() do
+			if canTarget(player) and not player:GetAttribute("Hidden") then
+				local root = rootOf(player)
+				if root then
+					local d = flat(root.Position, pos)
+					if d < settings.catchRadius and math.abs(root.Position.Y - pos.Y) < 9 and canSee(root) then
+						state = "patrol"
+						target = nil
+						waypoints = {}
+						pausedUntil = now + 2.5
+						onCatch(player)
+						return
+					end
+					local range = if player:GetAttribute("FlashOn") then settings.sightLit else settings.sightDark
+					if d < range and d < bestDist and canSee(root) then
+						best = player
+						bestDist = d
+					end
+				end
+			end
+		end
+
+		if best then
+			state = "chase"
+			target = best
+			lastSeen = now
+		elseif state == "chase" then
+			local t = target
+			if not t or not canTarget(t) or now - lastSeen > settings.loseAfter then
+				state = "patrol"
+				target = nil
+				waypoints = {}
+			end
+		end
+
+		if state == "chase" and target then
+			local root = rootOf(target)
+			local there = if root then keyAt(root.Position) else nil
+			if root and there then
+				if there == here then
+					waypoints = { root.Position }
+				else
+					local points = route(here :: string, there, root.Position)
+					if points then
+						waypoints = points
+					else
+						state = "patrol" -- the shopper is somewhere it cannot follow
+						target = nil
+						waypoints = {}
+					end
+				end
+			else
+				state = "patrol"
+				target = nil
+				waypoints = {}
+			end
+		end
+
+		if state ~= "chase" and #waypoints == 0 then
+			state = "patrol"
+			for _ = 1, 6 do
+				local goal = haunts[rng:NextInteger(1, #haunts)]
+				if goal ~= here then
+					local points = route(here :: string, goal, centerOf(goal))
+					if points then
+						waypoints = points
+						break
+					end
+				end
+			end
+		end
+	end
+
+	local connection = RunService.Heartbeat:Connect(function(dt: number)
+		if destroyed then
+			return
+		end
+		local now = os.clock()
+		if now < pausedUntil then
+			return
+		end
+		if now >= thinkAt then
+			thinkAt = now + 0.2
+			think(now)
+		end
+
+		local speed = settings.patrolSpeed
+		if state == "chase" then
+			speed = if boosted then settings.exitSpeed else settings.chaseSpeed
+		elseif state == "investigate" then
+			speed = settings.chaseSpeed
+		elseif boosted then
+			speed = settings.patrolSpeed + 3
+		end
+
+		local goal = waypoints[1]
+		if goal then
+			local delta = Vector3.new(goal.X - pos.X, 0, goal.Z - pos.Z)
+			local dist = delta.Magnitude
+			local stride = speed * math.min(dt, 0.1)
+			if dist <= stride then
+				pos = Vector3.new(goal.X, 0, goal.Z)
+				table.remove(waypoints, 1)
+			else
+				facing = delta.Unit
+				pos += facing * stride
+			end
+		end
+		model:PivotTo(CFrame.lookAt(pos, pos + facing))
+	end)
+
+	local handle: Handle = {
+		alert = function(where: Vector3)
+			if state == "chase" then
+				return
+			end
+			local here = keyAt(pos)
+			local there = keyAt(where)
+			if here and there then
+				local points = route(here, there, Vector3.new(where.X, 0, where.Z))
+				if points then
+					state = "investigate"
+					waypoints = points
+				end
+			end
+		end,
+		setClosed = function(newClosed: { [string]: boolean })
+			closed = newClosed
+			waypoints = {}
+		end,
+		setBoost = function(on: boolean)
+			boosted = on
+		end,
+		position = function(): Vector3
+			return pos
+		end,
+		isHunting = function(player: Player): boolean
+			return state == "chase" and target == player
+		end,
+		destroy = function()
+			destroyed = true
+			connection:Disconnect()
+			model:Destroy()
+		end,
+	}
+	return handle
+end
+
+return Manager
+]]></ProtectedString>
+</Properties>
+</Item>
+</Item>
+</Item>
+<Item class="StarterPlayer" referent="RBX00000015">
+<Properties><string name="Name">StarterPlayer</string></Properties>
+<Item class="StarterPlayerScripts" referent="RBX00000016">
+<Properties><string name="Name">StarterPlayerScripts</string></Properties>
+<Item class="LocalScript" referent="RBX00000017">
+<Properties>
+<string name="Name">Client</string>
+<ProtectedString name="Source"><![CDATA[--!strict
+-- EVERMALL client: HUD, shop, keypad, flashlight input and screen effects.
+-- The client never decides anything; it shows state the server replicates
+-- through attributes and sends requests over the Net remote.
+
+local CollectionService = game:GetService("CollectionService")
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local StarterGui = game:GetService("StarterGui")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local state = ReplicatedStorage:WaitForChild("GameState")
+local net = ReplicatedStorage:WaitForChild("Net") :: RemoteEvent
+
+local BG = Color3.fromRGB(14, 14, 18)
+local INK = Color3.fromRGB(240, 236, 220)
+local DIM = Color3.fromRGB(150, 148, 140)
+local PINK = Color3.fromRGB(255, 120, 170)
+local GOOD = Color3.fromRGB(120, 255, 150)
+local BAD = Color3.fromRGB(255, 96, 96)
+local GOLD = Color3.fromRGB(255, 214, 70)
+local PALE = Color3.fromRGB(200, 220, 255)
+
+-------------------------------------------------------------------------------
+-- UI building blocks
+-------------------------------------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = "EvermallHUD"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 5
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local scales: { UIScale } = {}
+
+local function round(inst: GuiObject, radius: number)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, radius)
+	corner.Parent = inst
+end
+
+local function panel(parent: Instance, size: UDim2, pos: UDim2, anchor: Vector2, scaled: boolean): Frame
+	local f = Instance.new("Frame")
+	f.Size = size
+	f.Position = pos
+	f.AnchorPoint = anchor
+	f.BackgroundColor3 = BG
+	f.BackgroundTransparency = 0.18
+	f.BorderSizePixel = 0
+	round(f, 8)
+	if scaled then
+		local scale = Instance.new("UIScale")
+		scale.Parent = f
+		table.insert(scales, scale)
+	end
+	f.Parent = parent
+	return f
+end
+
+local function text(parent: Instance, size: UDim2, pos: UDim2, str: string, px: number, color: Color3, align: Enum.TextXAlignment?): TextLabel
+	local t = Instance.new("TextLabel")
+	t.Size = size
+	t.Position = pos
+	t.BackgroundTransparency = 1
+	t.Text = str
+	t.TextSize = px
+	t.TextColor3 = color
+	t.Font = Enum.Font.GothamMedium
+	t.TextXAlignment = align or Enum.TextXAlignment.Left
+	t.TextYAlignment = Enum.TextYAlignment.Center
+	t.TextWrapped = true
+	t.Parent = parent
+	return t
+end
+
+local function button(parent: Instance, size: UDim2, pos: UDim2, str: string, bg: Color3): TextButton
+	local b = Instance.new("TextButton")
+	b.Size = size
+	b.Position = pos
+	b.BackgroundColor3 = bg
+	b.BorderSizePixel = 0
+	b.Text = str
+	b.TextSize = 15
+	b.TextColor3 = Color3.fromRGB(12, 12, 14)
+	b.Font = Enum.Font.GothamBold
+	b.AutoButtonColor = true
+	round(b, 6)
+	b.Parent = parent
+	return b
+end
+
+local function attr(inst: Instance, name: string): any
+	return inst:GetAttribute(name)
+end
+
+-------------------------------------------------------------------------------
+-- Screen effects (behind everything else)
+-------------------------------------------------------------------------------
+local tint = Instance.new("Frame")
+tint.Name = "Fear"
+tint.Size = UDim2.fromScale(1, 1)
+tint.BackgroundColor3 = Color3.fromRGB(150, 0, 20)
+tint.BackgroundTransparency = 1
+tint.BorderSizePixel = 0
+tint.Active = false
+tint.Parent = gui
+
+-------------------------------------------------------------------------------
+-- HUD
+-------------------------------------------------------------------------------
+local top = panel(gui, UDim2.fromOffset(340, 66), UDim2.new(0.5, 0, 0, 14), Vector2.new(0.5, 0), true)
+local phaseLabel = text(top, UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 6), "PARKING LOT", 14, DIM, Enum.TextXAlignment.Center)
+local clockLabel = text(top, UDim2.new(1, 0, 0, 34), UDim2.fromOffset(0, 27), "0:00", 30, INK, Enum.TextXAlignment.Center)
+clockLabel.Font = Enum.Font.GothamBold
+
+-- Right-hand column: wallet on top, loyalty card under it. The left side of the
+-- screen is left free for Roblox chat, and the default player list is hidden
+-- because it would sit on top of this column.
+pcall(function()
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+end)
+local side = Instance.new("Frame")
+side.Name = "Side"
+side.Size = UDim2.fromOffset(300, 380)
+side.Position = UDim2.new(1, -14, 0, 66)
+side.AnchorPoint = Vector2.new(1, 0)
+side.BackgroundTransparency = 1
+side.Parent = gui
+do
+	local scale = Instance.new("UIScale")
+	scale.Parent = side
+	table.insert(scales, scale)
+end
+
+local card = panel(side, UDim2.new(1, 0, 0, 268), UDim2.fromOffset(0, 104), Vector2.new(0, 0), false)
+text(card, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "LOYALTY CARD", 14, PINK)
+local stampBoxes: { Frame } = {}
+local stampTexts: { TextLabel } = {}
+for i = 1, 3 do
+	local y = 36 + (i - 1) * 34
+	local box = Instance.new("Frame")
+	box.Size = UDim2.fromOffset(22, 22)
+	box.Position = UDim2.fromOffset(12, y)
+	box.BackgroundColor3 = Color3.fromRGB(40, 40, 46)
+	box.BorderSizePixel = 0
+	round(box, 4)
+	box.Parent = card
+	stampBoxes[i] = box
+	stampTexts[i] = text(card, UDim2.new(1, -56, 0, 30), UDim2.fromOffset(44, y - 4), "", 13, INK)
+end
+text(card, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 142), "SHOPPING LIST", 14, PINK)
+local listLabel = text(card, UDim2.new(1, -24, 0, 96), UDim2.fromOffset(12, 162), "", 13, INK)
+listLabel.TextYAlignment = Enum.TextYAlignment.Top
+
+local wallet = panel(side, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, 0), Vector2.new(0, 0), false)
+local tokensLabel = text(wallet, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "0 Mall Tokens", 15, GOLD)
+local revivesLabel = text(wallet, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 30), "0 Wake-Up Tokens", 13, INK)
+local shopButton = button(wallet, UDim2.new(1, -24, 0, 30), UDim2.fromOffset(12, 56), "SHOP  [B]", PINK)
+
+local power = panel(gui, UDim2.fromOffset(260, 54), UDim2.new(0.5, 0, 1, -18), Vector2.new(0.5, 1), true)
+local flashButton = button(power, UDim2.fromOffset(110, 34), UDim2.fromOffset(10, 10), "LIGHT  [F]", INK)
+local batteryBack = Instance.new("Frame")
+batteryBack.Size = UDim2.fromOffset(118, 14)
+batteryBack.Position = UDim2.fromOffset(132, 26)
+batteryBack.BackgroundColor3 = Color3.fromRGB(40, 40, 46)
+batteryBack.BorderSizePixel = 0
+round(batteryBack, 4)
+batteryBack.Parent = power
+local batteryFill = Instance.new("Frame")
+batteryFill.Size = UDim2.fromScale(1, 1)
+batteryFill.BackgroundColor3 = GOOD
+batteryFill.BorderSizePixel = 0
+round(batteryFill, 4)
+batteryFill.Parent = batteryBack
+text(power, UDim2.fromOffset(118, 16), UDim2.fromOffset(132, 7), "BATTERY", 11, DIM)
+
+-- Toasts
+local toasts = Instance.new("Frame")
+toasts.Name = "Toasts"
+toasts.Size = UDim2.fromOffset(560, 220)
+toasts.Position = UDim2.new(0.5, 0, 0, 92)
+toasts.AnchorPoint = Vector2.new(0.5, 0)
+toasts.BackgroundTransparency = 1
+toasts.Parent = gui
+do
+	local list = Instance.new("UIListLayout")
+	list.Padding = UDim.new(0, 6)
+	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Parent = toasts
+	local scale = Instance.new("UIScale")
+	scale.Parent = toasts
+	table.insert(scales, scale)
+end
+local toastCount = 0
+
+local function showToast(str: string, tone: string?)
+	toastCount += 1
+	local color = INK
+	if tone == "good" then
+		color = GOOD
+	elseif tone == "bad" then
+		color = BAD
+	elseif tone == "pa" then
+		color = PALE
+	end
+	local t = Instance.new("TextLabel")
+	t.LayoutOrder = toastCount
+	t.Size = UDim2.new(1, 0, 0, 0)
+	t.AutomaticSize = Enum.AutomaticSize.Y
+	t.BackgroundColor3 = BG
+	t.BackgroundTransparency = 0.15
+	t.BorderSizePixel = 0
+	t.Text = if tone == "pa" then "PA: " .. str else str
+	t.TextSize = 16
+	t.TextColor3 = color
+	t.Font = if tone == "pa" then Enum.Font.Gotham else Enum.Font.GothamMedium
+	t.TextWrapped = true
+	round(t, 6)
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 8)
+	pad.PaddingBottom = UDim.new(0, 8)
+	pad.PaddingLeft = UDim.new(0, 12)
+	pad.PaddingRight = UDim.new(0, 12)
+	pad.Parent = t
+	t.Parent = toasts
+
+	local showing: { TextLabel } = {}
+	for _, child in toasts:GetChildren() do
+		if child:IsA("TextLabel") then
+			table.insert(showing, child)
+		end
+	end
+	table.sort(showing, function(a: TextLabel, b: TextLabel)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+	while #showing > 4 do
+		local oldest = table.remove(showing, 1)
+		if oldest then
+			oldest:Destroy()
+		end
+	end
+
+	task.delay(5.5, function()
+		if t.Parent then
+			local tween = TweenService:Create(t, TweenInfo.new(0.6), { TextTransparency = 1, BackgroundTransparency = 1 })
+			tween:Play()
+			tween.Completed:Wait()
+			t:Destroy()
+		end
+	end)
+end
+
+-- Lost & Found panel
+local lostPanel = panel(gui, UDim2.fromOffset(440, 128), UDim2.new(0.5, 0, 1, -86), Vector2.new(0.5, 1), true)
+lostPanel.Visible = false
+local lostText = text(lostPanel, UDim2.new(1, -24, 0, 62), UDim2.fromOffset(12, 8), "", 14, INK, Enum.TextXAlignment.Center)
+local reviveButton = button(lostPanel, UDim2.fromOffset(240, 34), UDim2.fromOffset(12, 82), "USE WAKE-UP TOKEN", GOOD)
+local moreButton = button(lostPanel, UDim2.fromOffset(164, 34), UDim2.fromOffset(264, 82), "GET TOKENS", GOLD)
+
+-------------------------------------------------------------------------------
+-- Shop
+-------------------------------------------------------------------------------
+local shop = panel(gui, UDim2.fromOffset(580, 460), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+shop.Visible = false
+shop.BackgroundTransparency = 0.04
+text(shop, UDim2.new(1, -80, 0, 30), UDim2.fromOffset(16, 10), "MEMBER SERVICES", 18, PINK).Font = Enum.Font.GothamBold
+local closeShop = button(shop, UDim2.fromOffset(34, 30), UDim2.new(1, -46, 0, 10), "X", INK)
+local shopList = Instance.new("ScrollingFrame")
+shopList.Size = UDim2.new(1, -24, 1, -60)
+shopList.Position = UDim2.fromOffset(12, 50)
+shopList.BackgroundTransparency = 1
+shopList.BorderSizePixel = 0
+shopList.ScrollBarThickness = 6
+shopList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+shopList.CanvasSize = UDim2.new(0, 0, 0, 0)
+shopList.Parent = shop
+do
+	local list = Instance.new("UIListLayout")
+	list.Padding = UDim.new(0, 6)
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Parent = shopList
+end
+
+local function ownedSet(): { [string]: boolean }
+	local raw = attr(player, "Owned")
+	if type(raw) == "string" then
+		local ok, decoded = pcall(function()
+			return HttpService:JSONDecode(raw)
+		end)
+		if ok and type(decoded) == "table" then
+			return decoded
+		end
+	end
+	return {}
+end
+
+local function rebuildShop()
+	for _, child in shopList:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	local order = 0
+	local owned = ownedSet()
+	local tokens = attr(player, "Tokens")
+	local balance: number = if type(tokens) == "number" then tokens else 0
+
+	local function heading(str: string)
+		order += 1
+		local h = text(shopList, UDim2.new(1, -8, 0, 26), UDim2.new(), str, 13, DIM)
+		h.LayoutOrder = order
+	end
+	local function row(name: string, detail: string, action: string, color: Color3, enabled: boolean, onClick: () -> ())
+		order += 1
+		local f = Instance.new("Frame")
+		f.LayoutOrder = order
+		f.Size = UDim2.new(1, -8, 0, 46)
+		f.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
+		f.BorderSizePixel = 0
+		round(f, 6)
+		f.Parent = shopList
+		text(f, UDim2.new(1, -170, 0, 22), UDim2.fromOffset(12, 3), name, 15, INK)
+		text(f, UDim2.new(1, -170, 0, 18), UDim2.fromOffset(12, 24), detail, 12, DIM)
+		local b = button(f, UDim2.fromOffset(140, 32), UDim2.new(1, -150, 0, 7), action, color)
+		if enabled then
+			b.MouseButton1Click:Connect(onClick)
+		else
+			b.AutoButtonColor = false
+			b.BackgroundTransparency = 0.6
+		end
+	end
+
+	heading("WAKE-UP TOKENS  ·  get back up when the Night Manager finds you")
+	row("1 Wake-Up Token", string.format("%d Mall Tokens", Config.REVIVE_TOKEN_COST), "BUY WITH TOKENS", GOLD, balance >= Config.REVIVE_TOKEN_COST, function()
+		net:FireServer("ReviveTokens")
+	end)
+	for _, key in Config.ProductOrder do
+		local product = Config.Products[key]
+		if product and product.revives > 0 then
+			row(product.name, "Robux", if product.id > 0 then "BUY" else "SOON", GOOD, product.id > 0, function()
+				net:FireServer("Product", key)
+			end)
+		end
+	end
+
+	heading("MALL TOKENS  ·  spend on beams and titles")
+	for _, key in Config.ProductOrder do
+		local product = Config.Products[key]
+		if product and product.tokens > 0 then
+			row(product.name, "Robux", if product.id > 0 then "BUY" else "SOON", GOOD, product.id > 0, function()
+				net:FireServer("Product", key)
+			end)
+		end
+	end
+
+	heading("PASSES  ·  yours forever")
+	for _, key in Config.PassOrder do
+		local pass = Config.Passes[key]
+		if pass then
+			local has = attr(player, key) == true
+			local label = if has then "OWNED" elseif pass.id > 0 then "BUY" else "SOON"
+			row(pass.name, pass.desc, label, PINK, pass.id > 0 and not has, function()
+				net:FireServer("Pass", key)
+			end)
+		end
+	end
+
+	local function cosmetic(id: string, name: string, cost: number, need: number, equipped: boolean)
+		if owned[id] then
+			row(name, if equipped then "In use" else "Owned", if equipped then "EQUIPPED" else "EQUIP", INK, not equipped, function()
+				net:FireServer("Equip", id)
+			end)
+		elseif cost == -1 then
+			row(name, "Lifetime Member pass", "PASS ONLY", PINK, false, function() end)
+		elseif cost == -2 then
+			row(name, string.format("Earned: escape %d time%s", need, if need == 1 then "" else "s"), "EARNED", DIM, false, function() end)
+		else
+			row(name, string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
+				net:FireServer("Buy", id)
+			end)
+		end
+	end
+	heading("FLASHLIGHT BEAMS")
+	for _, beam in Config.Beams do
+		cosmetic(beam.id, beam.name, beam.cost, 0, attr(player, "Beam") == beam.id)
+	end
+	heading("TITLES  ·  shown over your head")
+	for _, title in Config.Titles do
+		cosmetic(title.id, title.name, title.cost, title.need, attr(player, "Title") == title.id)
+	end
+end
+
+local function toggleShop(open: boolean?)
+	local show = if open == nil then not shop.Visible else open
+	shop.Visible = show
+	if show then
+		rebuildShop()
+	end
+end
+shopButton.MouseButton1Click:Connect(function()
+	toggleShop(nil)
+end)
+closeShop.MouseButton1Click:Connect(function()
+	toggleShop(false)
+end)
+moreButton.MouseButton1Click:Connect(function()
+	toggleShop(true)
+end)
+reviveButton.MouseButton1Click:Connect(function()
+	net:FireServer("Revive")
+end)
+
+-------------------------------------------------------------------------------
+-- Keypad
+-------------------------------------------------------------------------------
+local keypad = panel(gui, UDim2.fromOffset(250, 372), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+keypad.Visible = false
+keypad.BackgroundTransparency = 0.04
+text(keypad, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "MALL SECURITY", 14, PINK, Enum.TextXAlignment.Center)
+local entryLabel = text(keypad, UDim2.new(1, -24, 0, 46), UDim2.fromOffset(12, 32), "_ _ _ _", 30, INK, Enum.TextXAlignment.Center)
+entryLabel.Font = Enum.Font.Code
+local entry = ""
+
+local function showEntry()
+	local shown: { string } = {}
+	for i = 1, 4 do
+		shown[i] = if i <= #entry then string.sub(entry, i, i) else "_"
+	end
+	entryLabel.Text = table.concat(shown, " ")
+end
+
+do
+	local keys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "<", "0", "OK" }
+	for i, key in keys do
+		local col = (i - 1) % 3
+		local rowIndex = math.floor((i - 1) / 3)
+		local color = if key == "OK" then GOOD elseif key == "<" then BAD else INK
+		local b = button(keypad, UDim2.fromOffset(68, 56), UDim2.fromOffset(14 + col * 76, 88 + rowIndex * 64), key, color)
+		b.TextSize = 22
+		b.MouseButton1Click:Connect(function()
+			if key == "<" then
+				entry = string.sub(entry, 1, math.max(0, #entry - 1))
+			elseif key == "OK" then
+				if #entry == 4 then
+					net:FireServer("Code", entry)
+					keypad.Visible = false
+				end
+			elseif #entry < 4 then
+				entry ..= key
+			end
+			showEntry()
+		end)
+	end
+	local close = button(keypad, UDim2.fromOffset(28, 22), UDim2.new(1, -36, 0, 8), "X", INK)
+	close.MouseButton1Click:Connect(function()
+		keypad.Visible = false
+	end)
+end
+
+-------------------------------------------------------------------------------
+-- Full-screen fade (on top of everything)
+-------------------------------------------------------------------------------
+local fade = Instance.new("Frame")
+fade.Name = "Fade"
+fade.Size = UDim2.fromScale(1, 1)
+fade.BackgroundColor3 = Color3.new(0, 0, 0)
+fade.BackgroundTransparency = 1
+fade.BorderSizePixel = 0
+fade.ZIndex = 50
+fade.Active = false
+fade.Visible = false
+fade.Parent = gui
+local fadeText = text(fade, UDim2.new(1, -80, 0, 80), UDim2.new(0, 40, 0.5, -40), "", 24, INK, Enum.TextXAlignment.Center)
+fadeText.ZIndex = 51
+fadeText.TextTransparency = 1
+
+local fadeToken = 0
+local function playFade(caption: string, color: Color3?)
+	fadeToken += 1
+	local mine = fadeToken
+	fade.BackgroundColor3 = color or Color3.new(0, 0, 0)
+	fadeText.Text = caption
+	fade.Visible = true
+	TweenService:Create(fade, TweenInfo.new(0.35), { BackgroundTransparency = 0 }):Play()
+	TweenService:Create(fadeText, TweenInfo.new(0.35), { TextTransparency = 0 }):Play()
+	task.delay(2.4, function()
+		if mine ~= fadeToken then
+			return
+		end
+		TweenService:Create(fade, TweenInfo.new(0.9), { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(fadeText, TweenInfo.new(0.9), { TextTransparency = 1 }):Play()
+		task.wait(1)
+		if mine == fadeToken then
+			fade.Visible = false -- so it never sits on top of buttons
+		end
+	end)
+end
+
+-------------------------------------------------------------------------------
+-- Sound (only plays for IDs filled in Config.Sounds)
+-------------------------------------------------------------------------------
+local sounds: { [string]: Sound } = {}
+for name, id in Config.Sounds do
+	if id > 0 then
+		local s = Instance.new("Sound")
+		s.Name = name
+		s.SoundId = "rbxassetid://" .. tostring(id)
+		s.Volume = 0.6
+		s.Looped = name == "Ambience" or name == "Heartbeat"
+		s.Parent = SoundService
+		sounds[name] = s
+	end
+end
+local function playSound(name: string)
+	local s = sounds[name]
+	if s then
+		s:Play()
+	end
+end
+
+-------------------------------------------------------------------------------
+-- The mall shifting: every tagged light stutters, the camera shakes
+-------------------------------------------------------------------------------
+local function flicker()
+	playSound("Shift")
+	local lights = CollectionService:GetTagged("MallLight")
+	local started = os.clock()
+	task.spawn(function()
+		while os.clock() - started < 2.6 do
+			for _, light in lights do
+				if light:IsA("Light") and light.Parent then
+					light.Enabled = math.random() < 0.45
+				end
+			end
+			local character = player.Character
+			local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+			if humanoid then
+				humanoid.CameraOffset = Vector3.new(math.random() - 0.5, math.random() - 0.5, 0) * 0.5
+			end
+			task.wait(0.07)
+		end
+		for _, light in lights do
+			if light:IsA("Light") and light.Parent then
+				light.Enabled = light:GetAttribute("Lit") == true
+			end
+		end
+		local character = player.Character
+		local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+		if humanoid then
+			humanoid.CameraOffset = Vector3.zero
+		end
+	end)
+end
+
+-------------------------------------------------------------------------------
+-- Messages from the server
+-------------------------------------------------------------------------------
+net.OnClientEvent:Connect(function(kind: unknown, a: unknown, b: unknown)
+	if kind == "Toast" and type(a) == "string" then
+		showToast(a, if type(b) == "string" then b else nil)
+	elseif kind == "Shift" then
+		flicker()
+		showToast("The mall rearranges itself.", "pa")
+	elseif kind == "Keypad" then
+		entry = ""
+		showEntry()
+		keypad.Visible = true
+	elseif kind == "Fade" and type(a) == "string" then
+		playFade(a, nil)
+	elseif kind == "Caught" then
+		playSound("Caught")
+		playFade("The Night Manager is happy to help.", Color3.fromRGB(60, 0, 8))
+	elseif kind == "Stamp" and type(a) == "number" then
+		playSound("Stamp")
+		local box = stampBoxes[a]
+		if box then
+			box.BackgroundColor3 = Color3.new(1, 1, 1)
+			TweenService:Create(box, TweenInfo.new(0.8), { BackgroundColor3 = GOOD }):Play()
+		end
+	end
+end)
+
+-------------------------------------------------------------------------------
+-- Input
+-------------------------------------------------------------------------------
+local function toggleFlash()
+	net:FireServer("Flash")
+end
+flashButton.MouseButton1Click:Connect(toggleFlash)
+
+UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+	if processed then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.F or input.KeyCode == Enum.KeyCode.ButtonY then
+		toggleFlash()
+	elseif input.KeyCode == Enum.KeyCode.B then
+		toggleShop(nil)
+	end
+end)
+
+-------------------------------------------------------------------------------
+-- Keeping the HUD in step with replicated state
+-------------------------------------------------------------------------------
+local function clock(seconds: number): string
+	local s = math.max(0, math.floor(seconds))
+	return string.format("%d:%02d", s // 60, s % 60)
+end
+
+local function refresh()
+	local phase = attr(state, "Phase")
+	local status = attr(player, "Status")
+	local endsAt = attr(state, "EndsAt")
+	local left: number = if type(endsAt) == "number" then endsAt - workspace:GetServerTimeNow() else 0
+	local inDream = phase == "Dream" and (status == "Active" or status == "Lost")
+
+	if phase == "Intermission" then
+		phaseLabel.Text = "PARKING LOT  ·  DOORS OPEN IN"
+		clockLabel.Text = clock(left)
+		clockLabel.TextColor3 = INK
+	elseif phase == "Dream" then
+		phaseLabel.Text = if inDream then "THE MALL CLOSES IN" else "DREAM IN PROGRESS  ·  WALK IN TO JOIN"
+		clockLabel.Text = clock(left)
+		clockLabel.TextColor3 = if left < 60 then BAD else INK
+	else
+		phaseLabel.Text = "THE DREAM IS OVER"
+		clockLabel.Text = "- : - -"
+		clockLabel.TextColor3 = DIM
+	end
+
+	card.Visible = inDream
+	if inDream then
+		local cart = attr(state, "Cart")
+		local fuses = attr(state, "Fuses")
+		local list = attr(state, "List")
+		local cartText: string = if type(cart) == "string" and cart ~= "" then cart else "empty"
+		local fuseCount: number = if type(fuses) == "number" then fuses else 0
+		stampTexts[1].Text = "Groceries: check out at Pleasant Goods\nCart: " .. cartText
+		stampTexts[2].Text = "Security: enter the sale code\n(order is on the atrium directory)"
+		stampTexts[3].Text = string.format("Maintenance: fit 3 fuses to the breaker\nFuses found: %d of 3", math.min(fuseCount, 3))
+		for i = 1, 3 do
+			local done = attr(state, "Stamp" .. tostring(i)) == true
+			stampBoxes[i].BackgroundColor3 = if done then GOOD else Color3.fromRGB(40, 40, 46)
+			stampTexts[i].TextColor3 = if done then DIM else INK
+		end
+		if attr(state, "ExitOpen") == true then
+			listLabel.Text = "All stamps collected.\nGet to the EXIT."
+			listLabel.TextColor3 = GOOD
+		else
+			listLabel.Text = if type(list) == "string" then list else ""
+			listLabel.TextColor3 = INK
+		end
+	end
+
+	local tokens = attr(player, "Tokens")
+	local revives = attr(player, "Revives")
+	local reviveCount: number = if type(revives) == "number" then revives else 0
+	tokensLabel.Text = string.format("%d Mall Tokens", if type(tokens) == "number" then tokens else 0)
+	revivesLabel.Text = string.format("%d Wake-Up Token%s", reviveCount, if reviveCount == 1 then "" else "s")
+
+	local battery = attr(player, "Battery")
+	local level: number = if type(battery) == "number" then battery else 100
+	batteryFill.Size = UDim2.fromScale(math.clamp(level / 100, 0, 1), 1)
+	batteryFill.BackgroundColor3 = if level < 25 then BAD else GOOD
+	flashButton.BackgroundColor3 = if attr(player, "FlashOn") == true then GOLD else INK
+
+	local lost = phase == "Dream" and status == "Lost"
+	lostPanel.Visible = lost
+	if lost then
+		local grace = attr(state, "GraceEndsAt")
+		local warning = ""
+		if type(grace) == "number" and grace > 0 then
+			warning = string.format("\nNobody is left to claim you. The dream ends in %d s.", math.max(0, math.ceil(grace - workspace:GetServerTimeNow())))
+		end
+		lostText.Text = "You are in Lost & Found. A teammate can claim you at the desk outside, or you can wake yourself up." .. warning
+		reviveButton.Text = string.format("USE WAKE-UP TOKEN (%d)", reviveCount)
+	end
+end
+
+local function rescale()
+	local camera = workspace.CurrentCamera
+	local height = if camera then camera.ViewportSize.Y else 720
+	local factor = math.clamp(height / 720, 0.55, 1.15)
+	for _, scale in scales do
+		scale.Scale = factor
+	end
+end
+
+for _, name in { "Tokens", "Owned", "Beam", "Title", "VIP", "LightSleeper" } do
+	player:GetAttributeChangedSignal(name):Connect(function()
+		if shop.Visible then
+			rebuildShop()
+		end
+	end)
+end
+
+local elapsed = 0
+local ambienceOn = false
+RunService.RenderStepped:Connect(function(dt: number)
+	-- Fear: the screen reddens and pulses as the Night Manager gets close.
+	local strength = 0
+	local status = attr(player, "Status")
+	local managerPos = attr(state, "ManagerPos")
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if status == "Active" and attr(state, "Phase") == "Dream" and typeof(managerPos) == "Vector3" and root and root:IsA("BasePart") then
+		local distance = (root.Position - managerPos).Magnitude
+		strength = math.clamp(1 - distance / 70, 0, 1)
+	end
+	local pulse = 0.65 + 0.35 * math.sin(os.clock() * (4 + strength * 8))
+	tint.BackgroundTransparency = 1 - 0.32 * strength * pulse
+
+	local heartbeat = sounds.Heartbeat
+	if heartbeat then
+		heartbeat.Volume = strength
+		if strength > 0.05 and not heartbeat.IsPlaying then
+			heartbeat:Play()
+		elseif strength <= 0.05 and heartbeat.IsPlaying then
+			heartbeat:Stop()
+		end
+	end
+
+	elapsed += dt
+	if elapsed >= 0.2 then
+		elapsed = 0
+		refresh()
+		rescale()
+		local ambience = sounds.Ambience
+		local want = status == "Active" or status == "Lost"
+		if ambience and want ~= ambienceOn then
+			ambienceOn = want
+			if want then
+				ambience:Play()
+			else
+				ambience:Stop()
+			end
+		end
+	end
+end)
+
+refresh()
+rescale()
+]]></ProtectedString>
+</Properties>
+</Item>
+</Item>
+</Item>
+</roblox>

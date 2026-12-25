@@ -1,0 +1,750 @@
+--!strict
+-- EVERMALL client: HUD, shop, keypad, flashlight input and screen effects.
+-- The client never decides anything; it shows state the server replicates
+-- through attributes and sends requests over the Net remote.
+
+local CollectionService = game:GetService("CollectionService")
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local StarterGui = game:GetService("StarterGui")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local state = ReplicatedStorage:WaitForChild("GameState")
+local net = ReplicatedStorage:WaitForChild("Net") :: RemoteEvent
+
+local BG = Color3.fromRGB(14, 14, 18)
+local INK = Color3.fromRGB(240, 236, 220)
+local DIM = Color3.fromRGB(150, 148, 140)
+local PINK = Color3.fromRGB(255, 120, 170)
+local GOOD = Color3.fromRGB(120, 255, 150)
+local BAD = Color3.fromRGB(255, 96, 96)
+local GOLD = Color3.fromRGB(255, 214, 70)
+local PALE = Color3.fromRGB(200, 220, 255)
+
+-------------------------------------------------------------------------------
+-- UI building blocks
+-------------------------------------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = "EvermallHUD"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 5
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local scales: { UIScale } = {}
+
+local function round(inst: GuiObject, radius: number)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, radius)
+	corner.Parent = inst
+end
+
+local function panel(parent: Instance, size: UDim2, pos: UDim2, anchor: Vector2, scaled: boolean): Frame
+	local f = Instance.new("Frame")
+	f.Size = size
+	f.Position = pos
+	f.AnchorPoint = anchor
+	f.BackgroundColor3 = BG
+	f.BackgroundTransparency = 0.18
+	f.BorderSizePixel = 0
+	round(f, 8)
+	if scaled then
+		local scale = Instance.new("UIScale")
+		scale.Parent = f
+		table.insert(scales, scale)
+	end
+	f.Parent = parent
+	return f
+end
+
+local function text(parent: Instance, size: UDim2, pos: UDim2, str: string, px: number, color: Color3, align: Enum.TextXAlignment?): TextLabel
+	local t = Instance.new("TextLabel")
+	t.Size = size
+	t.Position = pos
+	t.BackgroundTransparency = 1
+	t.Text = str
+	t.TextSize = px
+	t.TextColor3 = color
+	t.Font = Enum.Font.GothamMedium
+	t.TextXAlignment = align or Enum.TextXAlignment.Left
+	t.TextYAlignment = Enum.TextYAlignment.Center
+	t.TextWrapped = true
+	t.Parent = parent
+	return t
+end
+
+local function button(parent: Instance, size: UDim2, pos: UDim2, str: string, bg: Color3): TextButton
+	local b = Instance.new("TextButton")
+	b.Size = size
+	b.Position = pos
+	b.BackgroundColor3 = bg
+	b.BorderSizePixel = 0
+	b.Text = str
+	b.TextSize = 15
+	b.TextColor3 = Color3.fromRGB(12, 12, 14)
+	b.Font = Enum.Font.GothamBold
+	b.AutoButtonColor = true
+	round(b, 6)
+	b.Parent = parent
+	return b
+end
+
+local function attr(inst: Instance, name: string): any
+	return inst:GetAttribute(name)
+end
+
+-------------------------------------------------------------------------------
+-- Screen effects (behind everything else)
+-------------------------------------------------------------------------------
+local tint = Instance.new("Frame")
+tint.Name = "Fear"
+tint.Size = UDim2.fromScale(1, 1)
+tint.BackgroundColor3 = Color3.fromRGB(150, 0, 20)
+tint.BackgroundTransparency = 1
+tint.BorderSizePixel = 0
+tint.Active = false
+tint.Parent = gui
+
+-------------------------------------------------------------------------------
+-- HUD
+-------------------------------------------------------------------------------
+local top = panel(gui, UDim2.fromOffset(340, 66), UDim2.new(0.5, 0, 0, 14), Vector2.new(0.5, 0), true)
+local phaseLabel = text(top, UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 6), "PARKING LOT", 14, DIM, Enum.TextXAlignment.Center)
+local clockLabel = text(top, UDim2.new(1, 0, 0, 34), UDim2.fromOffset(0, 27), "0:00", 30, INK, Enum.TextXAlignment.Center)
+clockLabel.Font = Enum.Font.GothamBold
+
+-- Right-hand column: wallet on top, loyalty card under it. The left side of the
+-- screen is left free for Roblox chat, and the default player list is hidden
+-- because it would sit on top of this column.
+pcall(function()
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false)
+end)
+local side = Instance.new("Frame")
+side.Name = "Side"
+side.Size = UDim2.fromOffset(300, 380)
+side.Position = UDim2.new(1, -14, 0, 66)
+side.AnchorPoint = Vector2.new(1, 0)
+side.BackgroundTransparency = 1
+side.Parent = gui
+do
+	local scale = Instance.new("UIScale")
+	scale.Parent = side
+	table.insert(scales, scale)
+end
+
+local card = panel(side, UDim2.new(1, 0, 0, 268), UDim2.fromOffset(0, 104), Vector2.new(0, 0), false)
+text(card, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "LOYALTY CARD", 14, PINK)
+local stampBoxes: { Frame } = {}
+local stampTexts: { TextLabel } = {}
+for i = 1, 3 do
+	local y = 36 + (i - 1) * 34
+	local box = Instance.new("Frame")
+	box.Size = UDim2.fromOffset(22, 22)
+	box.Position = UDim2.fromOffset(12, y)
+	box.BackgroundColor3 = Color3.fromRGB(40, 40, 46)
+	box.BorderSizePixel = 0
+	round(box, 4)
+	box.Parent = card
+	stampBoxes[i] = box
+	stampTexts[i] = text(card, UDim2.new(1, -56, 0, 30), UDim2.fromOffset(44, y - 4), "", 13, INK)
+end
+text(card, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 142), "SHOPPING LIST", 14, PINK)
+local listLabel = text(card, UDim2.new(1, -24, 0, 96), UDim2.fromOffset(12, 162), "", 13, INK)
+listLabel.TextYAlignment = Enum.TextYAlignment.Top
+
+local wallet = panel(side, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, 0), Vector2.new(0, 0), false)
+local tokensLabel = text(wallet, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "0 Mall Tokens", 15, GOLD)
+local revivesLabel = text(wallet, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 30), "0 Wake-Up Tokens", 13, INK)
+local shopButton = button(wallet, UDim2.new(1, -24, 0, 30), UDim2.fromOffset(12, 56), "SHOP  [B]", PINK)
+
+local power = panel(gui, UDim2.fromOffset(260, 54), UDim2.new(0.5, 0, 1, -18), Vector2.new(0.5, 1), true)
+local flashButton = button(power, UDim2.fromOffset(110, 34), UDim2.fromOffset(10, 10), "LIGHT  [F]", INK)
+local batteryBack = Instance.new("Frame")
+batteryBack.Size = UDim2.fromOffset(118, 14)
+batteryBack.Position = UDim2.fromOffset(132, 26)
+batteryBack.BackgroundColor3 = Color3.fromRGB(40, 40, 46)
+batteryBack.BorderSizePixel = 0
+round(batteryBack, 4)
+batteryBack.Parent = power
+local batteryFill = Instance.new("Frame")
+batteryFill.Size = UDim2.fromScale(1, 1)
+batteryFill.BackgroundColor3 = GOOD
+batteryFill.BorderSizePixel = 0
+round(batteryFill, 4)
+batteryFill.Parent = batteryBack
+text(power, UDim2.fromOffset(118, 16), UDim2.fromOffset(132, 7), "BATTERY", 11, DIM)
+
+-- Toasts
+local toasts = Instance.new("Frame")
+toasts.Name = "Toasts"
+toasts.Size = UDim2.fromOffset(560, 220)
+toasts.Position = UDim2.new(0.5, 0, 0, 92)
+toasts.AnchorPoint = Vector2.new(0.5, 0)
+toasts.BackgroundTransparency = 1
+toasts.Parent = gui
+do
+	local list = Instance.new("UIListLayout")
+	list.Padding = UDim.new(0, 6)
+	list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Parent = toasts
+	local scale = Instance.new("UIScale")
+	scale.Parent = toasts
+	table.insert(scales, scale)
+end
+local toastCount = 0
+
+local function showToast(str: string, tone: string?)
+	toastCount += 1
+	local color = INK
+	if tone == "good" then
+		color = GOOD
+	elseif tone == "bad" then
+		color = BAD
+	elseif tone == "pa" then
+		color = PALE
+	end
+	local t = Instance.new("TextLabel")
+	t.LayoutOrder = toastCount
+	t.Size = UDim2.new(1, 0, 0, 0)
+	t.AutomaticSize = Enum.AutomaticSize.Y
+	t.BackgroundColor3 = BG
+	t.BackgroundTransparency = 0.15
+	t.BorderSizePixel = 0
+	t.Text = if tone == "pa" then "PA: " .. str else str
+	t.TextSize = 16
+	t.TextColor3 = color
+	t.Font = if tone == "pa" then Enum.Font.Gotham else Enum.Font.GothamMedium
+	t.TextWrapped = true
+	round(t, 6)
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 8)
+	pad.PaddingBottom = UDim.new(0, 8)
+	pad.PaddingLeft = UDim.new(0, 12)
+	pad.PaddingRight = UDim.new(0, 12)
+	pad.Parent = t
+	t.Parent = toasts
+
+	local showing: { TextLabel } = {}
+	for _, child in toasts:GetChildren() do
+		if child:IsA("TextLabel") then
+			table.insert(showing, child)
+		end
+	end
+	table.sort(showing, function(a: TextLabel, b: TextLabel)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+	while #showing > 4 do
+		local oldest = table.remove(showing, 1)
+		if oldest then
+			oldest:Destroy()
+		end
+	end
+
+	task.delay(5.5, function()
+		if t.Parent then
+			local tween = TweenService:Create(t, TweenInfo.new(0.6), { TextTransparency = 1, BackgroundTransparency = 1 })
+			tween:Play()
+			tween.Completed:Wait()
+			t:Destroy()
+		end
+	end)
+end
+
+-- Lost & Found panel
+local lostPanel = panel(gui, UDim2.fromOffset(440, 128), UDim2.new(0.5, 0, 1, -86), Vector2.new(0.5, 1), true)
+lostPanel.Visible = false
+local lostText = text(lostPanel, UDim2.new(1, -24, 0, 62), UDim2.fromOffset(12, 8), "", 14, INK, Enum.TextXAlignment.Center)
+local reviveButton = button(lostPanel, UDim2.fromOffset(240, 34), UDim2.fromOffset(12, 82), "USE WAKE-UP TOKEN", GOOD)
+local moreButton = button(lostPanel, UDim2.fromOffset(164, 34), UDim2.fromOffset(264, 82), "GET TOKENS", GOLD)
+
+-------------------------------------------------------------------------------
+-- Shop
+-------------------------------------------------------------------------------
+local shop = panel(gui, UDim2.fromOffset(580, 460), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+shop.Visible = false
+shop.BackgroundTransparency = 0.04
+text(shop, UDim2.new(1, -80, 0, 30), UDim2.fromOffset(16, 10), "MEMBER SERVICES", 18, PINK).Font = Enum.Font.GothamBold
+local closeShop = button(shop, UDim2.fromOffset(34, 30), UDim2.new(1, -46, 0, 10), "X", INK)
+local shopList = Instance.new("ScrollingFrame")
+shopList.Size = UDim2.new(1, -24, 1, -60)
+shopList.Position = UDim2.fromOffset(12, 50)
+shopList.BackgroundTransparency = 1
+shopList.BorderSizePixel = 0
+shopList.ScrollBarThickness = 6
+shopList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+shopList.CanvasSize = UDim2.new(0, 0, 0, 0)
+shopList.Parent = shop
+do
+	local list = Instance.new("UIListLayout")
+	list.Padding = UDim.new(0, 6)
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Parent = shopList
+end
+
+local function ownedSet(): { [string]: boolean }
+	local raw = attr(player, "Owned")
+	if type(raw) == "string" then
+		local ok, decoded = pcall(function()
+			return HttpService:JSONDecode(raw)
+		end)
+		if ok and type(decoded) == "table" then
+			return decoded
+		end
+	end
+	return {}
+end
+
+local function rebuildShop()
+	for _, child in shopList:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	local order = 0
+	local owned = ownedSet()
+	local tokens = attr(player, "Tokens")
+	local balance: number = if type(tokens) == "number" then tokens else 0
+
+	local function heading(str: string)
+		order += 1
+		local h = text(shopList, UDim2.new(1, -8, 0, 26), UDim2.new(), str, 13, DIM)
+		h.LayoutOrder = order
+	end
+	local function row(name: string, detail: string, action: string, color: Color3, enabled: boolean, onClick: () -> ())
+		order += 1
+		local f = Instance.new("Frame")
+		f.LayoutOrder = order
+		f.Size = UDim2.new(1, -8, 0, 46)
+		f.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
+		f.BorderSizePixel = 0
+		round(f, 6)
+		f.Parent = shopList
+		text(f, UDim2.new(1, -170, 0, 22), UDim2.fromOffset(12, 3), name, 15, INK)
+		text(f, UDim2.new(1, -170, 0, 18), UDim2.fromOffset(12, 24), detail, 12, DIM)
+		local b = button(f, UDim2.fromOffset(140, 32), UDim2.new(1, -150, 0, 7), action, color)
+		if enabled then
+			b.MouseButton1Click:Connect(onClick)
+		else
+			b.AutoButtonColor = false
+			b.BackgroundTransparency = 0.6
+		end
+	end
+
+	heading("WAKE-UP TOKENS  ·  get back up when the Night Manager finds you")
+	row("1 Wake-Up Token", string.format("%d Mall Tokens", Config.REVIVE_TOKEN_COST), "BUY WITH TOKENS", GOLD, balance >= Config.REVIVE_TOKEN_COST, function()
+		net:FireServer("ReviveTokens")
+	end)
+	for _, key in Config.ProductOrder do
+		local product = Config.Products[key]
+		if product and product.revives > 0 then
+			row(product.name, "Robux", if product.id > 0 then "BUY" else "SOON", GOOD, product.id > 0, function()
+				net:FireServer("Product", key)
+			end)
+		end
+	end
+
+	heading("MALL TOKENS  ·  spend on beams and titles")
+	for _, key in Config.ProductOrder do
+		local product = Config.Products[key]
+		if product and product.tokens > 0 then
+			row(product.name, "Robux", if product.id > 0 then "BUY" else "SOON", GOOD, product.id > 0, function()
+				net:FireServer("Product", key)
+			end)
+		end
+	end
+
+	heading("PASSES  ·  yours forever")
+	for _, key in Config.PassOrder do
+		local pass = Config.Passes[key]
+		if pass then
+			local has = attr(player, key) == true
+			local label = if has then "OWNED" elseif pass.id > 0 then "BUY" else "SOON"
+			row(pass.name, pass.desc, label, PINK, pass.id > 0 and not has, function()
+				net:FireServer("Pass", key)
+			end)
+		end
+	end
+
+	local function cosmetic(id: string, name: string, cost: number, need: number, equipped: boolean)
+		if owned[id] then
+			row(name, if equipped then "In use" else "Owned", if equipped then "EQUIPPED" else "EQUIP", INK, not equipped, function()
+				net:FireServer("Equip", id)
+			end)
+		elseif cost == -1 then
+			row(name, "Lifetime Member pass", "PASS ONLY", PINK, false, function() end)
+		elseif cost == -2 then
+			row(name, string.format("Earned: escape %d time%s", need, if need == 1 then "" else "s"), "EARNED", DIM, false, function() end)
+		else
+			row(name, string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
+				net:FireServer("Buy", id)
+			end)
+		end
+	end
+	heading("FLASHLIGHT BEAMS")
+	for _, beam in Config.Beams do
+		cosmetic(beam.id, beam.name, beam.cost, 0, attr(player, "Beam") == beam.id)
+	end
+	heading("TITLES  ·  shown over your head")
+	for _, title in Config.Titles do
+		cosmetic(title.id, title.name, title.cost, title.need, attr(player, "Title") == title.id)
+	end
+end
+
+local function toggleShop(open: boolean?)
+	local show = if open == nil then not shop.Visible else open
+	shop.Visible = show
+	if show then
+		rebuildShop()
+	end
+end
+shopButton.MouseButton1Click:Connect(function()
+	toggleShop(nil)
+end)
+closeShop.MouseButton1Click:Connect(function()
+	toggleShop(false)
+end)
+moreButton.MouseButton1Click:Connect(function()
+	toggleShop(true)
+end)
+reviveButton.MouseButton1Click:Connect(function()
+	net:FireServer("Revive")
+end)
+
+-------------------------------------------------------------------------------
+-- Keypad
+-------------------------------------------------------------------------------
+local keypad = panel(gui, UDim2.fromOffset(250, 372), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+keypad.Visible = false
+keypad.BackgroundTransparency = 0.04
+text(keypad, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "MALL SECURITY", 14, PINK, Enum.TextXAlignment.Center)
+local entryLabel = text(keypad, UDim2.new(1, -24, 0, 46), UDim2.fromOffset(12, 32), "_ _ _ _", 30, INK, Enum.TextXAlignment.Center)
+entryLabel.Font = Enum.Font.Code
+local entry = ""
+
+local function showEntry()
+	local shown: { string } = {}
+	for i = 1, 4 do
+		shown[i] = if i <= #entry then string.sub(entry, i, i) else "_"
+	end
+	entryLabel.Text = table.concat(shown, " ")
+end
+
+do
+	local keys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "<", "0", "OK" }
+	for i, key in keys do
+		local col = (i - 1) % 3
+		local rowIndex = math.floor((i - 1) / 3)
+		local color = if key == "OK" then GOOD elseif key == "<" then BAD else INK
+		local b = button(keypad, UDim2.fromOffset(68, 56), UDim2.fromOffset(14 + col * 76, 88 + rowIndex * 64), key, color)
+		b.TextSize = 22
+		b.MouseButton1Click:Connect(function()
+			if key == "<" then
+				entry = string.sub(entry, 1, math.max(0, #entry - 1))
+			elseif key == "OK" then
+				if #entry == 4 then
+					net:FireServer("Code", entry)
+					keypad.Visible = false
+				end
+			elseif #entry < 4 then
+				entry ..= key
+			end
+			showEntry()
+		end)
+	end
+	local close = button(keypad, UDim2.fromOffset(28, 22), UDim2.new(1, -36, 0, 8), "X", INK)
+	close.MouseButton1Click:Connect(function()
+		keypad.Visible = false
+	end)
+end
+
+-------------------------------------------------------------------------------
+-- Full-screen fade (on top of everything)
+-------------------------------------------------------------------------------
+local fade = Instance.new("Frame")
+fade.Name = "Fade"
+fade.Size = UDim2.fromScale(1, 1)
+fade.BackgroundColor3 = Color3.new(0, 0, 0)
+fade.BackgroundTransparency = 1
+fade.BorderSizePixel = 0
+fade.ZIndex = 50
+fade.Active = false
+fade.Visible = false
+fade.Parent = gui
+local fadeText = text(fade, UDim2.new(1, -80, 0, 80), UDim2.new(0, 40, 0.5, -40), "", 24, INK, Enum.TextXAlignment.Center)
+fadeText.ZIndex = 51
+fadeText.TextTransparency = 1
+
+local fadeToken = 0
+local function playFade(caption: string, color: Color3?)
+	fadeToken += 1
+	local mine = fadeToken
+	fade.BackgroundColor3 = color or Color3.new(0, 0, 0)
+	fadeText.Text = caption
+	fade.Visible = true
+	TweenService:Create(fade, TweenInfo.new(0.35), { BackgroundTransparency = 0 }):Play()
+	TweenService:Create(fadeText, TweenInfo.new(0.35), { TextTransparency = 0 }):Play()
+	task.delay(2.4, function()
+		if mine ~= fadeToken then
+			return
+		end
+		TweenService:Create(fade, TweenInfo.new(0.9), { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(fadeText, TweenInfo.new(0.9), { TextTransparency = 1 }):Play()
+		task.wait(1)
+		if mine == fadeToken then
+			fade.Visible = false -- so it never sits on top of buttons
+		end
+	end)
+end
+
+-------------------------------------------------------------------------------
+-- Sound (only plays for IDs filled in Config.Sounds)
+-------------------------------------------------------------------------------
+local sounds: { [string]: Sound } = {}
+for name, id in Config.Sounds do
+	if id > 0 then
+		local s = Instance.new("Sound")
+		s.Name = name
+		s.SoundId = "rbxassetid://" .. tostring(id)
+		s.Volume = 0.6
+		s.Looped = name == "Ambience" or name == "Heartbeat"
+		s.Parent = SoundService
+		sounds[name] = s
+	end
+end
+local function playSound(name: string)
+	local s = sounds[name]
+	if s then
+		s:Play()
+	end
+end
+
+-------------------------------------------------------------------------------
+-- The mall shifting: every tagged light stutters, the camera shakes
+-------------------------------------------------------------------------------
+local function flicker()
+	playSound("Shift")
+	local lights = CollectionService:GetTagged("MallLight")
+	local started = os.clock()
+	task.spawn(function()
+		while os.clock() - started < 2.6 do
+			for _, light in lights do
+				if light:IsA("Light") and light.Parent then
+					light.Enabled = math.random() < 0.45
+				end
+			end
+			local character = player.Character
+			local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+			if humanoid then
+				humanoid.CameraOffset = Vector3.new(math.random() - 0.5, math.random() - 0.5, 0) * 0.5
+			end
+			task.wait(0.07)
+		end
+		for _, light in lights do
+			if light:IsA("Light") and light.Parent then
+				light.Enabled = light:GetAttribute("Lit") == true
+			end
+		end
+		local character = player.Character
+		local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+		if humanoid then
+			humanoid.CameraOffset = Vector3.zero
+		end
+	end)
+end
+
+-------------------------------------------------------------------------------
+-- Messages from the server
+-------------------------------------------------------------------------------
+net.OnClientEvent:Connect(function(kind: unknown, a: unknown, b: unknown)
+	if kind == "Toast" and type(a) == "string" then
+		showToast(a, if type(b) == "string" then b else nil)
+	elseif kind == "Shift" then
+		flicker()
+		showToast("The mall rearranges itself.", "pa")
+	elseif kind == "Keypad" then
+		entry = ""
+		showEntry()
+		keypad.Visible = true
+	elseif kind == "Fade" and type(a) == "string" then
+		playFade(a, nil)
+	elseif kind == "Caught" then
+		playSound("Caught")
+		playFade("The Night Manager is happy to help.", Color3.fromRGB(60, 0, 8))
+	elseif kind == "Stamp" and type(a) == "number" then
+		playSound("Stamp")
+		local box = stampBoxes[a]
+		if box then
+			box.BackgroundColor3 = Color3.new(1, 1, 1)
+			TweenService:Create(box, TweenInfo.new(0.8), { BackgroundColor3 = GOOD }):Play()
+		end
+	end
+end)
+
+-------------------------------------------------------------------------------
+-- Input
+-------------------------------------------------------------------------------
+local function toggleFlash()
+	net:FireServer("Flash")
+end
+flashButton.MouseButton1Click:Connect(toggleFlash)
+
+UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
+	if processed then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.F or input.KeyCode == Enum.KeyCode.ButtonY then
+		toggleFlash()
+	elseif input.KeyCode == Enum.KeyCode.B then
+		toggleShop(nil)
+	end
+end)
+
+-------------------------------------------------------------------------------
+-- Keeping the HUD in step with replicated state
+-------------------------------------------------------------------------------
+local function clock(seconds: number): string
+	local s = math.max(0, math.floor(seconds))
+	return string.format("%d:%02d", s // 60, s % 60)
+end
+
+local function refresh()
+	local phase = attr(state, "Phase")
+	local status = attr(player, "Status")
+	local endsAt = attr(state, "EndsAt")
+	local left: number = if type(endsAt) == "number" then endsAt - workspace:GetServerTimeNow() else 0
+	local inDream = phase == "Dream" and (status == "Active" or status == "Lost")
+
+	if phase == "Intermission" then
+		phaseLabel.Text = "PARKING LOT  ·  DOORS OPEN IN"
+		clockLabel.Text = clock(left)
+		clockLabel.TextColor3 = INK
+	elseif phase == "Dream" then
+		phaseLabel.Text = if inDream then "THE MALL CLOSES IN" else "DREAM IN PROGRESS  ·  WALK IN TO JOIN"
+		clockLabel.Text = clock(left)
+		clockLabel.TextColor3 = if left < 60 then BAD else INK
+	else
+		phaseLabel.Text = "THE DREAM IS OVER"
+		clockLabel.Text = "- : - -"
+		clockLabel.TextColor3 = DIM
+	end
+
+	card.Visible = inDream
+	if inDream then
+		local cart = attr(state, "Cart")
+		local fuses = attr(state, "Fuses")
+		local list = attr(state, "List")
+		local cartText: string = if type(cart) == "string" and cart ~= "" then cart else "empty"
+		local fuseCount: number = if type(fuses) == "number" then fuses else 0
+		stampTexts[1].Text = "Groceries: check out at Pleasant Goods\nCart: " .. cartText
+		stampTexts[2].Text = "Security: enter the sale code\n(order is on the atrium directory)"
+		stampTexts[3].Text = string.format("Maintenance: fit 3 fuses to the breaker\nFuses found: %d of 3", math.min(fuseCount, 3))
+		for i = 1, 3 do
+			local done = attr(state, "Stamp" .. tostring(i)) == true
+			stampBoxes[i].BackgroundColor3 = if done then GOOD else Color3.fromRGB(40, 40, 46)
+			stampTexts[i].TextColor3 = if done then DIM else INK
+		end
+		if attr(state, "ExitOpen") == true then
+			listLabel.Text = "All stamps collected.\nGet to the EXIT."
+			listLabel.TextColor3 = GOOD
+		else
+			listLabel.Text = if type(list) == "string" then list else ""
+			listLabel.TextColor3 = INK
+		end
+	end
+
+	local tokens = attr(player, "Tokens")
+	local revives = attr(player, "Revives")
+	local reviveCount: number = if type(revives) == "number" then revives else 0
+	tokensLabel.Text = string.format("%d Mall Tokens", if type(tokens) == "number" then tokens else 0)
+	revivesLabel.Text = string.format("%d Wake-Up Token%s", reviveCount, if reviveCount == 1 then "" else "s")
+
+	local battery = attr(player, "Battery")
+	local level: number = if type(battery) == "number" then battery else 100
+	batteryFill.Size = UDim2.fromScale(math.clamp(level / 100, 0, 1), 1)
+	batteryFill.BackgroundColor3 = if level < 25 then BAD else GOOD
+	flashButton.BackgroundColor3 = if attr(player, "FlashOn") == true then GOLD else INK
+
+	local lost = phase == "Dream" and status == "Lost"
+	lostPanel.Visible = lost
+	if lost then
+		local grace = attr(state, "GraceEndsAt")
+		local warning = ""
+		if type(grace) == "number" and grace > 0 then
+			warning = string.format("\nNobody is left to claim you. The dream ends in %d s.", math.max(0, math.ceil(grace - workspace:GetServerTimeNow())))
+		end
+		lostText.Text = "You are in Lost & Found. A teammate can claim you at the desk outside, or you can wake yourself up." .. warning
+		reviveButton.Text = string.format("USE WAKE-UP TOKEN (%d)", reviveCount)
+	end
+end
+
+local function rescale()
+	local camera = workspace.CurrentCamera
+	local height = if camera then camera.ViewportSize.Y else 720
+	local factor = math.clamp(height / 720, 0.55, 1.15)
+	for _, scale in scales do
+		scale.Scale = factor
+	end
+end
+
+for _, name in { "Tokens", "Owned", "Beam", "Title", "VIP", "LightSleeper" } do
+	player:GetAttributeChangedSignal(name):Connect(function()
+		if shop.Visible then
+			rebuildShop()
+		end
+	end)
+end
+
+local elapsed = 0
+local ambienceOn = false
+RunService.RenderStepped:Connect(function(dt: number)
+	-- Fear: the screen reddens and pulses as the Night Manager gets close.
+	local strength = 0
+	local status = attr(player, "Status")
+	local managerPos = attr(state, "ManagerPos")
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if status == "Active" and attr(state, "Phase") == "Dream" and typeof(managerPos) == "Vector3" and root and root:IsA("BasePart") then
+		local distance = (root.Position - managerPos).Magnitude
+		strength = math.clamp(1 - distance / 70, 0, 1)
+	end
+	local pulse = 0.65 + 0.35 * math.sin(os.clock() * (4 + strength * 8))
+	tint.BackgroundTransparency = 1 - 0.32 * strength * pulse
+
+	local heartbeat = sounds.Heartbeat
+	if heartbeat then
+		heartbeat.Volume = strength
+		if strength > 0.05 and not heartbeat.IsPlaying then
+			heartbeat:Play()
+		elseif strength <= 0.05 and heartbeat.IsPlaying then
+			heartbeat:Stop()
+		end
+	end
+
+	elapsed += dt
+	if elapsed >= 0.2 then
+		elapsed = 0
+		refresh()
+		rescale()
+		local ambience = sounds.Ambience
+		local want = status == "Active" or status == "Lost"
+		if ambience and want ~= ambienceOn then
+			ambienceOn = want
+			if want then
+				ambience:Play()
+			else
+				ambience:Stop()
+			end
+		end
+	end
+end)
+
+refresh()
+rescale()

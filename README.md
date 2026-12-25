@@ -1,1 +1,121 @@
-# Roblox-Game
+# EVERMALL
+
+A co-op horror puzzle game for Roblox (1 to 6 players), built from two ideas
+Chloe posted in the Jeremy Anderson Tech Discord on 14 Dec 2026:
+
+1. a horror / puzzle game set in a surreal supermarket, in the style of the
+   backrooms games
+2. "Mall World": the endless, shifting shopping mall that thousands of people
+   report dreaming about, as the map
+
+EVERMALL puts the supermarket inside the mall. Everything in it is original:
+the name, the stores, the products and the Night Manager. It does not use the
+name or artwork of any real attraction or brand, so there is nothing to license.
+
+## The game in one minute
+
+You fall asleep in a parking lot and wake up in the atrium of a mall that
+closed years ago. To wake up you need three stamps on your loyalty card and
+then the exit, before closing time (12 minutes).
+
+| Stamp | Where | Puzzle |
+| --- | --- | --- |
+| 1 Groceries | Pleasant Goods supermarket | The shopping list is three riddles. Put the three matching products in the shared cart and check out. A wrong cart is restocked and makes noise. |
+| 2 Security | Mall Security office | Four stores hide a coloured SALE tag with a digit. The atrium directory shows the colour order. Enter the code at the keypad, then stamp the card inside. |
+| 3 Maintenance | Maintenance room | Find three fuses around the mall and fit them to the main breaker. |
+
+Working against you:
+
+- **The Night Manager** walks the floor. It sees further when your flashlight
+  is on, loses you after a few seconds without line of sight, and sends anyone
+  it reaches to Lost & Found. Photo booths are hiding places.
+- **The mall shifts.** Every 75 to 110 seconds the lights stutter, a different
+  set of security shutters drops, and the mannequins have moved.
+- **The battery.** The flashlight drains. Batteries are scattered in stores.
+- **Every dream is different.** Store order, doors, puzzle locations, the
+  shopping list and the code are generated per round.
+
+A teammate can free everyone in Lost & Found from the claim desk outside it.
+Solo players, or a whole team that is caught, have 15 seconds to use a
+Wake-Up Token.
+
+## Open it
+
+1. Roblox Studio > File > Open from File > `Evermall.rbxlx`.
+2. Press Play. The whole world is built by script when the server starts, so
+   the Explorer looks empty until then.
+3. File > Publish to Roblox when you are ready. Then in Game Settings >
+   Security turn on **Enable Studio Access to API Services**, or progress will
+   not save while testing in Studio.
+
+If you use Rojo, `default.project.json` maps `src/` onto the same structure.
+`python3 tools/build_place.py` rebuilds the place file from `src/`.
+
+## Monetization (built in, switched off until you add IDs)
+
+All prices and IDs are in `src/ReplicatedStorage/Shared/Config.luau`. Create
+each item in Creator Hub > your experience > Monetization, paste its ID over the
+`0`, and the shop button changes from SOON to BUY. Purchases are granted and
+validated on the server.
+
+| Item | Type | What it does | Suggested price |
+| --- | --- | --- | --- |
+| Wake-Up Token x1 / x5 | Developer product | Get back up after being caught | 25 / 99 R$ |
+| Mall Tokens 250 / 1,000 / 3,000 | Developer product | Soft currency for cosmetics | 49 / 149 / 399 R$ |
+| Lifetime Member | Game pass | 2x Mall Tokens, gold title, two exclusive beams | 299 R$ |
+| Light Sleeper | Game pass | One free wake-up every dream | 199 R$ |
+
+Also in place: Mall Tokens earned by playing (stamps, escapes, a daily streak),
+a token-priced Wake-Up Token so non-payers have a route, seven flashlight beams
+and seven titles to spend on, a 10% token bonus for Roblox Premium members, and
+saved progress. Not code, but worth doing in Creator Hub: set a private server
+price, and fill in the Maturity & Compliance questionnaire (the game has
+repeated scary moments and no blood or violence).
+
+Things the game does not have yet that horror games on Roblox earn from: a
+badge set, more floors or chapters to come back for, and cosmetics other
+players can see beyond the title and beam colour.
+
+## What still needs you
+
+- **Sound.** There is none. `Config.Sounds` has five slots (ambience, shift,
+  stamp, caught, heartbeat); paste audio asset IDs you have rights to.
+- **A playtest in Studio.** See "How this was tested".
+- **Art pass.** The mall is built from plain parts. Meshes, textures and a
+  proper Night Manager model would change how it feels more than any code.
+- **Phone layout.** The HUD scales down, but nobody has held it on a phone.
+
+## How this was tested
+
+Not in Roblox Studio. It was checked two ways without it:
+
+1. Every script passes `luau-lsp analyze` in strict mode against the Roblox API
+   type definitions, which catches misspelled properties, methods and enums.
+2. `tests/` contains a small mock of the Roblox engine and a bot playthrough:
+   40 generated malls are checked for blocked doorways, missing walls,
+   unreachable rooms and unreachable prompts, then two bots play three full
+   rounds against the real server script (solve all three stamps and escape,
+   everyone caught, closing time, late join, death, a player leaving, shop
+   purchases, saving). `python3 tools/run_tests.py /path/to/luau` runs it.
+
+What that cannot tell you: how it looks and sounds, how the character physics
+feel, whether the Night Manager is too fast or too slow for real players, and
+anything in the client HUD beyond type-correctness.
+
+Known rough edges: the Night Manager is moved by the server every frame, so it
+may look slightly steppy on a slow connection, and when it chases someone
+inside a room it goes straight at them, through shelves.
+
+## Files
+
+```
+src/ReplicatedStorage/Shared/Config.luau     every number, name, price and ID
+src/ReplicatedStorage/Shared/Layout.luau     the mall grid, doors, shutters, path-finding
+src/ServerScriptService/Evermall/Main.server.luau   rounds, puzzles, players
+src/ServerScriptService/Evermall/Mall.luau   builds the mall from parts
+src/ServerScriptService/Evermall/Manager.luau the Night Manager
+src/ServerScriptService/Evermall/Data.luau   saving, passes, products, shop
+src/ServerScriptService/Evermall/Lobby.luau  the parking lot
+src/ServerScriptService/Evermall/Build.luau  part helpers
+src/StarterPlayer/StarterPlayerScripts/Client.client.luau   HUD, shop, keypad, effects
+```

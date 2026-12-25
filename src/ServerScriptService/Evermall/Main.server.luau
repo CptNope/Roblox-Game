@@ -1,0 +1,939 @@
+--!strict
+-- EVERMALL server: lobby, round loop, puzzles and player handling.
+--
+-- A round is one "dream": the mall is generated, players are dropped in the
+-- atrium, and they need three loyalty stamps to open the exit before closing
+-- time while the Night Manager walks the floor.
+--   Stamp 1  Pleasant Goods: put the three riddle items in the cart, check out
+--   Stamp 2  Security: read four sale tags in the directory's order, enter the code
+--   Stamp 3  Maintenance: find three fuses and fit them to the main breaker
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Layout = require(Shared:WaitForChild("Layout"))
+local Data = require(script.Parent:WaitForChild("Data"))
+local Lobby = require(script.Parent:WaitForChild("Lobby"))
+local Mall = require(script.Parent:WaitForChild("Mall"))
+local Manager = require(script.Parent:WaitForChild("Manager"))
+
+-- Build the lobby before anything can yield, so the first player has a spawn.
+local lobby = Lobby.build()
+
+-- Shared state replicates to every client through attributes on this object.
+local state = Instance.new("Configuration")
+state.Name = "GameState"
+state:SetAttribute("Phase", "Intermission")
+state:SetAttribute("EndsAt", 0)
+state.Parent = ReplicatedStorage
+
+local net = Instance.new("RemoteEvent")
+net.Name = "Net"
+net.Parent = ReplicatedStorage
+
+Data.init()
+
+type Round = {
+	mall: Mall.Built,
+	manager: Manager.Handle,
+	stamps: { boolean },
+	cart: { [string]: boolean },
+	needed: { string },
+	fuses: number,
+	unlocked: boolean,
+	exitOpen: boolean,
+	endsAt: number,
+	entered: { [Player]: boolean },
+	sleeperUsed: { [Player]: boolean },
+	immuneUntil: { [Player]: number },
+	hiding: { [Player]: Mall.Booth },
+	codeCooldown: { [Player]: number },
+	nextShift: number,
+	nextAnnouncement: number,
+	emptySince: number?,
+	anyEscaped: boolean,
+	over: boolean,
+}
+
+local rng = Random.new()
+local round: Round? = nil
+local status: { [Player]: string } = {} -- "Lobby" | "Active" | "Lost" | "Escaped"
+local lastAction: { [Player]: number } = {}
+
+-------------------------------------------------------------------------------
+-- Small helpers
+-------------------------------------------------------------------------------
+local function toast(player: Player?, text: string, tone: string?)
+	if player then
+		net:FireClient(player, "Toast", text, tone)
+	else
+		net:FireAllClients("Toast", text, tone)
+	end
+end
+
+local function setStatus(player: Player, value: string)
+	status[player] = value
+	player:SetAttribute("Status", value)
+end
+
+local function rootOf(player: Player): BasePart?
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if root and root:IsA("BasePart") then
+		return root
+	end
+	return nil
+end
+
+local function flashlightOf(player: Player): SpotLight?
+	local character = player.Character
+	local light = if character then character:FindFirstChild("Flashlight", true) else nil
+	if light and light:IsA("SpotLight") then
+		return light
+	end
+	return nil
+end
+
+local function setFlash(player: Player, on: boolean)
+	local light = flashlightOf(player)
+	if light then
+		light.Enabled = on
+	end
+	player:SetAttribute("FlashOn", on)
+end
+
+local function teleport(player: Player, pos: Vector3, spread: number)
+	local character = player.Character
+	if not character then
+		return
+	end
+	local offset = Vector3.new(rng:NextNumber(-spread, spread), 3.5, rng:NextNumber(-spread, spread))
+	local dest = pos + offset
+	task.spawn(function()
+		pcall(function()
+			player:RequestStreamAroundAsync(dest, 3)
+		end)
+		if player.Character == character and character.Parent then
+			local root = rootOf(player)
+			if root then
+				root.Anchored = false
+				root.AssemblyLinearVelocity = Vector3.zero
+			end
+			character:PivotTo(CFrame.new(dest))
+		end
+	end)
+end
+
+local function leaveBooth(player: Player)
+	local r = round
+	player:SetAttribute("Hidden", false)
+	local root = rootOf(player)
+	if root then
+		root.Anchored = false
+	end
+	if r then
+		local booth = r.hiding[player]
+		if booth then
+			booth.occupant = nil
+			booth.prompt.ActionText = "Hide"
+			r.hiding[player] = nil
+		end
+	end
+end
+
+local function canTarget(player: Player): boolean
+	local r = round
+	if not r or status[player] ~= "Active" then
+		return false
+	end
+	return (r.immuneUntil[player] or 0) < os.clock()
+end
+
+-------------------------------------------------------------------------------
+-- Entering and leaving a dream
+-------------------------------------------------------------------------------
+local function enterDream(player: Player, r: Round)
+	if not player.Character then
+		return
+	end
+	setStatus(player, "Active")
+	r.entered[player] = true
+	r.immuneUntil[player] = os.clock() + Config.MANAGER.reviveImmunity
+	player:SetAttribute("Battery", 100)
+	local profile = Data.get(player)
+	if profile then
+		profile.dreams += 1
+	end
+	net:FireClient(player, "Fade", "You fall asleep in the parking lot.")
+	task.delay(0.8, function()
+		if round == r and status[player] == "Active" then
+			teleport(player, r.mall.spawn, 6)
+		end
+	end)
+end
+
+local function escape(player: Player, r: Round)
+	leaveBooth(player)
+	setStatus(player, "Escaped")
+	setFlash(player, false)
+	r.anyEscaped = true
+	Data.recordEscape(player)
+	local got = Data.reward(player, Config.REWARD.escape)
+	net:FireClient(player, "Fade", "You wake up in your car.")
+	task.delay(0.8, function()
+		teleport(player, lobby.spawn, 6)
+	end)
+	toast(nil, string.format("%s woke up. (+%d Mall Tokens)", player.DisplayName, got), "good")
+end
+
+local function loseShopper(player: Player, r: Round, moveNow: boolean)
+	leaveBooth(player)
+	setFlash(player, false)
+	setStatus(player, "Lost")
+	if moveNow then
+		teleport(player, r.mall.lostInside, 5)
+	end
+	toast(nil, player.DisplayName .. " was helped to Lost & Found.", "bad")
+end
+
+local function onCaught(player: Player)
+	local r = round
+	if not r or r.over or status[player] ~= "Active" then
+		return
+	end
+	net:FireClient(player, "Caught")
+	if Data.ownsPass(player, "LightSleeper") and not r.sleeperUsed[player] then
+		r.sleeperUsed[player] = true
+		r.immuneUntil[player] = os.clock() + Config.MANAGER.reviveImmunity + 2
+		leaveBooth(player)
+		teleport(player, r.mall.spawn, 6)
+		toast(player, "Light Sleeper: you jolt awake back in the atrium.", "good")
+		return
+	end
+	loseShopper(player, r, true)
+end
+
+local function useRevive(player: Player)
+	local r = round
+	if not r or r.over or status[player] ~= "Lost" then
+		return
+	end
+	if not player.Character then
+		return
+	end
+	if not Data.spendRevive(player) then
+		toast(player, "No Wake-Up Tokens left. Open the shop to get more.", "bad")
+		return
+	end
+	setStatus(player, "Active")
+	r.immuneUntil[player] = os.clock() + Config.MANAGER.reviveImmunity
+	teleport(player, r.mall.spawn, 6)
+	toast(nil, player.DisplayName .. " used a Wake-Up Token.", "good")
+end
+
+-------------------------------------------------------------------------------
+-- Objectives
+-------------------------------------------------------------------------------
+local function openExit(r: Round)
+	r.exitOpen = true
+	state:SetAttribute("ExitOpen", true)
+	local door = r.mall.exitDoor
+	door.CanCollide = false
+	r.mall.exitLabel.Text = "OPEN"
+	TweenService:Create(door, TweenInfo.new(2), { Transparency = 0.92 }):Play()
+	r.manager.setBoost(true)
+	toast(nil, "All three stamps. The EXIT is open. The Night Manager has noticed.", "good")
+end
+
+local function awardStamp(r: Round, index: number, text: string)
+	if r.stamps[index] then
+		return
+	end
+	r.stamps[index] = true
+	state:SetAttribute("Stamp" .. tostring(index), true)
+	for player, value in status do
+		if value == "Active" then
+			Data.reward(player, Config.REWARD.stamp)
+		end
+	end
+	net:FireAllClients("Stamp", index)
+	toast(nil, text, "good")
+	if r.stamps[1] and r.stamps[2] and r.stamps[3] then
+		openExit(r)
+	end
+end
+
+local function setProductVisible(product: Mall.Product, visible: boolean)
+	product.part.Transparency = if visible then 0 else 1
+	product.part.CanCollide = visible
+	product.prompt.Enabled = visible
+	for _, child in product.part:GetChildren() do
+		if child:IsA("SurfaceGui") then
+			child.Enabled = visible
+		end
+	end
+end
+
+local function publishCart(r: Round)
+	local names: { string } = {}
+	for name in r.cart do
+		table.insert(names, name)
+	end
+	table.sort(names)
+	state:SetAttribute("Cart", table.concat(names, ", "))
+end
+
+local function checkout(player: Player, r: Round, registerPos: Vector3)
+	if r.stamps[1] then
+		toast(player, "This register is closed.")
+		return
+	end
+	local count, correct = 0, 0
+	for name in r.cart do
+		count += 1
+		if table.find(r.needed, name) then
+			correct += 1
+		end
+	end
+	if count == 0 then
+		toast(player, "The cart is empty. Read the shopping list.")
+		return
+	end
+	if count == #r.needed and correct == #r.needed then
+		awardStamp(r, 1, "Pleasant Goods thanks you. Stamp 1: groceries.")
+		return
+	end
+	r.cart = {}
+	publishCart(r)
+	for _, product in r.mall.products do
+		setProductVisible(product, true)
+	end
+	r.manager.alert(registerPos)
+	toast(nil, string.format("%d of %d items were on the list. Everything was restocked, loudly.", correct, count), "bad")
+end
+
+local function submitCode(player: Player, code: string)
+	local r = round
+	if not r or r.over or status[player] ~= "Active" or r.unlocked then
+		return
+	end
+	if not string.match(code, "^%d%d%d%d$") then
+		return
+	end
+	local root = rootOf(player)
+	if not root or (root.Position - r.mall.keypadPos).Magnitude > 18 then
+		return
+	end
+	local now = os.clock()
+	if (r.codeCooldown[player] or 0) > now then
+		return
+	end
+	r.codeCooldown[player] = now + 3
+	if code == r.mall.code then
+		r.unlocked = true
+		local door = r.mall.securityDoor
+		door.CanCollide = false
+		TweenService:Create(door, TweenInfo.new(1.2), { Transparency = 1 }):Play()
+		r.mall.keypad.Enabled = false
+		toast(nil, "The security office unlocks. The stamp is on the desk.", "good")
+	else
+		r.manager.alert(r.mall.keypadPos)
+		toast(nil, "Wrong code at Mall Security. An alarm rings somewhere.", "bad")
+	end
+end
+
+-------------------------------------------------------------------------------
+-- The mall rearranging itself
+-------------------------------------------------------------------------------
+local function applyGates(r: Round, closed: { [string]: boolean }, instant: boolean)
+	for edge, shutter in r.mall.shutters do
+		local goal = if closed[edge] then shutter.closed else shutter.open
+		if instant then
+			shutter.part.CFrame = goal
+		else
+			TweenService:Create(shutter.part, TweenInfo.new(2.5, Enum.EasingStyle.Quad), { CFrame = goal }):Play()
+		end
+	end
+	r.manager.setClosed(closed)
+end
+
+local function shift(r: Round)
+	net:FireAllClients("Shift")
+	task.delay(1.2, function()
+		if round ~= r or r.over then
+			return
+		end
+		applyGates(r, Layout.pickClosedGates(r.mall.layout, rng :: any, Config.CLOSED_GATES), false)
+
+		-- Mannequins change places and turn to whoever is nearest.
+		local shoppers: { Vector3 } = {}
+		for player, value in status do
+			local root = rootOf(player)
+			if value == "Active" and root then
+				table.insert(shoppers, root.Position)
+			end
+		end
+		for _, m in r.mall.mannequins do
+			local spot = m.spots[rng:NextInteger(1, #m.spots)]
+			local nearest: Vector3? = nil
+			local best = math.huge
+			for _, p in shoppers do
+				local d = (p - spot.Position).Magnitude
+				if d < best then
+					best = d
+					nearest = p
+				end
+			end
+			if nearest and best > 2 then
+				m.model:PivotTo(CFrame.lookAt(spot.Position, Vector3.new(nearest.X, spot.Position.Y, nearest.Z)))
+			else
+				m.model:PivotTo(spot)
+			end
+		end
+	end)
+end
+
+-------------------------------------------------------------------------------
+-- Starting a round: build the mall and wire up everything in it
+-------------------------------------------------------------------------------
+local function startRound(): Round
+	local mall = Mall.build(rng:NextInteger(1, 2000000000))
+	local manager = Manager.spawn(mall, "4,0", canTarget, onCaught)
+
+	local names: { string } = {}
+	for _, item in Config.Groceries do
+		table.insert(names, item.name)
+	end
+	Layout.shuffle(names, rng :: any)
+	local needed = { names[1], names[2], names[3] }
+	local riddles: { string } = {}
+	for _, item in Config.Groceries do
+		if table.find(needed, item.name) then
+			table.insert(riddles, item.riddle)
+		end
+	end
+	Layout.shuffle(riddles, rng :: any)
+
+	local now = workspace:GetServerTimeNow()
+	local r: Round = {
+		mall = mall,
+		manager = manager,
+		stamps = { false, false, false },
+		cart = {},
+		needed = needed,
+		fuses = 0,
+		unlocked = false,
+		exitOpen = false,
+		endsAt = now + Config.ROUND_LENGTH,
+		entered = {},
+		sleeperUsed = {},
+		immuneUntil = {},
+		hiding = {},
+		codeCooldown = {},
+		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX),
+		nextAnnouncement = now + 40,
+		emptySince = nil,
+		anyEscaped = false,
+		over = false,
+	}
+	round = r
+
+	state:SetAttribute("Stamp1", false)
+	state:SetAttribute("Stamp2", false)
+	state:SetAttribute("Stamp3", false)
+	state:SetAttribute("Fuses", 0)
+	state:SetAttribute("ExitOpen", false)
+	state:SetAttribute("Cart", "")
+	state:SetAttribute("List", table.concat(riddles, "\n"))
+	state:SetAttribute("EndsAt", r.endsAt)
+	state:SetAttribute("Phase", "Dream")
+
+	local function active(player: Player): boolean
+		return round == r and not r.over and status[player] == "Active"
+	end
+
+	-- Stamp 1: groceries
+	for _, product in mall.products do
+		product.prompt.Triggered:Connect(function(player: Player)
+			if not active(player) or r.stamps[1] then
+				return
+			end
+			r.cart[product.name] = true
+			setProductVisible(product, false)
+			publishCart(r)
+			toast(nil, product.name .. " is in the cart.")
+		end)
+	end
+	for _, register in mall.registers do
+		register.Triggered:Connect(function(player: Player)
+			if active(player) then
+				local parent = register.Parent
+				local pos = if parent and parent:IsA("BasePart") then parent.Position else mall.spawn
+				checkout(player, r, pos)
+			end
+		end)
+	end
+
+	-- Stamp 2: security code
+	mall.keypad.Triggered:Connect(function(player: Player)
+		if active(player) and not r.unlocked then
+			net:FireClient(player, "Keypad")
+		end
+	end)
+	mall.stampDesk.Triggered:Connect(function(player: Player)
+		if active(player) and r.unlocked then
+			awardStamp(r, 2, "Stamp 2: security. Someone has been watching the cameras.")
+		end
+	end)
+
+	-- Stamp 3: fuses
+	for _, fuse in mall.fuses do
+		fuse.Triggered:Connect(function(player: Player)
+			if not active(player) then
+				return
+			end
+			local item = fuse.Parent
+			if item then
+				item:Destroy()
+			end
+			r.fuses += 1
+			state:SetAttribute("Fuses", r.fuses)
+			mall.breakerLabel.Text = string.format("MAIN BREAKER\n%d / 3 FUSES", math.min(r.fuses, 3))
+			toast(nil, string.format("%s found a fuse (%d of 3).", player.DisplayName, r.fuses))
+		end)
+	end
+	mall.breaker.Triggered:Connect(function(player: Player)
+		if not active(player) or r.stamps[3] then
+			return
+		end
+		if r.fuses >= 3 then
+			mall.breakerLabel.Text = "MAIN BREAKER\nONLINE"
+			awardStamp(r, 3, "Stamp 3: maintenance. Somewhere, an escalator starts moving.")
+		else
+			toast(player, string.format("The breaker needs 3 fuses. The team has %d.", r.fuses))
+		end
+	end)
+
+	-- Batteries
+	for _, battery in mall.batteries do
+		battery.Triggered:Connect(function(player: Player)
+			if not active(player) then
+				return
+			end
+			local item = battery.Parent
+			if item then
+				item:Destroy()
+			end
+			local level = player:GetAttribute("Battery")
+			local current = if type(level) == "number" then level else 0
+			player:SetAttribute("Battery", math.min(100, current + Config.BATTERY_PICKUP))
+			toast(player, "Battery topped up.", "good")
+		end)
+	end
+
+	-- Hiding booths
+	for _, booth in mall.booths do
+		booth.prompt.Triggered:Connect(function(player: Player)
+			if not active(player) then
+				return
+			end
+			if r.hiding[player] == booth then
+				leaveBooth(player)
+				local character = player.Character
+				if character then
+					character:PivotTo(booth.outside)
+				end
+				return
+			end
+			if booth.occupant or r.hiding[player] then
+				toast(player, "Someone is already in there.")
+				return
+			end
+			local root = rootOf(player)
+			local character = player.Character
+			if not root or not character then
+				return
+			end
+			if r.manager.isHunting(player) and (r.manager.position() - root.Position).Magnitude < 30 then
+				toast(player, "It watched you walk up to the booth.", "bad")
+				return
+			end
+			booth.occupant = player
+			r.hiding[player] = booth
+			booth.prompt.ActionText = "Step out"
+			setFlash(player, false)
+			character:PivotTo(booth.inside)
+			root.Anchored = true
+			player:SetAttribute("Hidden", true)
+		end)
+	end
+
+	-- Lost and Found
+	mall.lostPrompt.Triggered:Connect(function(player: Player)
+		if not active(player) then
+			return
+		end
+		local freed = 0
+		for other, value in status do
+			if value == "Lost" and other.Character then
+				setStatus(other, "Active")
+				r.immuneUntil[other] = os.clock() + Config.MANAGER.reviveImmunity
+				teleport(other, mall.lostOutside, 4)
+				freed += 1
+			end
+		end
+		if freed > 0 then
+			toast(nil, string.format("%s claimed %d lost shopper%s.", player.DisplayName, freed, if freed == 1 then "" else "s"), "good")
+		else
+			toast(player, "Nobody is waiting in Lost & Found.")
+		end
+	end)
+
+	-- Exit
+	mall.exitTrigger.Touched:Connect(function(hit: BasePart)
+		if round ~= r or r.over or not r.exitOpen then
+			return
+		end
+		local model = hit:FindFirstAncestorOfClass("Model")
+		local player = if model then Players:GetPlayerFromCharacter(model) else nil
+		if player and status[player] == "Active" then
+			escape(player, r)
+		end
+	end)
+
+	applyGates(r, Layout.pickClosedGates(mall.layout, rng :: any, Config.CLOSED_GATES - 1), true)
+
+	for _, player in Players:GetPlayers() do
+		if status[player] == "Lobby" then
+			enterDream(player, r)
+		end
+	end
+	return r
+end
+
+-------------------------------------------------------------------------------
+-- Running and finishing a round
+-------------------------------------------------------------------------------
+-- Returns the reason the round ended, or nil while it is still going.
+local function update(r: Round, dt: number): string?
+	local now = workspace:GetServerTimeNow()
+	state:SetAttribute("ManagerPos", r.manager.position())
+
+	local activeCount, lostCount = 0, 0
+	for player, value in status do
+		if value == "Active" then
+			activeCount += 1
+			if player:GetAttribute("FlashOn") then
+				local level = player:GetAttribute("Battery")
+				local current = if type(level) == "number" then level else 0
+				current = math.max(0, current - dt * 100 / Config.BATTERY_SECONDS)
+				player:SetAttribute("Battery", current)
+				if current <= 0 then
+					setFlash(player, false)
+					toast(player, "Your flashlight died. Find a battery.", "bad")
+				end
+			end
+		elseif value == "Lost" then
+			lostCount += 1
+		end
+	end
+
+	if now >= r.endsAt then
+		return "closed"
+	end
+	if activeCount == 0 then
+		if lostCount == 0 then
+			-- Nobody is inside. If nobody has come in yet, hold the doors for a bit.
+			local started = r.endsAt - Config.ROUND_LENGTH
+			if next(r.entered) == nil and now - started < 30 then
+				return nil
+			end
+			return if r.anyEscaped then "escaped" else "empty"
+		end
+		local since = r.emptySince or now
+		r.emptySince = since
+		state:SetAttribute("GraceEndsAt", since + Config.EMPTY_GRACE)
+		if now - since >= Config.EMPTY_GRACE then
+			return if r.anyEscaped then "escaped" else "lost"
+		end
+	else
+		if r.emptySince then
+			r.emptySince = nil
+			state:SetAttribute("GraceEndsAt", 0)
+		end
+	end
+
+	if now >= r.nextShift then
+		r.nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX)
+		shift(r)
+	end
+	if now >= r.nextAnnouncement then
+		r.nextAnnouncement = now + rng:NextNumber(45, 80)
+		toast(nil, Config.Announcements[rng:NextInteger(1, #Config.Announcements)], "pa")
+	end
+	return nil
+end
+
+local function finish(r: Round, reason: string)
+	r.over = true
+	local message = "The dream ends."
+	if reason == "closed" then
+		message = "The mall is closed. Everyone still inside stays inside."
+	elseif reason == "lost" then
+		message = "Everyone is in Lost & Found. Nobody came to claim you."
+	elseif reason == "escaped" then
+		message = "The dream ends. Some of you woke up."
+	end
+	state:SetAttribute("Phase", "Results")
+	state:SetAttribute("GraceEndsAt", 0)
+	toast(nil, message, if reason == "escaped" then "good" else "bad")
+
+	for _, player in Players:GetPlayers() do
+		local value = status[player]
+		if value == "Active" or value == "Lost" then
+			leaveBooth(player)
+			setFlash(player, false)
+			Data.reward(player, Config.REWARD.consolation)
+			net:FireClient(player, "Fade", "You wake up in your car. Mostly.")
+		end
+	end
+	task.wait(0.8)
+	for _, player in Players:GetPlayers() do
+		local value = status[player]
+		if value == "Active" or value == "Lost" then
+			teleport(player, lobby.spawn, 6)
+		end
+		setStatus(player, "Lobby")
+	end
+	task.wait(1.5)
+	r.manager.destroy()
+	r.mall.folder:Destroy()
+	round = nil
+	for _, player in Players:GetPlayers() do
+		task.spawn(Data.save, player)
+	end
+end
+
+-------------------------------------------------------------------------------
+-- Players
+-------------------------------------------------------------------------------
+local function refreshLook(player: Player)
+	local light = flashlightOf(player)
+	if light then
+		light.Color = Data.beamColor(player)
+	end
+	local character = player.Character
+	local label = if character then character:FindFirstChild("TitleText", true) else nil
+	if label and label:IsA("TextLabel") then
+		label.Text = Data.titleText(player)
+		label.TextColor3 = if Data.ownsPass(player, "VIP") then Color3.fromRGB(255, 205, 90) else Color3.fromRGB(230, 230, 230)
+	end
+end
+Data.onChanged(refreshLook)
+
+local function onCharacter(player: Player, character: Model)
+	local root = character:WaitForChild("HumanoidRootPart", 10)
+	local head = character:WaitForChild("Head", 10)
+	local humanoid = character:WaitForChild("Humanoid", 10)
+	if not (root and root:IsA("BasePart") and head and head:IsA("BasePart") and humanoid and humanoid:IsA("Humanoid")) then
+		return
+	end
+
+	-- Flashlight, held a little in front of the chest so the body does not shadow it.
+	local mount = Instance.new("Attachment")
+	mount.Name = "FlashlightMount"
+	mount.Position = Vector3.new(0, 1.2, -1.4)
+	mount.Parent = root
+	local light = Instance.new("SpotLight")
+	light.Name = "Flashlight"
+	light.Face = Enum.NormalId.Front
+	light.Angle = 70
+	light.Range = 60
+	light.Brightness = 3
+	light.Shadows = true
+	light.Enabled = false
+	light.Parent = mount
+	player:SetAttribute("FlashOn", false)
+	player:SetAttribute("Hidden", false)
+
+	-- Title over the head.
+	local board = Instance.new("BillboardGui")
+	board.Name = "Title"
+	board.Size = UDim2.fromScale(7, 0.9)
+	board.StudsOffset = Vector3.new(0, 2.4, 0)
+	board.MaxDistance = 60
+	board.Adornee = head
+	board.Parent = head
+	local label = Instance.new("TextLabel")
+	label.Name = "TitleText"
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.TextScaled = true
+	label.Font = Enum.Font.GothamMedium
+	label.TextStrokeTransparency = 0.5
+	label.Text = ""
+	label.Parent = board
+	refreshLook(player)
+
+	humanoid.Died:Connect(function()
+		local r = round
+		if r and not r.over and status[player] == "Active" then
+			loseShopper(player, r, false)
+		end
+	end)
+
+	-- Anyone who respawns while lost goes back to Lost & Found.
+	task.wait(0.2)
+	local r = round
+	if r and not r.over and status[player] == "Lost" then
+		teleport(player, r.mall.lostInside, 5)
+	end
+end
+
+local function onPlayer(player: Player)
+	setStatus(player, "Lobby")
+	player:SetAttribute("Battery", 100)
+	player.CharacterAdded:Connect(function(character: Model)
+		onCharacter(player, character)
+	end)
+	local existing = player.Character
+	if existing then
+		task.spawn(onCharacter, player, existing)
+	end
+	local daily = Data.load(player)
+	refreshLook(player)
+	if daily then
+		task.delay(4, function()
+			if player.Parent then
+				toast(player, daily, "good")
+			end
+		end)
+	end
+end
+
+Players.PlayerAdded:Connect(onPlayer)
+for _, player in Players:GetPlayers() do
+	task.spawn(onPlayer, player)
+end
+
+Players.PlayerRemoving:Connect(function(player: Player)
+	leaveBooth(player)
+	local r = round
+	if r then
+		r.entered[player] = nil
+		r.sleeperUsed[player] = nil
+		r.immuneUntil[player] = nil
+		r.codeCooldown[player] = nil
+	end
+	status[player] = nil
+	lastAction[player] = nil
+	Data.unload(player)
+end)
+
+-- Walking into the mall doors joins a dream that is already running.
+lobby.doors.Triggered:Connect(function(player: Player)
+	local r = round
+	if not r or r.over then
+		toast(player, "The doors are locked. Wait for the next dream.")
+		return
+	end
+	if status[player] ~= "Lobby" then
+		return
+	end
+	if r.entered[player] then
+		toast(player, "You already left this dream. Wait for the next one.")
+		return
+	end
+	if r.endsAt - workspace:GetServerTimeNow() < Config.LATE_JOIN_CUTOFF then
+		toast(player, "The mall is about to close. Wait for the next dream.")
+		return
+	end
+	enterDream(player, r)
+end)
+
+-------------------------------------------------------------------------------
+-- Requests from clients. Everything is validated; nothing here trusts the client.
+-------------------------------------------------------------------------------
+net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
+	if type(kind) ~= "string" then
+		return
+	end
+	local now = os.clock()
+	if now - (lastAction[player] or 0) < 0.12 then
+		return
+	end
+	lastAction[player] = now
+
+	if kind == "Flash" then
+		local light = flashlightOf(player)
+		if not light or player:GetAttribute("Hidden") then
+			return
+		end
+		local turnOn = not light.Enabled
+		local level = player:GetAttribute("Battery")
+		if turnOn and status[player] == "Active" and type(level) == "number" and level <= 0 then
+			toast(player, "The battery is dead. Find another.", "bad")
+			return
+		end
+		setFlash(player, turnOn)
+	elseif kind == "Revive" then
+		useRevive(player)
+	elseif kind == "ReviveTokens" then
+		toast(player, Data.buyReviveWithTokens(player))
+	elseif type(arg) == "string" and #arg <= 40 then
+		if kind == "Code" then
+			submitCode(player, arg)
+		elseif kind == "Buy" then
+			toast(player, Data.buyCosmetic(player, arg))
+		elseif kind == "Equip" then
+			Data.equip(player, arg)
+		elseif kind == "Product" then
+			local problem = Data.promptProduct(player, arg)
+			if problem then
+				toast(player, problem)
+			end
+		elseif kind == "Pass" then
+			local problem = Data.promptPass(player, arg)
+			if problem then
+				toast(player, problem)
+			end
+		end
+	end
+end)
+
+-------------------------------------------------------------------------------
+-- The loop: intermission in the parking lot, then a dream, forever.
+-------------------------------------------------------------------------------
+while true do
+	state:SetAttribute("Phase", "Intermission")
+	lobby.doors.Enabled = false
+	lobby.status.Text = "WAITING FOR SHOPPERS"
+	while #Players:GetPlayers() == 0 do
+		task.wait(1)
+	end
+
+	local opensAt = workspace:GetServerTimeNow() + Config.INTERMISSION
+	state:SetAttribute("EndsAt", opensAt)
+	while workspace:GetServerTimeNow() < opensAt do
+		lobby.status.Text = string.format("DOORS OPEN IN %d", math.max(0, math.ceil(opensAt - workspace:GetServerTimeNow())))
+		task.wait(0.5)
+	end
+
+	if #Players:GetPlayers() > 0 then
+		local r = startRound()
+		lobby.status.Text = "DREAM IN PROGRESS · WALK IN TO JOIN"
+		lobby.doors.Enabled = true
+		local reason: string? = nil
+		while reason == nil do
+			task.wait(0.25)
+			reason = update(r, 0.25)
+		end
+		lobby.doors.Enabled = false
+		lobby.status.Text = "CLOSED FOR CLEANING"
+		finish(r, reason or "empty")
+		task.wait(6)
+	end
+end
