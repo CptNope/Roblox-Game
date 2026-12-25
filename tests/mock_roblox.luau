@@ -199,6 +199,9 @@ UDim2 = {
 		return udim2(0, x, 0, y)
 	end,
 }
+NumberRange = { new = function(min, max)
+	return { Min = min, Max = max or min }
+end }
 ColorSequence = { new = function(c)
 	return { color = c }
 end }

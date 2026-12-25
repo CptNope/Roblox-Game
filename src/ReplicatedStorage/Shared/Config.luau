@@ -86,6 +86,19 @@ function Config.levelName(depth: number): string
 	return if depth <= 0 then "GROUND FLOOR" else "LEVEL B" .. tostring(depth)
 end
 
+-- Flash flood (Chloe's): every so often rain comes through the atrium's glass
+-- roof and leaves puddles in the corridors for a while. Walking through one is
+-- slow; store floors stay dry.
+Config.FLOOD = {
+	enabled = true,
+	first = { 100, 160 }, -- seconds into the dream before the first one
+	every = { 150, 240 }, -- seconds between floods after that
+	seconds = 45, -- how long the puddles stay
+	puddles = 7, -- one in the atrium, the rest in other corridor cells
+	size = 20, -- studs across
+	slow = 0.6, -- walk speed in a puddle, as a fraction of normal
+}
+
 -- The Night Manager
 Config.MANAGER = {
 	patrolSpeed = 9,

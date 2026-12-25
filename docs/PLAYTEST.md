@@ -19,7 +19,7 @@ This is the list for the first time it does. About 20 minutes.
    analytics are expected in an unpublished file (nothing is saved yet). Red
    errors are not expected.
 
-## Ten things to try, in order
+## Things to try, in order
 
 Use the test panel to skip the waiting.
 
@@ -34,7 +34,10 @@ Use the test panel to skip the waiting.
 | 7 | Press "Stamp the next puzzle" three times | A message says the EXIT is open and the guide points to it; walk into the exit light to escape |
 | 8 | Back in the lot, press B | The shop opens; "+500 Mall Tokens" then buy and equip a flashlight colour |
 | 9 | "Next dream: one level down", then "Open the doors now" | The next dream says LEVEL B1 and the lights are greener and dimmer |
-| 10 | "Next dream: next puzzle set" twice, play a dream each time | All six puzzles get seen: groceries, security, fuses, then phones, time clocks, returns |
+| 10 | "Next dream: next puzzle set", play a dream, and repeat twice more | All seven puzzles get seen: groceries, security, fuses; then phones, time clocks, returns; then the arcade |
+| 11 | In the arcade dream, take a token from the dispenser and play a cabinet | A bar with a moving marker appears; Space or the STOP button stops it; three in the zone wins |
+| 12 | Press "Start a flash flood" | Rain in the atrium, blue puddles in the corridors, and walking through one is slower |
+| 13 | Buy a Dream Soda from its vending machine | For 15 seconds puzzle pieces glow through walls and the view goes blurry and swims |
 
 Also buy from a vending machine and pick up a staff memo (a pale sheet of
 paper on a corridor floor) when you pass them.
@@ -48,6 +51,8 @@ paper on a corridor floor) when you pass them.
 - **The HUD.** Anything overlapping, cut off or too small.
 - **The Night Manager.** Does it look right moving, and is it scary or silly.
 - **Speed and size.** Does the mall feel too big or too small on foot.
+- **The rain.** It uses Roblox's default particle, so it may look like
+  falling sparkles rather than rain.
 - **Sound.** The game uses a handful of sounds built into Roblox, and has no
   background ambience yet. Proper sounds are picked from Studio's Toolbox
   (Audio, by Roblox), which needs Studio open and signed in.

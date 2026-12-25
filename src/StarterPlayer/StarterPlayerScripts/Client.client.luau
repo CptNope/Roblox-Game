@@ -1100,6 +1100,9 @@ local function refresh()
 		if type(carrying) == "string" and carrying ~= "" then
 			bonus ..= "\nCarrying: " .. carrying
 		end
+		if attr(player, "Wet") == true then
+			bonus ..= "\nWet floor: you are slowed. Stores are dry."
+		end
 		local coffee = attr(player, "CoffeeEndsAt")
 		if type(coffee) == "number" and coffee > workspace:GetServerTimeNow() then
 			bonus ..= string.format("\nCoffee: %d s", math.ceil(coffee - workspace:GetServerTimeNow()))
@@ -1157,6 +1160,7 @@ local TEST_TOOLS = {
 	{ "tokens", "+500 Mall Tokens" },
 	{ "manager", "Call the Night Manager" },
 	{ "caught", "Get caught" },
+	{ "flood", "Start a flash flood" },
 	{ "close", "Close the mall in 10 s" },
 	{ "deeper", "Next dream: one level down" },
 	{ "modifier", "Next dream: next modifier" },

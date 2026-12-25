@@ -1362,6 +1362,31 @@ for n = 2, 3 do
 	hits(3)
 end
 expect(state:GetAttribute("Arcade") == 3 and state:GetAttribute("Stamp3") == true, "beating all three cabinets earns the stamp")
+
+-- Flash flood (Chloe's): puddles in the corridors slow whoever stands in them; stores stay dry.
+expect(#named("Puddle") == 0 and state:GetAttribute("Flood") ~= true, "no flood yet")
+Config.FLOOD.seconds = 5
+mark = #Mock.sent
+click("Test/flood")
+Mock.advance(0.5)
+local puddleParts = named("Puddle")
+expect(#puddleParts == Config.FLOOD.puddles and #named("Rain") == 1 and state:GetAttribute("Flood") == true and toasted("roof is leaking", mark), "a flood puts puddles in the corridors and rain in the atrium: " .. #puddleParts)
+local atriumCentre = cellCenter("4,4")
+expect((puddleParts[1].Position - Vector3.new(atriumCentre.X, puddleParts[1].Position.Y, atriumCentre.Z)).Magnitude < 1, "one puddle is always in the atrium")
+local aliceHumanoid = alice.Character:FindFirstChildOfClass("Humanoid")
+place(alice, Vector3.new(puddleParts[2].Position.X, 0, puddleParts[2].Position.Z))
+Mock.advance(0.6)
+expect(alice:GetAttribute("Wet") == true and math.abs(aliceHumanoid.WalkSpeed - Config.WALK_SPEED * Config.FLOOD.slow) < 0.01, "standing in a puddle slows the player: " .. tostring(aliceHumanoid.WalkSpeed))
+expect(string.find(ui("Side/Card/Bonus").Text, "Wet floor", 1, true) ~= nil, "and the card says why")
+standAt(games[1])
+Mock.advance(0.6)
+expect(alice:GetAttribute("Wet") == false and aliceHumanoid.WalkSpeed == Config.WALK_SPEED, "a store floor is dry")
+place(alice, Vector3.new(puddleParts[2].Position.X, 0, puddleParts[2].Position.Z))
+Mock.advance(0.6)
+expect(alice:GetAttribute("Wet") == true, "back in the puddle, slow again")
+Mock.advance(4)
+expect(#named("Puddle") == 0 and #named("Rain") == 0 and state:GetAttribute("Flood") == false and alice:GetAttribute("Wet") == false and aliceHumanoid.WalkSpeed == Config.WALK_SPEED, "the flood ends, the puddles go and nobody is left slowed")
+Config.FLOOD.seconds = 45
 Config.MANAGER.catchRadius = 4.5
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))

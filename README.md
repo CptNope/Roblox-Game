@@ -17,7 +17,7 @@ name or artwork of any real attraction or brand, so there is nothing to license.
 You fall asleep in a parking lot and wake up in the atrium of a mall that
 closed years ago. To wake up you need three stamps on your loyalty card and
 then the exit, before closing time (12 minutes). Each dream draws three of
-these six puzzles, and only their pieces are built, so the card changes:
+these seven puzzles, and only their pieces are built, so the card changes:
 
 | Stamp | Where | Puzzle |
 | --- | --- | --- |
@@ -26,6 +26,7 @@ these six puzzles, and only their pieces are built, so the card changes:
 | Maintenance | Maintenance room | Find three fuses around the mall and fit them to the main breaker. |
 | Phones | Corridors | A pay phone rings somewhere (the card says near which store). Answer three. Every ring also calls the Night Manager to that phone. |
 | Time clocks | The four corner junctions | Punch all four staff time clocks inside one 75-second countdown, or they reset. |
+| Arcade | A token dispenser in the corridors, three cabinets in ARCADE (OUT OF ORDER) | Take tokens from the dispenser (two at a time), then beat each cabinet: stop a sweeping marker inside the lit zone three times in a row. A miss costs the token and pages the Night Manager, and while a game is open its sound covers the heartbeat. Chloe's idea. |
 | Returns | A cart in the atrium, three stores | Three parcels each name a store. Carry them one at a time to the returns hatch in that store. The wrong store sends the parcel back and pages the Night Manager. |
 
 `Config.FORCE_OBJECTIVES` pins a set of three.
@@ -55,8 +56,15 @@ Working against you:
   faster, the mall shifts sooner, the lights are dimmer and a different
   colour on each level, and Mall Tokens pay 25% more per level. A dream nobody wakes from goes back to the ground floor.
   Settings are in `Config.DEPTH`; `Config.FORCE_DEPTH` pins a level.
-- **Vending machines.** Three stand in the corridors of every dream and take
-  Mall Tokens: coffee (run faster for 25 seconds, 40 tokens), batteries
+- **Flash flood.** Every couple of minutes rain comes through the atrium
+  roof and leaves seven puddles in the corridors for 45 seconds. Walking
+  through one is 40% slower; store floors stay dry. Settings are in
+  `Config.FLOOD`. Chloe's idea.
+- **Small print.** Every Pleasant Goods product has a label the player reads
+  when they pick it up, and five of the seventeen products are Chloe's.
+- **Vending machines.** Four stand in the corridors of every dream and take
+  Mall Tokens: Dream Soda (Chloe's: puzzle pieces and batteries glow through
+  walls for 15 seconds, through a blur, 35 tokens), coffee (run faster for 25 seconds, 40 tokens), batteries
   (flashlight to full, 25) and a wind-up toy (the Night Manager comes to the
   machine five seconds later, 30). Nothing is charged unless the boost is
   given. Items and prices are in `Config.Vending`.
@@ -172,12 +180,12 @@ Not in Roblox Studio. It was checked two ways without it:
    40 generated malls are checked for blocked doorways, missing walls,
    unreachable rooms and unreachable prompts, then bots play three full rounds
    against the real server script, with one bot also running the real client
-   script (all six stamp puzzles, escaping, the bonus job, everyone caught,
+   script (all seven stamp puzzles, escaping, the bonus job, everyone caught,
    closing time, late join, death, a player leaving, a four-player dream; and
    on the client the HUD, shop purchases, promo codes, the keypad and the
    Lost & Found panel, the guide marker, sound hooks, analytics, the
    far-away-prompt checks, and the level going down after an escape and back
-   up after a wipe). About 22,650 checks. One of them runs the Night Manager on its own: called to a far vending machine it walks there, and on level B4 it covers the same route 8% faster. The test engine also fails any run
+   up after a wipe). About 23,500 checks. One of them runs the Night Manager on its own: called to a far vending machine it walks there, and on level B4 it covers the same route 8% faster. The test engine also fails any run
    in which a model ends up at an invalid position.
    `python3 tools/run_tests.py /path/to/luau` runs it.
 

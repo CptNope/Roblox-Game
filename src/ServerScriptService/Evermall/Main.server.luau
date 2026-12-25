@@ -73,6 +73,9 @@ type Round = {
 	arcadeTokens: { [Player]: number },
 	arcadeGames: { [Player]: ArcadeGame },
 	arcadeWon: number,
+	nextFlood: number,
+	floodEnds: number,
+	puddles: { BasePart },
 	mannequinRest: { [Mall.Mannequin]: number },
 	bonusDone: boolean,
 	codeCooldown: { [Player]: number },
@@ -89,6 +92,7 @@ local status: { [Player]: string } = {} -- "Lobby" | "Active" | "Lost" | "Escape
 local lastAction: { [Player]: number } = {}
 local dreamsRun = 0
 local coffeeUntil: { [Player]: number } = {} -- when each player's coffee wears off (server time)
+local wet: { [Player]: boolean } = {} -- players standing in a flood puddle
 local depth = 0 -- how far down this server's next dream is (see Config.DEPTH)
 local function nextDepth(): number
 	return if Config.FORCE_DEPTH >= 0 then math.min(Config.FORCE_DEPTH, Config.DEPTH.max) else depth
@@ -230,11 +234,26 @@ local function setWalkSpeed(player: Player, speed: number)
 		humanoid.WalkSpeed = speed
 	end
 end
+-- A player's walk speed is the normal one, raised by coffee and cut by wet floor.
+local function refreshSpeed(player: Player)
+	local speed = if coffeeUntil[player] then Config.COFFEE_SPEED else Config.WALK_SPEED
+	if wet[player] then
+		speed *= Config.FLOOD.slow
+	end
+	setWalkSpeed(player, speed)
+end
+local function setWet(player: Player, on: boolean)
+	if (wet[player] == true) ~= on then
+		wet[player] = if on then true else nil
+		player:SetAttribute("Wet", on)
+		refreshSpeed(player)
+	end
+end
 local function endCoffee(player: Player, tell: boolean)
 	if coffeeUntil[player] then
 		coffeeUntil[player] = nil
 		player:SetAttribute("CoffeeEndsAt", 0)
-		setWalkSpeed(player, Config.WALK_SPEED)
+		refreshSpeed(player)
 		if tell then
 			toast(player, "The coffee has worn off.")
 		end
@@ -488,6 +507,78 @@ local function checkout(player: Player, r: Round, registerPos: Vector3)
 		manager.alert(registerPos)
 	end
 	toast(nil, string.format("%d of %d items were on the list. Everything was restocked, loudly.", correct, count), "bad")
+end
+
+-- Flash flood. Puddles go in the atrium and in other corridor cells; a rain
+-- emitter hangs under the atrium roof.
+local function endFlood(r: Round, now: number, tell: boolean)
+	for _, puddle in r.puddles do
+		puddle:Destroy()
+	end
+	table.clear(r.puddles)
+	local rain = r.mall.folder:FindFirstChild("Rain")
+	if rain then
+		rain:Destroy()
+	end
+	r.floodEnds = 0
+	r.nextFlood = now + rng:NextNumber(Config.FLOOD.every[1], Config.FLOOD.every[2])
+	state:SetAttribute("Flood", false)
+	if tell then
+		toast(nil, "The rain has stopped. The floor is drying.", "pa")
+	end
+end
+local function startFlood(r: Round, now: number)
+	local layout = r.mall.layout
+	local cells: { Layout.Cell } = {}
+	for _, c in layout.cells do
+		if c.kind == "corridor" and c.key ~= layout.atrium then
+			table.insert(cells, c)
+		end
+	end
+	Layout.shuffle(cells, rng :: any)
+	table.insert(cells, 1, layout.cells[layout.atrium])
+	local size = Config.FLOOD.size
+	for i = 1, math.min(Config.FLOOD.puddles, #cells) do
+		local x, z = Layout.center(cells[i].x, cells[i].z)
+		local puddle = Instance.new("Part")
+		puddle.Name = "Puddle"
+		puddle.Anchored = true
+		puddle.CanCollide = false
+		puddle.CastShadow = false
+		puddle.Size = Vector3.new(size, 0.12, size)
+		puddle.CFrame = CFrame.new(x, 0.08, z)
+		puddle.Color = Color3.fromRGB(70, 120, 160)
+		puddle.Material = Enum.Material.Glass
+		puddle.Transparency = 0.45
+		puddle.Reflectance = 0.3
+		puddle.Parent = r.mall.folder
+		table.insert(r.puddles, puddle)
+	end
+	-- Rain under the atrium roof.
+	local ax, az = Layout.center(layout.cells[layout.atrium].x, layout.cells[layout.atrium].z)
+	local cloud = Instance.new("Part")
+	cloud.Name = "Rain"
+	cloud.Anchored = true
+	cloud.CanCollide = false
+	cloud.CanQuery = false
+	cloud.Transparency = 1
+	cloud.Size = Vector3.new(30, 0.2, 30)
+	cloud.CFrame = CFrame.new(ax, Config.WALL_HEIGHT - 0.6, az)
+	local drops = Instance.new("ParticleEmitter")
+	drops.Name = "Drops"
+	drops.EmissionDirection = Enum.NormalId.Bottom
+	drops.Rate = 260
+	drops.Lifetime = NumberRange.new(0.7, 0.9)
+	drops.Speed = NumberRange.new(22, 28)
+	drops.Size = NumberSequence.new(0.12)
+	drops.Transparency = NumberSequence.new(0.35)
+	drops.Color = ColorSequence.new(Color3.fromRGB(190, 215, 240))
+	drops.LightEmission = 0.3
+	drops.Parent = cloud
+	cloud.Parent = r.mall.folder
+	r.floodEnds = now + Config.FLOOD.seconds
+	state:SetAttribute("Flood", true)
+	toast(nil, "The atrium roof is leaking again. Wet floor slows you down. Stores stay dry.", "pa")
 end
 
 -- End a player's arcade game. A win lights the cabinet; a loss pages the Night Manager.
@@ -804,6 +895,9 @@ local function startRound(): Round
 		arcadeTokens = {},
 		arcadeGames = {},
 		arcadeWon = 0,
+		nextFlood = now + rng:NextNumber(Config.FLOOD.first[1], Config.FLOOD.first[2]),
+		floodEnds = 0,
+		puddles = {},
 		mannequinRest = {},
 		bonusDone = false,
 		codeCooldown = {},
@@ -1226,7 +1320,7 @@ local function startRound(): Round
 				local ends = workspace:GetServerTimeNow() + Config.COFFEE_SECONDS
 				coffeeUntil[player] = ends
 				player:SetAttribute("CoffeeEndsAt", ends)
-				setWalkSpeed(player, Config.COFFEE_SPEED)
+				refreshSpeed(player)
 				toast(player, string.format("Night shift coffee. You run faster for %d seconds.", Config.COFFEE_SECONDS), "good")
 			elseif item.id == "soda" then
 				-- The client does the rest: glowing outlines through walls, and a blur.
@@ -1323,6 +1417,28 @@ local function update(r: Round, dt: number): string?
 	local second = r.managers[2]
 	state:SetAttribute("ManagerPos2", if second then second.position() else nil)
 	creep(r, dt)
+
+	-- Flash flood: rain through the atrium roof, puddles in the corridors, wet players slowed.
+	if Config.FLOOD.enabled and r.floodEnds == 0 and now >= r.nextFlood then
+		startFlood(r, now)
+	elseif r.floodEnds > 0 and now >= r.floodEnds then
+		endFlood(r, now, true)
+	end
+	local half = Config.FLOOD.size / 2
+	for _, player in Players:GetPlayers() do
+		local root = if status[player] == "Active" then rootOf(player) else nil
+		local inPuddle = false
+		if root then
+			for _, puddle in r.puddles do
+				local offset = root.Position - puddle.Position
+				if math.abs(offset.X) <= half and math.abs(offset.Z) <= half then
+					inPuddle = true
+					break
+				end
+			end
+		end
+		setWet(player, inPuddle)
+	end
 
 	-- Arcade games end when their player is caught or leaves, or lets the clock run out.
 	for player, game in r.arcadeGames do
@@ -1492,6 +1608,10 @@ local function finish(r: Round, reason: string)
 		message = "The dream ends. Some of you woke up."
 	end
 	state:SetAttribute("Phase", "Results")
+	state:SetAttribute("Flood", false)
+	for _, player in Players:GetPlayers() do
+		setWet(player, false)
+	end
 	for player in coffeeUntil do
 		endCoffee(player, false)
 	end
@@ -1698,6 +1818,7 @@ Players.PlayerRemoving:Connect(function(player: Player)
 	status[player] = nil
 	lastAction[player] = nil
 	coffeeUntil[player] = nil
+	wet[player] = nil
 	Data.unload(player)
 end)
 
@@ -1787,6 +1908,9 @@ local function testTool(player: Player, tool: string)
 		if status[player] == "Active" then
 			onCaught(player)
 		end
+	elseif tool == "flood" then
+		r.nextFlood = 0
+		toast(player, "TEST: the roof starts leaking.")
 	elseif tool == "close" then
 		r.endsAt = math.min(r.endsAt, workspace:GetServerTimeNow() + 10)
 		state:SetAttribute("EndsAt", r.endsAt)
