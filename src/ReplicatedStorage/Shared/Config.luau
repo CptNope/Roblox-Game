@@ -51,11 +51,19 @@ Config.Objectives = { "groceries", "security", "fuses", "phones", "timeclock", "
 -- The arcade cabinets: a marker sweeps along a bar and the player stops it
 -- inside the lit zone, `hits` times in a row. A miss ends the game, costs the
 -- token and pages the Night Manager. The game's sound covers footsteps.
+-- Each cabinet runs a different game:
+--   sweep  stop the marker inside the lit zone
+--   claw   the same idea as a claw machine: drop the claw over the prize (faster, smaller target, fewer needed)
+--   react  wait for the lamp to turn green, then press before it goes out; pressing early is a miss
+export type ArcadeGame = { kind: string, name: string, need: number, period: number, zone: number, window: number }
+local arcadeGames: { ArcadeGame } = {
+	{ kind = "sweep", name = "HIGH SCORE", need = 3, period = 1.3, zone = 0.2, window = 0 },
+	{ kind = "claw", name = "CLAW MACHINE", need = 2, period = 1.0, zone = 0.16, window = 0 },
+	{ kind = "react", name = "QUICK DRAW", need = 3, period = 0, zone = 0, window = 0.7 },
+}
 Config.ARCADE = {
-	hits = 3, -- in a row to beat a cabinet
-	period = 1.3, -- seconds for the marker to cross the bar once
-	zone = 0.2, -- width of the lit zone, as a fraction of the bar
-	seconds = 20, -- a game left alone this long is lost
+	games = arcadeGames, -- cabinet 1, 2 and 3
+	seconds = 25, -- a game left alone this long is lost
 	carry = 2, -- tokens a player can hold
 }
 local forcedObjectives: { string } = {} -- list three ids here to pin them (events, testing)
@@ -80,6 +88,8 @@ Config.DEPTH = {
 	shiftPerLevel = 0.1, -- the mall rearranges 10% sooner per level
 	dimPerLevel = 0.08, -- the lights are 8% dimmer per level
 	badgeAt = 2, -- waking up from this level or deeper earns the Basement badge
+	restroomsAt = 1, -- from this level down one store is the restrooms (Chloe's)
+	wingsAt = 2, -- from this level down two corridors turn into a hospital ward and a school hallway (Chloe's)
 }
 Config.FORCE_DEPTH = -1 -- 0 to 4 pins every dream to that level (events, testing); -1 is normal play
 function Config.levelName(depth: number): string
@@ -143,6 +153,9 @@ Config.REWARD = {
 	consolation = 5,
 	memo = 20, -- a staff memo this player has not found before
 	memoSet = 300, -- finding the last one
+	mapPiece = 25, -- a piece of the dream map this player has not found before
+	mapSet = 400, -- finding the last one
+	coin = 5, -- loose change on the floor
 	dailyBase = 25,
 	dailyStreakBonus = 10, -- per streak day, up to 6
 	vipMultiplier = 2,
@@ -175,6 +188,7 @@ local badges: { [string]: number } = {
 	CustomerService = 0, -- was helped by the Night Manager
 	Basement = 0, -- woke up from level B2 or deeper
 	Archivist = 0, -- found every staff memo
+	Cartographer = 0, -- found every piece of the dream map
 }
 Config.Badges = badges
 
@@ -204,6 +218,26 @@ local memos: { Memo } = {
 }
 Config.Memos = memos
 Config.MEMOS_PER_DREAM = 2
+
+-- The dream map (Chloe's idea, our own map): nine torn pieces, one lying in a
+-- store in every dream. Found pieces fill in the map on the HUD (M). The list
+-- is in reading order for a three-by-three map with the mall in the middle.
+export type MapPiece = { id: string, name: string, text: string }
+local mapPieces: { MapPiece } = {
+	{ id = "airport", name = "THE AIRPORT", text = "All flights are delayed until you wake up." },
+	{ id = "hospital", name = "THE HOSPITAL", text = "Behind the mall. Visiting hours ended before you arrived." },
+	{ id = "wave", name = "THE WAVE", text = "It has been about to arrive for years. The rain is the edge of it." },
+	{ id = "garage", name = "THE PARKING GARAGE", text = "Every level is level 3. Your car is on level 3." },
+	{ id = "mall", name = "THE MALL", text = "You are here. You have always been here." },
+	{ id = "school", name = "THE SCHOOL", text = "Beside the mall. There is a test today. You did not study." },
+	{ id = "highway", name = "THE SKY HIGHWAY", text = "It leaves the ground, then it is a roller coaster. Keep driving." },
+	{ id = "park", name = "THE AMUSEMENT PARK", text = "Open all night. Nobody is in line. The rides are running." },
+	{ id = "restrooms", name = "THE RESTROOMS", text = "No doors. Everyone has been here. Nobody mentions it." },
+}
+Config.MapPieces = mapPieces
+
+-- Loose change (Chloe's): coins on corridor floors, worth a few Mall Tokens each to whoever walks over them.
+Config.COINS = 10
 
 -- Vending machines stand in the corridors of every dream and sell one boost
 -- each for Mall Tokens. They give tokens something to be spent on in play.
@@ -323,6 +357,10 @@ local function theme(name: string, kind: string, wall: { number }, accent: { num
 		floor = Color3.fromRGB(floor[1], floor[2], floor[3]),
 	}
 end
+-- The restrooms: not in the normal rotation. From level B1 down one store
+-- becomes this, a block of stalls with no doors (Config.DEPTH.restroomsAt).
+Config.Restroom = theme("RESTROOMS", "restroom", { 150, 158, 140 }, { 170, 215, 150 }, { 96, 104, 92 })
+
 Config.Themes = {
 	theme("LEFT SHOES ONLY", "tables", { 196, 180, 160 }, { 200, 90, 70 }, { 120, 100, 90 }),
 	theme("CLOCKS, ALL WRONG", "clocks", { 70, 80, 95 }, { 240, 220, 150 }, { 60, 60, 70 }),

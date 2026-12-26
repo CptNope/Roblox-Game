@@ -325,7 +325,9 @@ end
 local wallet = panel(side, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, 0), Vector2.new(0, 0), false)
 local tokensLabel = text(wallet, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "0 Mall Tokens", 15, GOLD)
 local revivesLabel = text(wallet, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 30), "0 Wake-Up Tokens", 13, INK)
-local shopButton = button(wallet, UDim2.new(1, -24, 0, 30), UDim2.fromOffset(12, 56), "SHOP  [B]", PINK)
+local shopButton = button(wallet, UDim2.new(0.62, -16, 0, 30), UDim2.fromOffset(12, 56), "SHOP  [B]", PINK)
+local mapButton = button(wallet, UDim2.new(0.38, -12, 0, 30), UDim2.new(0.62, 0, 0, 56), "MAP  [M]", PALE)
+mapButton.Name = "MapButton"
 wallet.Name = "Wallet"
 tokensLabel.Name = "Tokens"
 revivesLabel.Name = "Revives"
@@ -677,9 +679,10 @@ end)
 -------------------------------------------------------------------------------
 -- Keypad
 -------------------------------------------------------------------------------
--- Arcade mini-game (Chloe's): a marker sweeps along a bar and the player stops
--- it inside the lit zone. The server starts and ends games; while one is open
--- its sound covers the heartbeat.
+-- Arcade mini-games (Chloe's). The server starts and ends games and says which
+-- one a cabinet runs; while one is open its sound covers the heartbeat.
+--   sweep and claw: a marker runs along a bar; stop it inside the target.
+--   react: a lamp turns green after a wait; press before it goes out, not before it comes on.
 local arcade = panel(gui, UDim2.fromOffset(340, 150), UDim2.new(0.5, 0, 1, -170), Vector2.new(0.5, 1), true)
 arcade.Name = "Arcade"
 arcade.Visible = false
@@ -692,11 +695,15 @@ arcadeBar.Position = UDim2.fromOffset(12, 42)
 arcadeBar.BackgroundColor3 = Color3.fromRGB(34, 34, 44)
 arcadeBar.BorderSizePixel = 0
 arcadeBar.Parent = arcade
-local arcadeZoneFrame = Instance.new("Frame")
+local arcadeZoneFrame = Instance.new("TextLabel")
 arcadeZoneFrame.Name = "Zone"
-arcadeZoneFrame.Size = UDim2.fromScale(Config.ARCADE.zone, 1)
+arcadeZoneFrame.Size = UDim2.fromScale(0.2, 1)
 arcadeZoneFrame.BackgroundColor3 = Color3.fromRGB(110, 255, 150)
 arcadeZoneFrame.BorderSizePixel = 0
+arcadeZoneFrame.Text = ""
+arcadeZoneFrame.TextSize = 11
+arcadeZoneFrame.Font = Enum.Font.GothamBold
+arcadeZoneFrame.TextColor3 = Color3.fromRGB(16, 16, 20)
 arcadeZoneFrame.Parent = arcadeBar
 local arcadeMarker = Instance.new("Frame")
 arcadeMarker.Name = "Marker"
@@ -706,22 +713,141 @@ arcadeMarker.Position = UDim2.fromScale(0, 0.5)
 arcadeMarker.BackgroundColor3 = INK
 arcadeMarker.BorderSizePixel = 0
 arcadeMarker.Parent = arcadeBar
+local arcadeLamp = Instance.new("TextLabel")
+arcadeLamp.Name = "Lamp"
+arcadeLamp.Size = UDim2.new(1, -24, 0, 40)
+arcadeLamp.Position = UDim2.fromOffset(12, 36)
+arcadeLamp.BorderSizePixel = 0
+arcadeLamp.Font = Enum.Font.GothamBlack
+arcadeLamp.TextSize = 20
+arcadeLamp.TextColor3 = Color3.fromRGB(16, 16, 20)
+arcadeLamp.Text = "WAIT"
+arcadeLamp.Visible = false
+arcadeLamp.Parent = arcade
 local arcadeHit = button(arcade, UDim2.new(1, -24, 0, 46), UDim2.fromOffset(12, 90), "STOP  (Space)", PINK)
 arcadeHit.Name = "Hit"
 local arcadeOpen = false
-local arcadeZone = 0.5
+local arcadeKind = "sweep"
+local arcadeZone = 0.5 -- centre of the target on the bar
+local arcadeWidth = 0.2 -- width of the target
+local arcadePeriod = 1.3 -- seconds for the marker to cross the bar
 local arcadeStart = 0
+local arcadeGreenAt = 0 -- react: when the lamp turns green
+local arcadeWindow = 0.7 -- react: how long it stays green
 -- Where the marker is now, 0 to 1: it runs to the end of the bar and back.
 local function arcadeMarkerAt(): number
-	local t = ((os.clock() - arcadeStart) / Config.ARCADE.period) % 2
+	local t = ((os.clock() - arcadeStart) / math.max(arcadePeriod, 0.1)) % 2
 	return if t <= 1 then t else 2 - t
 end
+local function arcadeGreen(): boolean
+	local now = os.clock()
+	return now >= arcadeGreenAt and now <= arcadeGreenAt + arcadeWindow
+end
 local function arcadePress()
-	if arcadeOpen then
-		net:FireServer("ArcadeHit", math.abs(arcadeMarkerAt() - arcadeZone) <= Config.ARCADE.zone / 2)
+	if not arcadeOpen then
+		return
+	end
+	if arcadeKind == "react" then
+		net:FireServer("ArcadeHit", arcadeGreen())
+	else
+		net:FireServer("ArcadeHit", math.abs(arcadeMarkerAt() - arcadeZone) <= arcadeWidth / 2)
 	end
 end
 arcadeHit.MouseButton1Click:Connect(arcadePress)
+-- Called every frame while a game is open.
+local function updateArcade()
+	if arcadeKind == "react" then
+		if os.clock() > arcadeGreenAt + arcadeWindow then
+			-- Missed the green: it comes round again after another wait.
+			arcadeGreenAt = os.clock() + 1 + math.random() * 1.6
+		end
+		local green = arcadeGreen()
+		arcadeLamp.Text = if green then "NOW!" else "WAIT"
+		arcadeLamp.BackgroundColor3 = if green then Color3.fromRGB(110, 255, 150) else Color3.fromRGB(200, 70, 70)
+	else
+		arcadeMarker.Position = UDim2.fromScale(arcadeMarkerAt(), 0.5)
+	end
+end
+-- The server started a game, or a hit landed and the target moved.
+local function showArcade(info: any)
+	local function num(value: any, fallback: number): number
+		return if type(value) == "number" then value else fallback
+	end
+	arcadeKind = if type(info.kind) == "string" then info.kind else "sweep"
+	arcadeZone = num(info.zone, 0.5)
+	arcadeWidth = num(info.width, 0.2)
+	arcadePeriod = num(info.period, 1.3)
+	arcadeWindow = num(info.window, 0.7)
+	arcadeGreenAt = os.clock() + num(info.delay, 1.5)
+	local react = arcadeKind == "react"
+	arcadeBar.Visible = not react
+	arcadeLamp.Visible = react
+	arcadeZoneFrame.Size = UDim2.fromScale(arcadeWidth, 1)
+	arcadeZoneFrame.Position = UDim2.fromScale(arcadeZone - arcadeWidth / 2, 0)
+	arcadeZoneFrame.Text = if arcadeKind == "claw" then "PRIZE" else ""
+	arcadeHit.Text = if arcadeKind == "claw" then "DROP THE CLAW  (Space)" elseif react then "PRESS ON GREEN  (Space)" else "STOP  (Space)"
+	arcadeTitle.Text = string.format("%s   %d / %d", if type(info.name) == "string" then info.name else "HIGH SCORE", num(info.hits, 0), num(info.need, 3))
+	if not arcadeOpen then
+		arcadeStart = os.clock()
+	end
+	arcadeOpen = true
+	arcade.Visible = true
+	updateArcade()
+end
+
+-- The dream map (Chloe's idea): a three-by-three map that fills in as torn
+-- pieces are found. Config.MapPieces is in reading order.
+local dreamMap = panel(gui, UDim2.fromOffset(572, 404), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+dreamMap.Name = "Map"
+dreamMap.Visible = false
+dreamMap.BackgroundTransparency = 0.04
+local mapTitle = text(dreamMap, UDim2.new(1, -24, 0, 24), UDim2.fromOffset(12, 10), "THE DREAM, AS FAR AS IT HAS BEEN MAPPED", 15, GOLD, Enum.TextXAlignment.Center)
+mapTitle.Name = "Title"
+local mapTiles: { { frame: Frame, name: TextLabel, body: TextLabel } } = {}
+for i, _ in Config.MapPieces do
+	local column, row = (i - 1) % 3, math.floor((i - 1) / 3)
+	local tile = Instance.new("Frame")
+	tile.Name = "Tile" .. tostring(i)
+	tile.Size = UDim2.fromOffset(176, 112)
+	tile.Position = UDim2.fromOffset(12 + column * 186, 44 + row * 118)
+	tile.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+	tile.BorderSizePixel = 0
+	round(tile, 6)
+	tile.Parent = dreamMap
+	local name = text(tile, UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 8), "?", 13, PALE, Enum.TextXAlignment.Center)
+	name.Name = "Name"
+	local body = text(tile, UDim2.new(1, -16, 1, -40), UDim2.fromOffset(8, 32), "", 12, INK, Enum.TextXAlignment.Center)
+	body.Name = "Text"
+	body.TextYAlignment = Enum.TextYAlignment.Top
+	table.insert(mapTiles, { frame = tile, name = name, body = body })
+end
+local function refreshMap()
+	local held = attr(player, "Maps")
+	local found: { [string]: boolean } = {}
+	local total = 0
+	if type(held) == "string" then
+		for id in string.gmatch(held, "[^,]+") do
+			found[id] = true
+			total += 1
+		end
+	end
+	for i, piece in Config.MapPieces do
+		local tile = mapTiles[i]
+		local have = found[piece.id] == true
+		tile.name.Text = if have then piece.name else "?"
+		tile.body.Text = if have then piece.text else "A piece is missing here."
+		tile.frame.BackgroundColor3 = if have then Color3.fromRGB(40, 52, 74) else Color3.fromRGB(30, 30, 40)
+	end
+	mapTitle.Text = string.format("THE DREAM, AS FAR AS IT HAS BEEN MAPPED   %d / %d", total, #Config.MapPieces)
+end
+local function toggleMap()
+	dreamMap.Visible = not dreamMap.Visible
+	if dreamMap.Visible then
+		refreshMap()
+	end
+end
+mapButton.MouseButton1Click:Connect(toggleMap)
+player:GetAttributeChangedSignal("Maps"):Connect(refreshMap)
 
 local keypad = panel(gui, UDim2.fromOffset(250, 372), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
 keypad.Name = "Keypad"
@@ -941,16 +1067,7 @@ net.OnClientEvent:Connect(function(kind: unknown, a: unknown, b: unknown)
 		showEntry()
 		keypad.Visible = true
 	elseif kind == "Arcade" and type(a) == "table" then
-		-- A game started, or a hit landed and the zone moved.
-		local info = a :: any
-		arcadeZone = if type(info.zone) == "number" then info.zone else 0.5
-		arcadeZoneFrame.Position = UDim2.fromScale(arcadeZone - Config.ARCADE.zone / 2, 0)
-		arcadeTitle.Text = string.format("HIGH SCORE   %d / %d", if type(info.hits) == "number" then info.hits else 0, if type(info.need) == "number" then info.need else Config.ARCADE.hits)
-		if not arcadeOpen then
-			arcadeStart = os.clock()
-		end
-		arcadeOpen = true
-		arcade.Visible = true
+		showArcade(a)
 	elseif kind == "ArcadeEnd" then
 		arcadeOpen = false
 		arcade.Visible = false
@@ -985,6 +1102,8 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
 		toggleFlash()
 	elseif input.KeyCode == Enum.KeyCode.B then
 		toggleShop(nil)
+	elseif input.KeyCode == Enum.KeyCode.M then
+		toggleMap()
 	elseif input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonX then
 		arcadePress()
 	end
@@ -1122,7 +1241,16 @@ local function refresh()
 	local reviveCount: number = if type(revives) == "number" then revives else 0
 	tokensLabel.Text = string.format("%d Mall Tokens", if type(tokens) == "number" then tokens else 0)
 	local memoCount = attr(player, "Memos")
-	revivesLabel.Text = string.format("%d Wake-Up Token%s  ·  Memos %d/%d", reviveCount, if reviveCount == 1 then "" else "s", if type(memoCount) == "number" then memoCount else 0, #Config.Memos)
+	local mapCount = attr(player, "MapCount")
+	revivesLabel.Text = string.format(
+		"%d Wake-Up%s  ·  Memos %d/%d  ·  Map %d/%d",
+		reviveCount,
+		if reviveCount == 1 then "" else "s",
+		if type(memoCount) == "number" then memoCount else 0,
+		#Config.Memos,
+		if type(mapCount) == "number" then mapCount else 0,
+		#Config.MapPieces
+	)
 
 	local battery = attr(player, "Battery")
 	local charge: number = if type(battery) == "number" then battery else 100
@@ -1286,7 +1414,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 	-- An arcade game in progress covers the sound of anything coming.
 	local heard = if arcadeOpen then 0 else strength
 	if arcadeOpen then
-		arcadeMarker.Position = UDim2.fromScale(arcadeMarkerAt(), 0.5)
+		updateArcade()
 	end
 	local heartbeat = sounds.Heartbeat
 	if heartbeat then

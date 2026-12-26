@@ -65,11 +65,19 @@ Config.Objectives = { "groceries", "security", "fuses", "phones", "timeclock", "
 -- The arcade cabinets: a marker sweeps along a bar and the player stops it
 -- inside the lit zone, `hits` times in a row. A miss ends the game, costs the
 -- token and pages the Night Manager. The game's sound covers footsteps.
+-- Each cabinet runs a different game:
+--   sweep  stop the marker inside the lit zone
+--   claw   the same idea as a claw machine: drop the claw over the prize (faster, smaller target, fewer needed)
+--   react  wait for the lamp to turn green, then press before it goes out; pressing early is a miss
+export type ArcadeGame = { kind: string, name: string, need: number, period: number, zone: number, window: number }
+local arcadeGames: { ArcadeGame } = {
+	{ kind = "sweep", name = "HIGH SCORE", need = 3, period = 1.3, zone = 0.2, window = 0 },
+	{ kind = "claw", name = "CLAW MACHINE", need = 2, period = 1.0, zone = 0.16, window = 0 },
+	{ kind = "react", name = "QUICK DRAW", need = 3, period = 0, zone = 0, window = 0.7 },
+}
 Config.ARCADE = {
-	hits = 3, -- in a row to beat a cabinet
-	period = 1.3, -- seconds for the marker to cross the bar once
-	zone = 0.2, -- width of the lit zone, as a fraction of the bar
-	seconds = 20, -- a game left alone this long is lost
+	games = arcadeGames, -- cabinet 1, 2 and 3
+	seconds = 25, -- a game left alone this long is lost
 	carry = 2, -- tokens a player can hold
 }
 local forcedObjectives: { string } = {} -- list three ids here to pin them (events, testing)
@@ -94,6 +102,8 @@ Config.DEPTH = {
 	shiftPerLevel = 0.1, -- the mall rearranges 10% sooner per level
 	dimPerLevel = 0.08, -- the lights are 8% dimmer per level
 	badgeAt = 2, -- waking up from this level or deeper earns the Basement badge
+	restroomsAt = 1, -- from this level down one store is the restrooms (Chloe's)
+	wingsAt = 2, -- from this level down two corridors turn into a hospital ward and a school hallway (Chloe's)
 }
 Config.FORCE_DEPTH = -1 -- 0 to 4 pins every dream to that level (events, testing); -1 is normal play
 function Config.levelName(depth: number): string
@@ -157,6 +167,9 @@ Config.REWARD = {
 	consolation = 5,
 	memo = 20, -- a staff memo this player has not found before
 	memoSet = 300, -- finding the last one
+	mapPiece = 25, -- a piece of the dream map this player has not found before
+	mapSet = 400, -- finding the last one
+	coin = 5, -- loose change on the floor
 	dailyBase = 25,
 	dailyStreakBonus = 10, -- per streak day, up to 6
 	vipMultiplier = 2,
@@ -189,6 +202,7 @@ local badges: { [string]: number } = {
 	CustomerService = 0, -- was helped by the Night Manager
 	Basement = 0, -- woke up from level B2 or deeper
 	Archivist = 0, -- found every staff memo
+	Cartographer = 0, -- found every piece of the dream map
 }
 Config.Badges = badges
 
@@ -218,6 +232,26 @@ local memos: { Memo } = {
 }
 Config.Memos = memos
 Config.MEMOS_PER_DREAM = 2
+
+-- The dream map (Chloe's idea, our own map): nine torn pieces, one lying in a
+-- store in every dream. Found pieces fill in the map on the HUD (M). The list
+-- is in reading order for a three-by-three map with the mall in the middle.
+export type MapPiece = { id: string, name: string, text: string }
+local mapPieces: { MapPiece } = {
+	{ id = "airport", name = "THE AIRPORT", text = "All flights are delayed until you wake up." },
+	{ id = "hospital", name = "THE HOSPITAL", text = "Behind the mall. Visiting hours ended before you arrived." },
+	{ id = "wave", name = "THE WAVE", text = "It has been about to arrive for years. The rain is the edge of it." },
+	{ id = "garage", name = "THE PARKING GARAGE", text = "Every level is level 3. Your car is on level 3." },
+	{ id = "mall", name = "THE MALL", text = "You are here. You have always been here." },
+	{ id = "school", name = "THE SCHOOL", text = "Beside the mall. There is a test today. You did not study." },
+	{ id = "highway", name = "THE SKY HIGHWAY", text = "It leaves the ground, then it is a roller coaster. Keep driving." },
+	{ id = "park", name = "THE AMUSEMENT PARK", text = "Open all night. Nobody is in line. The rides are running." },
+	{ id = "restrooms", name = "THE RESTROOMS", text = "No doors. Everyone has been here. Nobody mentions it." },
+}
+Config.MapPieces = mapPieces
+
+-- Loose change (Chloe's): coins on corridor floors, worth a few Mall Tokens each to whoever walks over them.
+Config.COINS = 10
 
 -- Vending machines stand in the corridors of every dream and sell one boost
 -- each for Mall Tokens. They give tokens something to be spent on in play.
@@ -337,6 +371,10 @@ local function theme(name: string, kind: string, wall: { number }, accent: { num
 		floor = Color3.fromRGB(floor[1], floor[2], floor[3]),
 	}
 end
+-- The restrooms: not in the normal rotation. From level B1 down one store
+-- becomes this, a block of stalls with no doors (Config.DEPTH.restroomsAt).
+Config.Restroom = theme("RESTROOMS", "restroom", { 150, 158, 140 }, { 170, 215, 150 }, { 96, 104, 92 })
+
 Config.Themes = {
 	theme("LEFT SHOES ONLY", "tables", { 196, 180, 160 }, { 200, 90, 70 }, { 120, 100, 90 }),
 	theme("CLOCKS, ALL WRONG", "clocks", { 70, 80, 95 }, { 240, 220, 150 }, { 60, 60, 70 }),
@@ -959,6 +997,7 @@ export type Profile = {
 	receipts: { string },
 	codes: { [string]: boolean },
 	memos: { [string]: boolean },
+	maps: { [string]: boolean },
 	funnel: number, -- highest onboarding step already reported
 	taskDay: number,
 	taskProgress: { [string]: number },
@@ -1009,6 +1048,7 @@ local function defaultProfile(): Profile
 		receipts = {},
 		codes = {},
 		memos = {},
+		maps = {},
 		funnel = 0,
 		taskDay = 0,
 		taskProgress = {},
@@ -1060,6 +1100,13 @@ local function sanitize(raw: any): Profile
 		for code, used in raw.codes do
 			if type(code) == "string" and used == true then
 				p.codes[code] = true
+			end
+		end
+	end
+	if type(raw.maps) == "table" then
+		for id, found in raw.maps do
+			if type(id) == "string" and found == true then
+				p.maps[id] = true
 			end
 		end
 	end
@@ -1163,6 +1210,14 @@ function Data.sync(player: Player)
 		end
 	end
 	player:SetAttribute("Memos", memoCount)
+	local found: { string } = {}
+	for _, piece in Config.MapPieces do
+		if profile.maps[piece.id] then
+			table.insert(found, piece.id)
+		end
+	end
+	player:SetAttribute("MapCount", #found)
+	player:SetAttribute("Maps", table.concat(found, ","))
 	player:SetAttribute("Beam", profile.beam)
 	player:SetAttribute("Title", profile.title)
 	player:SetAttribute("Trail", profile.trail)
@@ -1402,6 +1457,25 @@ function Data.memo(player: Player, id: string): (boolean, boolean)
 	local complete = true
 	for _, memo in Config.Memos do
 		if not profile.memos[memo.id] then
+			complete = false
+			break
+		end
+	end
+	Data.sync(player)
+	return true, complete
+end
+
+-- Add a piece of the dream map to the player's collection. Returns whether it
+-- was new to them, and whether it completed the map.
+function Data.mapPiece(player: Player, id: string): (boolean, boolean)
+	local profile = profiles[player]
+	if not profile or profile.maps[id] then
+		return false, false
+	end
+	profile.maps[id] = true
+	local complete = true
+	for _, piece in Config.MapPieces do
+		if not profile.maps[piece.id] then
 			complete = false
 			break
 		end
@@ -1865,7 +1939,7 @@ net.Parent = ReplicatedStorage
 Data.init()
 
 -- One player's game on an arcade cabinet.
-type ArcadeGame = { cabinet: Mall.Cabinet, hits: number, started: number, lastHit: number }
+type ArcadeGame = { cabinet: Mall.Cabinet, game: Config.ArcadeGame, hits: number, started: number, lastHit: number }
 type Round = {
 	mall: Mall.Built,
 	managers: { Manager.Handle },
@@ -2407,6 +2481,22 @@ local function startFlood(r: Round, now: number)
 	toast(nil, "The atrium roof is leaking again. Wet floor slows you down. Stores stay dry.", "pa")
 end
 
+-- Tell a player's HUD what their cabinet is showing: which game, the score, and
+-- where the target is this time.
+local function sendArcade(player: Player, game: Config.ArcadeGame, hits: number)
+	net:FireClient(player, "Arcade", {
+		kind = game.kind,
+		name = game.name,
+		hits = hits,
+		need = game.need,
+		period = game.period,
+		width = game.zone,
+		window = game.window,
+		zone = rng:NextNumber(0.2, 0.8),
+		delay = rng:NextNumber(1, 2.6),
+	})
+end
+
 -- End a player's arcade game. A win lights the cabinet; a loss pages the Night Manager.
 local function endArcade(r: Round, player: Player, won: boolean)
 	local game = r.arcadeGames[player]
@@ -2459,10 +2549,10 @@ local function arcadeHit(player: Player, inZone: boolean)
 		return
 	end
 	game.hits += 1
-	if game.hits >= Config.ARCADE.hits then
+	if game.hits >= game.game.need then
 		endArcade(r, player, true)
 	else
-		net:FireClient(player, "Arcade", { hits = game.hits, need = Config.ARCADE.hits, zone = rng:NextNumber(0.2, 0.8) })
+		sendArcade(player, game.game, game.hits)
 	end
 end
 
@@ -2640,14 +2730,15 @@ local function startRound(): Round
 		end
 	end
 
-	local mall = Mall.build(rng:NextInteger(1, 2000000000), chosen)
-	local modifier = pickModifier()
-	dreamsRun += 1
-
-	-- Deeper levels: faster Night Manager, quicker shifts, dimmer lights, better pay.
+	-- Deeper levels: faster Night Manager, quicker shifts, dimmer lights, better
+	-- pay, and from B1 restrooms, from B2 a hospital ward and a school hallway.
 	-- (The shutter count stays the same: closing a fifth always cuts the corridors apart.)
 	local level = nextDepth()
 	local deep = Config.DEPTH
+	local mall = Mall.build(rng:NextInteger(1, 2000000000), chosen, level)
+	local modifier = pickModifier()
+	dreamsRun += 1
+
 	local speedScale = 1 + level * deep.speedPerLevel
 	local shiftScale = (if modifier.id == "stocktake" then 0.5 else 1) * math.max(0.5, 1 - level * deep.shiftPerLevel)
 	if level > 0 then
@@ -3083,8 +3174,51 @@ local function startRound(): Round
 			r.arcadeTokens[player] = have - 1
 			player:SetAttribute("ArcadeTokens", have - 1)
 			local now = workspace:GetServerTimeNow()
-			r.arcadeGames[player] = { cabinet = cabinet, hits = 0, started = now, lastHit = 0 }
-			net:FireClient(player, "Arcade", { hits = 0, need = Config.ARCADE.hits, zone = rng:NextNumber(0.2, 0.8) })
+			local index = table.find(mall.cabinets, cabinet) or 1
+			local game = Config.ARCADE.games[(index - 1) % #Config.ARCADE.games + 1]
+			r.arcadeGames[player] = { cabinet = cabinet, game = game, hits = 0, started = now, lastHit = 0 }
+			sendArcade(player, game, 0)
+		end)
+	end
+
+	-- Loose change: walk over a coin to pocket it.
+	for _, coin in mall.coins do
+		coin.Touched:Connect(function(hit: BasePart)
+			local character = hit.Parent
+			local player = if character and character:IsA("Model") then Players:GetPlayerFromCharacter(character) else nil
+			local root = if player then rootOf(player) else nil
+			if player and root and coin.Parent and active(player) and (root.Position - coin.Position).Magnitude < 9 then
+				coin:Destroy()
+				local got = Data.reward(player, Config.REWARD.coin)
+				toast(player, string.format("Loose change. (+%d Mall Tokens)", got))
+			end
+		end)
+	end
+
+	-- The dream map: whoever picks the piece up, everyone in the dream collects it.
+	local torn = mall.mapSheet
+	if torn then
+		on(torn.prompt, function(player: Player)
+			if not active(player) or not torn.part.Parent then
+				return
+			end
+			torn.part:Destroy()
+			toast(nil, string.format("%s found a piece of a map. %s: \"%s\"", player.DisplayName, torn.piece.name, torn.piece.text), "tip")
+			for other, value in status do
+				if value == "Active" then
+					local new, complete = Data.mapPiece(other, torn.piece.id)
+					if new then
+						local got = Data.reward(other, Config.REWARD.mapPiece)
+						local have = other:GetAttribute("MapCount")
+						toast(other, string.format("New piece for your dream map: %d of %d. Press M to look. (+%d Mall Tokens)", if type(have) == "number" then have else 0, #Config.MapPieces, got), "good")
+					end
+					if complete then
+						Data.badge(other, "Cartographer")
+						local bonus = Data.reward(other, Config.REWARD.mapSet)
+						toast(nil, string.format("%s has mapped the whole dream. (+%d Mall Tokens)", other.DisplayName, bonus), "good")
+					end
+				end
+			end
 		end)
 	end
 
@@ -3925,6 +4059,8 @@ export type Vendor = { item: Config.Vend, part: Part, prompt: ProximityPrompt }
 export type MemoSheet = { memo: Config.Memo, part: Part, prompt: ProximityPrompt }
 -- A playable arcade cabinet.
 export type Cabinet = { part: Part, screen: Part, light: PointLight, prompt: ProximityPrompt, done: boolean }
+-- A torn piece of the dream map.
+export type MapSheet = { piece: Config.MapPiece, part: Part, prompt: ProximityPrompt }
 export type Built = {
 	folder: Folder,
 	layout: Layout.MallLayout,
@@ -3953,6 +4089,8 @@ export type Built = {
 	vending: { Vendor },
 	memos: { MemoSheet },
 	cabinets: { Cabinet },
+	mapSheet: MapSheet?,
+	coins: { Part },
 	dispenser: ProximityPrompt?,
 	dispenserPos: Vector3,
 	cartPos: Vector3,
@@ -4040,6 +4178,35 @@ local function arcadeGame(parent: Instance, pos: Vector3, center: Vector3, accen
 	return { part = body, screen = screen, light = glow, prompt = play, done = false }
 end
 
+-- The restrooms (Chloe's): a row of stalls against the wall that has no door
+-- in it. Low partitions, no doors. The middle of the room stays clear.
+local function restroomStalls(parent: Instance, o: Vector3, dir: Vector3, theme: Config.Theme)
+	local grime = theme.wall:Lerp(Color3.fromRGB(60, 70, 50), 0.35)
+	local tangent = Vector3.new(-dir.Z, 0, dir.X)
+	local high, deepness = 4.6, 5.5
+	for i = -2, 2 do
+		Build.block(parent, "StallWall", Vector3.new(0.4, high, deepness), Build.facing(o + dir * (HALF - 0.5 - deepness / 2) + tangent * (i * 4) + Vector3.new(0, high / 2, 0), -dir), grime, Enum.Material.Metal)
+	end
+	for i = 1, 4 do
+		Build.block(parent, "Toilet", Vector3.new(1.6, 1.7, 2.2), Build.facing(o + dir * (HALF - 1.9) + tangent * (-10 + i * 4) + Vector3.new(0, 0.85, 0), -dir), Color3.fromRGB(226, 226, 214), Enum.Material.SmoothPlastic)
+	end
+	local header = Build.block(parent, "StallHeader", Vector3.new(16.4, 0.9, 0.3), Build.facing(o + dir * (HALF - 0.5 - deepness) + Vector3.new(0, high + 1.6, 0), -dir), grime, Enum.Material.Metal)
+	header.CanCollide = false
+	Build.label(header, Enum.NormalId.Front, "OCCUPIED     OUT OF ORDER     OCCUPIED     NO DOORS", theme.accent, nil)
+	local spill = Build.block(parent, "RestroomSpill", Vector3.new(9, 0.06, 5), CFrame.new(o + Vector3.new(0, 0.04, 0)), Color3.fromRGB(92, 104, 70), Enum.Material.Glass)
+	spill.CanCollide = false
+	spill.Transparency = 0.4
+end
+
+-- A sink with a cracked mirror, for the corners of the restrooms.
+local function sink(parent: Instance, pos: Vector3, center: Vector3)
+	local f = CFrame.lookAt(pos, center)
+	Build.block(parent, "Sink", Vector3.new(4, 3, 2), f * CFrame.new(0, 1.5, 0), Color3.fromRGB(214, 214, 204), Enum.Material.SmoothPlastic)
+	local mirror = Build.block(parent, "Mirror", Vector3.new(3.4, 3, 0.2), f * CFrame.new(0, 5.4, 0.8), Color3.fromRGB(150, 170, 175), Enum.Material.Glass)
+	mirror.CanCollide = false
+	mirror.Reflectance = 0.4
+end
+
 local function mannequin(parent: Instance, cf: CFrame): Model
 	local m = Instance.new("Model")
 	m.Name = "Mannequin"
@@ -4096,7 +4263,8 @@ local DOOR_SIZE: { [string]: { number } } = {
 
 -- `active` says which stamp puzzles this dream uses; pieces of the others are
 -- left out so nothing in the mall is a red herring. nil builds everything.
-function Mall.build(seed: number, active: { [string]: boolean }?): Built
+function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?): Built
+	local deep = depth or 0
 	local function uses(kind: string): boolean
 		return active == nil or active[kind] == true
 	end
@@ -4116,6 +4284,20 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		end
 		if not present and arcadeTheme > 0 then
 			layout.stores[#layout.stores].theme = arcadeTheme
+		end
+	end
+
+	-- Deeper levels have restrooms: the restroom theme is one past the normal
+	-- list, and takes over the last store that is not the arcade.
+	local themes = table.clone(Config.Themes)
+	table.insert(themes, Config.Restroom)
+	if deep >= Config.DEPTH.restroomsAt then
+		for i = #layout.stores, 1, -1 do
+			local held = themes[layout.stores[i].theme]
+			if held and held.kind ~= "arcade" then
+				layout.stores[i].theme = #themes
+				break
+			end
 		end
 	end
 
@@ -4146,6 +4328,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 	local vending: { Vendor } = {}
 	local memos: { MemoSheet } = {}
 	local cabinets: { Cabinet } = {}
+	local mapSheet: MapSheet? = nil
+	local coins: { Part } = {}
 	local dispenser: ProximityPrompt? = nil
 	local dispenserPos = Vector3.zero
 	local hatches: { Hatch } = {}
@@ -4160,7 +4344,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 
 	local function themeOf(c: Layout.Cell): Config.Theme?
 		if c.kind == "store" and c.theme > 0 then
-			return Config.Themes[c.theme]
+			return themes[c.theme]
 		end
 		return nil
 	end
@@ -4192,7 +4376,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 			material = Enum.Material.SmoothPlastic
 		elseif theme then
 			floorColor = theme.floor
-			material = Enum.Material.Fabric
+			material = if theme.kind == "restroom" then Enum.Material.Slate else Enum.Material.Fabric
 		else
 			floorColor = Color3.fromRGB(72, 74, 80)
 			material = Enum.Material.Concrete
@@ -4496,6 +4680,71 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 			dispenser = unit.prompt
 		end
 
+		-- Loose change: coins on the floor near the middle of random corridor cells.
+		for _ = 1, Config.COINS do
+			local c = spots[rng:NextInteger(1, #spots)]
+			local pos = originOf(c) + Vector3.new(rng:NextNumber(-7, 7), 0.15, rng:NextNumber(-7, 7))
+			local coin = Build.neon(folder, "Coin", Vector3.new(0.9, 0.16, 0.9), CFrame.new(pos), Color3.fromRGB(255, 214, 70))
+			coin.CanCollide = false
+			table.insert(coins, coin)
+		end
+
+		-- Deep levels: one corridor cell is a hospital ward and one a school hallway.
+		if deep >= Config.DEPTH.wingsAt then
+			local wings = {
+				{ name = "Hospital", sign = "WARD B" .. tostring(deep) .. "\nQUIET PLEASE", floor = Color3.fromRGB(214, 230, 224), material = Enum.Material.SmoothPlastic, accent = Color3.fromRGB(150, 230, 200) },
+				{ name = "School", sign = "ROOM 104\nTEST IN PROGRESS", floor = Color3.fromRGB(176, 146, 100), material = Enum.Material.WoodPlanks, accent = Color3.fromRGB(255, 214, 110) },
+			}
+			-- Which sides of a corridor cell are solid wall (no opening, no door).
+			local function wallSides(c: Layout.Cell): { Vector3 }
+				local sides: { Vector3 } = {}
+				for _, d in Layout.DIRS do
+					local n = layout.cells[Layout.key(c.x + d[1], c.z + d[2])]
+					if n == nil or (n.kind ~= "corridor" and not layout.doors[Layout.edge(c.x, c.z, c.x + d[1], c.z + d[2])]) then
+						table.insert(sides, Vector3.new(d[1], 0, d[2]))
+					end
+				end
+				return sides
+			end
+			-- The two wings take the corridor cells with the most wall to dress.
+			-- Their props sit against the walls, clear of anything in the corners.
+			local byWalls = table.clone(spots)
+			table.sort(byWalls, function(a: Layout.Cell, b: Layout.Cell)
+				local wa, wb = #wallSides(a), #wallSides(b)
+				if wa ~= wb then
+					return wa > wb
+				end
+				return a.key < b.key
+			end)
+			for i, wing in wings do
+				local c = byWalls[i]
+				if c then
+					local o = originOf(c)
+					local floor = Build.block(folder, wing.name .. "Floor", Vector3.new(CELL - 0.4, 0.06, CELL - 0.4), CFrame.new(o + Vector3.new(0, 0.03, 0)), wing.floor, wing.material)
+					floor.CanCollide = false
+					hangingSign(wing.name .. "Sign", o + Vector3.new(0, 12.6, 8), true, 14, wing.sign, wing.accent)
+					for _, dir in wallSides(c) do
+						do
+							local tangent = Vector3.new(-dir.Z, 0, dir.X)
+							local stripe = Build.block(folder, wing.name .. "Stripe", Vector3.new(30, 0.7, 0.2), Build.facing(o + dir * (HALF - 0.65) + Vector3.new(0, 4.2, 0), -dir), wing.accent)
+							stripe.CanCollide = false
+							if wing.name == "School" then
+								-- A row of lockers along the wall.
+								for k = -3, 3 do
+									local tint = if k % 2 == 0 then Color3.fromRGB(70, 110, 150) else Color3.fromRGB(150, 70, 70)
+									Build.block(folder, "Locker", Vector3.new(1.9, 6.4, 1.4), Build.facing(o + dir * (HALF - 1.3) + tangent * (k * 2) + Vector3.new(0, 3.2, 0), -dir), tint, Enum.Material.Metal)
+								end
+							else
+								-- A gurney and a drip stand against the wall.
+								Build.block(folder, "Gurney", Vector3.new(7, 2.6, 3), Build.facing(o + dir * (HALF - 2.2) + tangent * 3 + Vector3.new(0, 1.3, 0), -dir), Color3.fromRGB(226, 232, 236), Enum.Material.SmoothPlastic)
+								Build.block(folder, "DripStand", Vector3.new(0.3, 6.5, 0.3), CFrame.new(o + dir * (HALF - 2.2) - tangent * 2.5 + Vector3.new(0, 3.25, 0)), Color3.fromRGB(190, 196, 200), Enum.Material.Metal)
+							end
+						end
+					end
+				end
+			end
+		end
+
 		-- Time clocks stand at the four corner junctions, so punching them all means crossing the mall.
 		if uses("timeclock") then
 			for _, key in { "2,2", "6,2", "2,6", "6,6" } do
@@ -4551,8 +4800,9 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 	---------------------------------------------------------------------------
 	-- Stores
 	---------------------------------------------------------------------------
+	local mapStore = rng:NextInteger(1, #layout.stores)
 	for index, c in layout.stores do
-		local theme = Config.Themes[c.theme]
+		local theme = themes[c.theme]
 		local o = originOf(c)
 
 		local lit = rng:NextNumber() < 0.6
@@ -4562,8 +4812,23 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		light.Enabled = lit
 		light:SetAttribute("Lit", lit)
 
-		local rug = Build.block(folder, "Rug", Vector3.new(20, 0.1, 20), CFrame.new(o + Vector3.new(0, 0.05, 0)), theme.accent:Lerp(Color3.new(0, 0, 0), 0.6), Enum.Material.Fabric)
-		rug.CanCollide = false
+		if theme.kind == "restroom" then
+			restroomStalls(folder, o, freeWall(c), theme)
+		else
+			local rug = Build.block(folder, "Rug", Vector3.new(20, 0.1, 20), CFrame.new(o + Vector3.new(0, 0.05, 0)), theme.accent:Lerp(Color3.new(0, 0, 0), 0.6), Enum.Material.Fabric)
+			rug.CanCollide = false
+		end
+
+		-- A torn piece of the dream map lies on the floor of one store.
+		if index == mapStore and #Config.MapPieces > 0 then
+			local piece = Config.MapPieces[rng:NextInteger(1, #Config.MapPieces)]
+			local side = if rng:NextNumber() < 0.5 then Vector3.new(10, 0.12, 0) else Vector3.new(-10, 0.12, 0)
+			local sheet = Build.neon(folder, "MapPiece", Vector3.new(2.4, 0.08, 2), CFrame.new(o + side) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), Color3.fromRGB(150, 205, 255))
+			sheet.CanCollide = false
+			sheet:SetAttribute("Piece", piece.id)
+			Build.light(sheet, Color3.fromRGB(150, 205, 255), 0.5, 8, false)
+			mapSheet = { piece = piece, part = sheet, prompt = Build.prompt(sheet, "Pick up", "Torn piece of a map", 0, 8) }
+		end
 
 		local slots = table.clone(CORNERS)
 		Layout.shuffle(slots, rng :: any)
@@ -4625,6 +4890,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 				local model = mannequin(folder, CFrame.lookAt(pos, o))
 				local spots = { CFrame.lookAt(pos, o), CFrame.lookAt(o + slot * 0.55, o) }
 				table.insert(mannequins, { model = model, spots = spots, origin = o })
+			elseif kind == "restroom" then
+				sink(folder, pos, o)
 			elseif kind == "booths" and placed <= 2 then
 				table.insert(booths, booth(folder, pos, o))
 			else
@@ -4633,7 +4900,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		end
 
 		-- Returns puzzle: three stores get a hatch low on a wall with no door.
-		if uses("returns") and index > 7 and #hatches < 3 and theme.kind ~= "clocks" then
+		if uses("returns") and index > 7 and #hatches < 3 and theme.kind ~= "clocks" and theme.kind ~= "restroom" then
 			local dir = freeWall(c)
 			local hatch = Build.block(folder, "ReturnsHatch", Vector3.new(6, 3.4, 0.5), Build.facing(o + dir * (HALF - 0.8) + Vector3.new(0, 3, 0), -dir), DARK, Enum.Material.Metal)
 			hatch.CanCollide = false
@@ -4863,6 +5130,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		vending = vending,
 		memos = memos,
 		cabinets = cabinets,
+		mapSheet = mapSheet,
+		coins = coins,
 		dispenser = dispenser,
 		dispenserPos = dispenserPos,
 		cartPos = cartPos,
@@ -5535,7 +5804,9 @@ end
 local wallet = panel(side, UDim2.new(1, 0, 0, 96), UDim2.fromOffset(0, 0), Vector2.new(0, 0), false)
 local tokensLabel = text(wallet, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "0 Mall Tokens", 15, GOLD)
 local revivesLabel = text(wallet, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 30), "0 Wake-Up Tokens", 13, INK)
-local shopButton = button(wallet, UDim2.new(1, -24, 0, 30), UDim2.fromOffset(12, 56), "SHOP  [B]", PINK)
+local shopButton = button(wallet, UDim2.new(0.62, -16, 0, 30), UDim2.fromOffset(12, 56), "SHOP  [B]", PINK)
+local mapButton = button(wallet, UDim2.new(0.38, -12, 0, 30), UDim2.new(0.62, 0, 0, 56), "MAP  [M]", PALE)
+mapButton.Name = "MapButton"
 wallet.Name = "Wallet"
 tokensLabel.Name = "Tokens"
 revivesLabel.Name = "Revives"
@@ -5887,9 +6158,10 @@ end)
 -------------------------------------------------------------------------------
 -- Keypad
 -------------------------------------------------------------------------------
--- Arcade mini-game (Chloe's): a marker sweeps along a bar and the player stops
--- it inside the lit zone. The server starts and ends games; while one is open
--- its sound covers the heartbeat.
+-- Arcade mini-games (Chloe's). The server starts and ends games and says which
+-- one a cabinet runs; while one is open its sound covers the heartbeat.
+--   sweep and claw: a marker runs along a bar; stop it inside the target.
+--   react: a lamp turns green after a wait; press before it goes out, not before it comes on.
 local arcade = panel(gui, UDim2.fromOffset(340, 150), UDim2.new(0.5, 0, 1, -170), Vector2.new(0.5, 1), true)
 arcade.Name = "Arcade"
 arcade.Visible = false
@@ -5902,11 +6174,15 @@ arcadeBar.Position = UDim2.fromOffset(12, 42)
 arcadeBar.BackgroundColor3 = Color3.fromRGB(34, 34, 44)
 arcadeBar.BorderSizePixel = 0
 arcadeBar.Parent = arcade
-local arcadeZoneFrame = Instance.new("Frame")
+local arcadeZoneFrame = Instance.new("TextLabel")
 arcadeZoneFrame.Name = "Zone"
-arcadeZoneFrame.Size = UDim2.fromScale(Config.ARCADE.zone, 1)
+arcadeZoneFrame.Size = UDim2.fromScale(0.2, 1)
 arcadeZoneFrame.BackgroundColor3 = Color3.fromRGB(110, 255, 150)
 arcadeZoneFrame.BorderSizePixel = 0
+arcadeZoneFrame.Text = ""
+arcadeZoneFrame.TextSize = 11
+arcadeZoneFrame.Font = Enum.Font.GothamBold
+arcadeZoneFrame.TextColor3 = Color3.fromRGB(16, 16, 20)
 arcadeZoneFrame.Parent = arcadeBar
 local arcadeMarker = Instance.new("Frame")
 arcadeMarker.Name = "Marker"
@@ -5916,22 +6192,141 @@ arcadeMarker.Position = UDim2.fromScale(0, 0.5)
 arcadeMarker.BackgroundColor3 = INK
 arcadeMarker.BorderSizePixel = 0
 arcadeMarker.Parent = arcadeBar
+local arcadeLamp = Instance.new("TextLabel")
+arcadeLamp.Name = "Lamp"
+arcadeLamp.Size = UDim2.new(1, -24, 0, 40)
+arcadeLamp.Position = UDim2.fromOffset(12, 36)
+arcadeLamp.BorderSizePixel = 0
+arcadeLamp.Font = Enum.Font.GothamBlack
+arcadeLamp.TextSize = 20
+arcadeLamp.TextColor3 = Color3.fromRGB(16, 16, 20)
+arcadeLamp.Text = "WAIT"
+arcadeLamp.Visible = false
+arcadeLamp.Parent = arcade
 local arcadeHit = button(arcade, UDim2.new(1, -24, 0, 46), UDim2.fromOffset(12, 90), "STOP  (Space)", PINK)
 arcadeHit.Name = "Hit"
 local arcadeOpen = false
-local arcadeZone = 0.5
+local arcadeKind = "sweep"
+local arcadeZone = 0.5 -- centre of the target on the bar
+local arcadeWidth = 0.2 -- width of the target
+local arcadePeriod = 1.3 -- seconds for the marker to cross the bar
 local arcadeStart = 0
+local arcadeGreenAt = 0 -- react: when the lamp turns green
+local arcadeWindow = 0.7 -- react: how long it stays green
 -- Where the marker is now, 0 to 1: it runs to the end of the bar and back.
 local function arcadeMarkerAt(): number
-	local t = ((os.clock() - arcadeStart) / Config.ARCADE.period) % 2
+	local t = ((os.clock() - arcadeStart) / math.max(arcadePeriod, 0.1)) % 2
 	return if t <= 1 then t else 2 - t
 end
+local function arcadeGreen(): boolean
+	local now = os.clock()
+	return now >= arcadeGreenAt and now <= arcadeGreenAt + arcadeWindow
+end
 local function arcadePress()
-	if arcadeOpen then
-		net:FireServer("ArcadeHit", math.abs(arcadeMarkerAt() - arcadeZone) <= Config.ARCADE.zone / 2)
+	if not arcadeOpen then
+		return
+	end
+	if arcadeKind == "react" then
+		net:FireServer("ArcadeHit", arcadeGreen())
+	else
+		net:FireServer("ArcadeHit", math.abs(arcadeMarkerAt() - arcadeZone) <= arcadeWidth / 2)
 	end
 end
 arcadeHit.MouseButton1Click:Connect(arcadePress)
+-- Called every frame while a game is open.
+local function updateArcade()
+	if arcadeKind == "react" then
+		if os.clock() > arcadeGreenAt + arcadeWindow then
+			-- Missed the green: it comes round again after another wait.
+			arcadeGreenAt = os.clock() + 1 + math.random() * 1.6
+		end
+		local green = arcadeGreen()
+		arcadeLamp.Text = if green then "NOW!" else "WAIT"
+		arcadeLamp.BackgroundColor3 = if green then Color3.fromRGB(110, 255, 150) else Color3.fromRGB(200, 70, 70)
+	else
+		arcadeMarker.Position = UDim2.fromScale(arcadeMarkerAt(), 0.5)
+	end
+end
+-- The server started a game, or a hit landed and the target moved.
+local function showArcade(info: any)
+	local function num(value: any, fallback: number): number
+		return if type(value) == "number" then value else fallback
+	end
+	arcadeKind = if type(info.kind) == "string" then info.kind else "sweep"
+	arcadeZone = num(info.zone, 0.5)
+	arcadeWidth = num(info.width, 0.2)
+	arcadePeriod = num(info.period, 1.3)
+	arcadeWindow = num(info.window, 0.7)
+	arcadeGreenAt = os.clock() + num(info.delay, 1.5)
+	local react = arcadeKind == "react"
+	arcadeBar.Visible = not react
+	arcadeLamp.Visible = react
+	arcadeZoneFrame.Size = UDim2.fromScale(arcadeWidth, 1)
+	arcadeZoneFrame.Position = UDim2.fromScale(arcadeZone - arcadeWidth / 2, 0)
+	arcadeZoneFrame.Text = if arcadeKind == "claw" then "PRIZE" else ""
+	arcadeHit.Text = if arcadeKind == "claw" then "DROP THE CLAW  (Space)" elseif react then "PRESS ON GREEN  (Space)" else "STOP  (Space)"
+	arcadeTitle.Text = string.format("%s   %d / %d", if type(info.name) == "string" then info.name else "HIGH SCORE", num(info.hits, 0), num(info.need, 3))
+	if not arcadeOpen then
+		arcadeStart = os.clock()
+	end
+	arcadeOpen = true
+	arcade.Visible = true
+	updateArcade()
+end
+
+-- The dream map (Chloe's idea): a three-by-three map that fills in as torn
+-- pieces are found. Config.MapPieces is in reading order.
+local dreamMap = panel(gui, UDim2.fromOffset(572, 404), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+dreamMap.Name = "Map"
+dreamMap.Visible = false
+dreamMap.BackgroundTransparency = 0.04
+local mapTitle = text(dreamMap, UDim2.new(1, -24, 0, 24), UDim2.fromOffset(12, 10), "THE DREAM, AS FAR AS IT HAS BEEN MAPPED", 15, GOLD, Enum.TextXAlignment.Center)
+mapTitle.Name = "Title"
+local mapTiles: { { frame: Frame, name: TextLabel, body: TextLabel } } = {}
+for i, _ in Config.MapPieces do
+	local column, row = (i - 1) % 3, math.floor((i - 1) / 3)
+	local tile = Instance.new("Frame")
+	tile.Name = "Tile" .. tostring(i)
+	tile.Size = UDim2.fromOffset(176, 112)
+	tile.Position = UDim2.fromOffset(12 + column * 186, 44 + row * 118)
+	tile.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+	tile.BorderSizePixel = 0
+	round(tile, 6)
+	tile.Parent = dreamMap
+	local name = text(tile, UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 8), "?", 13, PALE, Enum.TextXAlignment.Center)
+	name.Name = "Name"
+	local body = text(tile, UDim2.new(1, -16, 1, -40), UDim2.fromOffset(8, 32), "", 12, INK, Enum.TextXAlignment.Center)
+	body.Name = "Text"
+	body.TextYAlignment = Enum.TextYAlignment.Top
+	table.insert(mapTiles, { frame = tile, name = name, body = body })
+end
+local function refreshMap()
+	local held = attr(player, "Maps")
+	local found: { [string]: boolean } = {}
+	local total = 0
+	if type(held) == "string" then
+		for id in string.gmatch(held, "[^,]+") do
+			found[id] = true
+			total += 1
+		end
+	end
+	for i, piece in Config.MapPieces do
+		local tile = mapTiles[i]
+		local have = found[piece.id] == true
+		tile.name.Text = if have then piece.name else "?"
+		tile.body.Text = if have then piece.text else "A piece is missing here."
+		tile.frame.BackgroundColor3 = if have then Color3.fromRGB(40, 52, 74) else Color3.fromRGB(30, 30, 40)
+	end
+	mapTitle.Text = string.format("THE DREAM, AS FAR AS IT HAS BEEN MAPPED   %d / %d", total, #Config.MapPieces)
+end
+local function toggleMap()
+	dreamMap.Visible = not dreamMap.Visible
+	if dreamMap.Visible then
+		refreshMap()
+	end
+end
+mapButton.MouseButton1Click:Connect(toggleMap)
+player:GetAttributeChangedSignal("Maps"):Connect(refreshMap)
 
 local keypad = panel(gui, UDim2.fromOffset(250, 372), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
 keypad.Name = "Keypad"
@@ -6151,16 +6546,7 @@ net.OnClientEvent:Connect(function(kind: unknown, a: unknown, b: unknown)
 		showEntry()
 		keypad.Visible = true
 	elseif kind == "Arcade" and type(a) == "table" then
-		-- A game started, or a hit landed and the zone moved.
-		local info = a :: any
-		arcadeZone = if type(info.zone) == "number" then info.zone else 0.5
-		arcadeZoneFrame.Position = UDim2.fromScale(arcadeZone - Config.ARCADE.zone / 2, 0)
-		arcadeTitle.Text = string.format("HIGH SCORE   %d / %d", if type(info.hits) == "number" then info.hits else 0, if type(info.need) == "number" then info.need else Config.ARCADE.hits)
-		if not arcadeOpen then
-			arcadeStart = os.clock()
-		end
-		arcadeOpen = true
-		arcade.Visible = true
+		showArcade(a)
 	elseif kind == "ArcadeEnd" then
 		arcadeOpen = false
 		arcade.Visible = false
@@ -6195,6 +6581,8 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
 		toggleFlash()
 	elseif input.KeyCode == Enum.KeyCode.B then
 		toggleShop(nil)
+	elseif input.KeyCode == Enum.KeyCode.M then
+		toggleMap()
 	elseif input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonX then
 		arcadePress()
 	end
@@ -6332,7 +6720,16 @@ local function refresh()
 	local reviveCount: number = if type(revives) == "number" then revives else 0
 	tokensLabel.Text = string.format("%d Mall Tokens", if type(tokens) == "number" then tokens else 0)
 	local memoCount = attr(player, "Memos")
-	revivesLabel.Text = string.format("%d Wake-Up Token%s  ·  Memos %d/%d", reviveCount, if reviveCount == 1 then "" else "s", if type(memoCount) == "number" then memoCount else 0, #Config.Memos)
+	local mapCount = attr(player, "MapCount")
+	revivesLabel.Text = string.format(
+		"%d Wake-Up%s  ·  Memos %d/%d  ·  Map %d/%d",
+		reviveCount,
+		if reviveCount == 1 then "" else "s",
+		if type(memoCount) == "number" then memoCount else 0,
+		#Config.Memos,
+		if type(mapCount) == "number" then mapCount else 0,
+		#Config.MapPieces
+	)
 
 	local battery = attr(player, "Battery")
 	local charge: number = if type(battery) == "number" then battery else 100
@@ -6496,7 +6893,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 	-- An arcade game in progress covers the sound of anything coming.
 	local heard = if arcadeOpen then 0 else strength
 	if arcadeOpen then
-		arcadeMarker.Position = UDim2.fromScale(arcadeMarkerAt(), 0.5)
+		updateArcade()
 	end
 	local heartbeat = sounds.Heartbeat
 	if heartbeat then

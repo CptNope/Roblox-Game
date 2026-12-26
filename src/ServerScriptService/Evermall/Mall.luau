@@ -32,6 +32,8 @@ export type Vendor = { item: Config.Vend, part: Part, prompt: ProximityPrompt }
 export type MemoSheet = { memo: Config.Memo, part: Part, prompt: ProximityPrompt }
 -- A playable arcade cabinet.
 export type Cabinet = { part: Part, screen: Part, light: PointLight, prompt: ProximityPrompt, done: boolean }
+-- A torn piece of the dream map.
+export type MapSheet = { piece: Config.MapPiece, part: Part, prompt: ProximityPrompt }
 export type Built = {
 	folder: Folder,
 	layout: Layout.MallLayout,
@@ -60,6 +62,8 @@ export type Built = {
 	vending: { Vendor },
 	memos: { MemoSheet },
 	cabinets: { Cabinet },
+	mapSheet: MapSheet?,
+	coins: { Part },
 	dispenser: ProximityPrompt?,
 	dispenserPos: Vector3,
 	cartPos: Vector3,
@@ -147,6 +151,35 @@ local function arcadeGame(parent: Instance, pos: Vector3, center: Vector3, accen
 	return { part = body, screen = screen, light = glow, prompt = play, done = false }
 end
 
+-- The restrooms (Chloe's): a row of stalls against the wall that has no door
+-- in it. Low partitions, no doors. The middle of the room stays clear.
+local function restroomStalls(parent: Instance, o: Vector3, dir: Vector3, theme: Config.Theme)
+	local grime = theme.wall:Lerp(Color3.fromRGB(60, 70, 50), 0.35)
+	local tangent = Vector3.new(-dir.Z, 0, dir.X)
+	local high, deepness = 4.6, 5.5
+	for i = -2, 2 do
+		Build.block(parent, "StallWall", Vector3.new(0.4, high, deepness), Build.facing(o + dir * (HALF - 0.5 - deepness / 2) + tangent * (i * 4) + Vector3.new(0, high / 2, 0), -dir), grime, Enum.Material.Metal)
+	end
+	for i = 1, 4 do
+		Build.block(parent, "Toilet", Vector3.new(1.6, 1.7, 2.2), Build.facing(o + dir * (HALF - 1.9) + tangent * (-10 + i * 4) + Vector3.new(0, 0.85, 0), -dir), Color3.fromRGB(226, 226, 214), Enum.Material.SmoothPlastic)
+	end
+	local header = Build.block(parent, "StallHeader", Vector3.new(16.4, 0.9, 0.3), Build.facing(o + dir * (HALF - 0.5 - deepness) + Vector3.new(0, high + 1.6, 0), -dir), grime, Enum.Material.Metal)
+	header.CanCollide = false
+	Build.label(header, Enum.NormalId.Front, "OCCUPIED     OUT OF ORDER     OCCUPIED     NO DOORS", theme.accent, nil)
+	local spill = Build.block(parent, "RestroomSpill", Vector3.new(9, 0.06, 5), CFrame.new(o + Vector3.new(0, 0.04, 0)), Color3.fromRGB(92, 104, 70), Enum.Material.Glass)
+	spill.CanCollide = false
+	spill.Transparency = 0.4
+end
+
+-- A sink with a cracked mirror, for the corners of the restrooms.
+local function sink(parent: Instance, pos: Vector3, center: Vector3)
+	local f = CFrame.lookAt(pos, center)
+	Build.block(parent, "Sink", Vector3.new(4, 3, 2), f * CFrame.new(0, 1.5, 0), Color3.fromRGB(214, 214, 204), Enum.Material.SmoothPlastic)
+	local mirror = Build.block(parent, "Mirror", Vector3.new(3.4, 3, 0.2), f * CFrame.new(0, 5.4, 0.8), Color3.fromRGB(150, 170, 175), Enum.Material.Glass)
+	mirror.CanCollide = false
+	mirror.Reflectance = 0.4
+end
+
 local function mannequin(parent: Instance, cf: CFrame): Model
 	local m = Instance.new("Model")
 	m.Name = "Mannequin"
@@ -203,7 +236,8 @@ local DOOR_SIZE: { [string]: { number } } = {
 
 -- `active` says which stamp puzzles this dream uses; pieces of the others are
 -- left out so nothing in the mall is a red herring. nil builds everything.
-function Mall.build(seed: number, active: { [string]: boolean }?): Built
+function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?): Built
+	local deep = depth or 0
 	local function uses(kind: string): boolean
 		return active == nil or active[kind] == true
 	end
@@ -223,6 +257,20 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		end
 		if not present and arcadeTheme > 0 then
 			layout.stores[#layout.stores].theme = arcadeTheme
+		end
+	end
+
+	-- Deeper levels have restrooms: the restroom theme is one past the normal
+	-- list, and takes over the last store that is not the arcade.
+	local themes = table.clone(Config.Themes)
+	table.insert(themes, Config.Restroom)
+	if deep >= Config.DEPTH.restroomsAt then
+		for i = #layout.stores, 1, -1 do
+			local held = themes[layout.stores[i].theme]
+			if held and held.kind ~= "arcade" then
+				layout.stores[i].theme = #themes
+				break
+			end
 		end
 	end
 
@@ -253,6 +301,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 	local vending: { Vendor } = {}
 	local memos: { MemoSheet } = {}
 	local cabinets: { Cabinet } = {}
+	local mapSheet: MapSheet? = nil
+	local coins: { Part } = {}
 	local dispenser: ProximityPrompt? = nil
 	local dispenserPos = Vector3.zero
 	local hatches: { Hatch } = {}
@@ -267,7 +317,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 
 	local function themeOf(c: Layout.Cell): Config.Theme?
 		if c.kind == "store" and c.theme > 0 then
-			return Config.Themes[c.theme]
+			return themes[c.theme]
 		end
 		return nil
 	end
@@ -299,7 +349,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 			material = Enum.Material.SmoothPlastic
 		elseif theme then
 			floorColor = theme.floor
-			material = Enum.Material.Fabric
+			material = if theme.kind == "restroom" then Enum.Material.Slate else Enum.Material.Fabric
 		else
 			floorColor = Color3.fromRGB(72, 74, 80)
 			material = Enum.Material.Concrete
@@ -603,6 +653,71 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 			dispenser = unit.prompt
 		end
 
+		-- Loose change: coins on the floor near the middle of random corridor cells.
+		for _ = 1, Config.COINS do
+			local c = spots[rng:NextInteger(1, #spots)]
+			local pos = originOf(c) + Vector3.new(rng:NextNumber(-7, 7), 0.15, rng:NextNumber(-7, 7))
+			local coin = Build.neon(folder, "Coin", Vector3.new(0.9, 0.16, 0.9), CFrame.new(pos), Color3.fromRGB(255, 214, 70))
+			coin.CanCollide = false
+			table.insert(coins, coin)
+		end
+
+		-- Deep levels: one corridor cell is a hospital ward and one a school hallway.
+		if deep >= Config.DEPTH.wingsAt then
+			local wings = {
+				{ name = "Hospital", sign = "WARD B" .. tostring(deep) .. "\nQUIET PLEASE", floor = Color3.fromRGB(214, 230, 224), material = Enum.Material.SmoothPlastic, accent = Color3.fromRGB(150, 230, 200) },
+				{ name = "School", sign = "ROOM 104\nTEST IN PROGRESS", floor = Color3.fromRGB(176, 146, 100), material = Enum.Material.WoodPlanks, accent = Color3.fromRGB(255, 214, 110) },
+			}
+			-- Which sides of a corridor cell are solid wall (no opening, no door).
+			local function wallSides(c: Layout.Cell): { Vector3 }
+				local sides: { Vector3 } = {}
+				for _, d in Layout.DIRS do
+					local n = layout.cells[Layout.key(c.x + d[1], c.z + d[2])]
+					if n == nil or (n.kind ~= "corridor" and not layout.doors[Layout.edge(c.x, c.z, c.x + d[1], c.z + d[2])]) then
+						table.insert(sides, Vector3.new(d[1], 0, d[2]))
+					end
+				end
+				return sides
+			end
+			-- The two wings take the corridor cells with the most wall to dress.
+			-- Their props sit against the walls, clear of anything in the corners.
+			local byWalls = table.clone(spots)
+			table.sort(byWalls, function(a: Layout.Cell, b: Layout.Cell)
+				local wa, wb = #wallSides(a), #wallSides(b)
+				if wa ~= wb then
+					return wa > wb
+				end
+				return a.key < b.key
+			end)
+			for i, wing in wings do
+				local c = byWalls[i]
+				if c then
+					local o = originOf(c)
+					local floor = Build.block(folder, wing.name .. "Floor", Vector3.new(CELL - 0.4, 0.06, CELL - 0.4), CFrame.new(o + Vector3.new(0, 0.03, 0)), wing.floor, wing.material)
+					floor.CanCollide = false
+					hangingSign(wing.name .. "Sign", o + Vector3.new(0, 12.6, 8), true, 14, wing.sign, wing.accent)
+					for _, dir in wallSides(c) do
+						do
+							local tangent = Vector3.new(-dir.Z, 0, dir.X)
+							local stripe = Build.block(folder, wing.name .. "Stripe", Vector3.new(30, 0.7, 0.2), Build.facing(o + dir * (HALF - 0.65) + Vector3.new(0, 4.2, 0), -dir), wing.accent)
+							stripe.CanCollide = false
+							if wing.name == "School" then
+								-- A row of lockers along the wall.
+								for k = -3, 3 do
+									local tint = if k % 2 == 0 then Color3.fromRGB(70, 110, 150) else Color3.fromRGB(150, 70, 70)
+									Build.block(folder, "Locker", Vector3.new(1.9, 6.4, 1.4), Build.facing(o + dir * (HALF - 1.3) + tangent * (k * 2) + Vector3.new(0, 3.2, 0), -dir), tint, Enum.Material.Metal)
+								end
+							else
+								-- A gurney and a drip stand against the wall.
+								Build.block(folder, "Gurney", Vector3.new(7, 2.6, 3), Build.facing(o + dir * (HALF - 2.2) + tangent * 3 + Vector3.new(0, 1.3, 0), -dir), Color3.fromRGB(226, 232, 236), Enum.Material.SmoothPlastic)
+								Build.block(folder, "DripStand", Vector3.new(0.3, 6.5, 0.3), CFrame.new(o + dir * (HALF - 2.2) - tangent * 2.5 + Vector3.new(0, 3.25, 0)), Color3.fromRGB(190, 196, 200), Enum.Material.Metal)
+							end
+						end
+					end
+				end
+			end
+		end
+
 		-- Time clocks stand at the four corner junctions, so punching them all means crossing the mall.
 		if uses("timeclock") then
 			for _, key in { "2,2", "6,2", "2,6", "6,6" } do
@@ -658,8 +773,9 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 	---------------------------------------------------------------------------
 	-- Stores
 	---------------------------------------------------------------------------
+	local mapStore = rng:NextInteger(1, #layout.stores)
 	for index, c in layout.stores do
-		local theme = Config.Themes[c.theme]
+		local theme = themes[c.theme]
 		local o = originOf(c)
 
 		local lit = rng:NextNumber() < 0.6
@@ -669,8 +785,23 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		light.Enabled = lit
 		light:SetAttribute("Lit", lit)
 
-		local rug = Build.block(folder, "Rug", Vector3.new(20, 0.1, 20), CFrame.new(o + Vector3.new(0, 0.05, 0)), theme.accent:Lerp(Color3.new(0, 0, 0), 0.6), Enum.Material.Fabric)
-		rug.CanCollide = false
+		if theme.kind == "restroom" then
+			restroomStalls(folder, o, freeWall(c), theme)
+		else
+			local rug = Build.block(folder, "Rug", Vector3.new(20, 0.1, 20), CFrame.new(o + Vector3.new(0, 0.05, 0)), theme.accent:Lerp(Color3.new(0, 0, 0), 0.6), Enum.Material.Fabric)
+			rug.CanCollide = false
+		end
+
+		-- A torn piece of the dream map lies on the floor of one store.
+		if index == mapStore and #Config.MapPieces > 0 then
+			local piece = Config.MapPieces[rng:NextInteger(1, #Config.MapPieces)]
+			local side = if rng:NextNumber() < 0.5 then Vector3.new(10, 0.12, 0) else Vector3.new(-10, 0.12, 0)
+			local sheet = Build.neon(folder, "MapPiece", Vector3.new(2.4, 0.08, 2), CFrame.new(o + side) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), Color3.fromRGB(150, 205, 255))
+			sheet.CanCollide = false
+			sheet:SetAttribute("Piece", piece.id)
+			Build.light(sheet, Color3.fromRGB(150, 205, 255), 0.5, 8, false)
+			mapSheet = { piece = piece, part = sheet, prompt = Build.prompt(sheet, "Pick up", "Torn piece of a map", 0, 8) }
+		end
 
 		local slots = table.clone(CORNERS)
 		Layout.shuffle(slots, rng :: any)
@@ -732,6 +863,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 				local model = mannequin(folder, CFrame.lookAt(pos, o))
 				local spots = { CFrame.lookAt(pos, o), CFrame.lookAt(o + slot * 0.55, o) }
 				table.insert(mannequins, { model = model, spots = spots, origin = o })
+			elseif kind == "restroom" then
+				sink(folder, pos, o)
 			elseif kind == "booths" and placed <= 2 then
 				table.insert(booths, booth(folder, pos, o))
 			else
@@ -740,7 +873,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		end
 
 		-- Returns puzzle: three stores get a hatch low on a wall with no door.
-		if uses("returns") and index > 7 and #hatches < 3 and theme.kind ~= "clocks" then
+		if uses("returns") and index > 7 and #hatches < 3 and theme.kind ~= "clocks" and theme.kind ~= "restroom" then
 			local dir = freeWall(c)
 			local hatch = Build.block(folder, "ReturnsHatch", Vector3.new(6, 3.4, 0.5), Build.facing(o + dir * (HALF - 0.8) + Vector3.new(0, 3, 0), -dir), DARK, Enum.Material.Metal)
 			hatch.CanCollide = false
@@ -970,6 +1103,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?): Built
 		vending = vending,
 		memos = memos,
 		cabinets = cabinets,
+		mapSheet = mapSheet,
+		coins = coins,
 		dispenser = dispenser,
 		dispenserPos = dispenserPos,
 		cartPos = cartPos,

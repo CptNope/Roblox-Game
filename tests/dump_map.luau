@@ -20,7 +20,7 @@ for _, name in { "Build", "Mall" } do
 	child("ModuleScript", name, evermall)
 end
 local Mall = require(evermall.Mall)
-local built = Mall.build(424242)
+local built = Mall.build(424242, nil, 2) -- level B2, so the restrooms and the hospital and school corridors show
 print("CODE\t" .. built.code)
 for _, d in built.folder:GetDescendants() do
 	if d:IsA("BasePart") then

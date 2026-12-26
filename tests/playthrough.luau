@@ -125,8 +125,9 @@ end
 
 local SEEDS = 40
 local partTotal = 0
+local lockerTotal, gurneyTotal, wingMalls = 0, 0, 0
 for seed = 1, SEEDS do
-	local built = Mall.build(seed * 7919)
+	local built = Mall.build(seed * 7919, nil, seed % 5) -- every level from the ground floor to B4
 	local layout = built.layout
 	local buckets = bucketSolids(built.folder)
 	local tag = "seed " .. seed .. ": "
@@ -146,6 +147,24 @@ for seed = 1, SEEDS do
 	expect(#built.lostItems == #Config.LostItems, tag .. "all lost property is placed")
 	expect(#built.phones == 6 and #built.timeclocks == 4, tag .. "six pay phones and four time clocks")
 	expect(#built.booths >= 5, tag .. "at least five hiding booths, got " .. #built.booths)
+	local level = seed % 5
+	local function count(name)
+		local total = 0
+		for _, item in built.folder:GetChildren() do
+			if item.Name == name then
+				total += 1
+			end
+		end
+		return total
+	end
+	expect(#built.coins == Config.COINS and built.mapSheet ~= nil, tag .. "ten coins and one map piece")
+	expect(count("StallWall") == (if level >= Config.DEPTH.restroomsAt then 5 else 0) and count("Toilet") == (if level >= Config.DEPTH.restroomsAt then 4 else 0), tag .. "restrooms only from level B1 down (level " .. level .. ", " .. count("StallWall") .. " stall walls)")
+	lockerTotal += count("Locker")
+	gurneyTotal += count("Gurney")
+	if level >= Config.DEPTH.wingsAt then
+		wingMalls += 1
+	end
+	expect(count("HospitalFloor") == (if level >= Config.DEPTH.wingsAt then 1 else 0) and count("SchoolFloor") == (if level >= Config.DEPTH.wingsAt then 1 else 0), tag .. "hospital and school corridors only from level B2 down")
 	expect(#layout.gates == 12, tag .. "twelve shutters")
 	expect(#layout.stores == 17, tag .. "seventeen themed stores, got " .. #layout.stores)
 	expect(string.match(built.code, "^%d%d%d%d$") ~= nil, tag .. "four-digit code")
@@ -240,6 +259,8 @@ for seed = 1, SEEDS do
 
 	built.folder:Destroy()
 end
+print(string.format("wings: %d deep malls, %d lockers, %d gurneys", wingMalls, lockerTotal, gurneyTotal))
+expect(lockerTotal >= wingMalls * 7 and gurneyTotal >= wingMalls, "every deep mall has lockers in the school corridor and a gurney in the hospital one")
 print(string.format("geometry: %d seeds, about %d parts per mall, %d checks so far", SEEDS, partTotal // SEEDS, checks))
 
 -------------------------------------------------------------------------------
@@ -483,6 +504,8 @@ expect(alice:GetAttribute("Memos") == 1 and bob:GetAttribute("Memos") == 1, "eve
 expect(alice:GetAttribute("Tokens") == memoTokens[1] + Config.REWARD.memo and bob:GetAttribute("Tokens") == memoTokens[2] + Config.REWARD.memo, "a new memo pays each of them")
 Mock.advance(0.3)
 expect(string.find(ui("Side/Wallet/Revives").Text, "Memos 1/12", 1, true) ~= nil, "the wallet counts the collection: " .. ui("Side/Wallet/Revives").Text)
+
+expect(#named("StallWall") == 0 and #named("HospitalFloor") == 0, "the ground floor has no restrooms and no hospital corridor")
 expect(#named("NightManager") == 1, "one Night Manager for a small group")
 expect(state:GetAttribute("Modifier") == "" and ui("Top/Tonight").Text == "", "the first dream on a server has no modifier")
 expect(ui("Side/Card").Visible == true, "loyalty card shows inside the dream")
@@ -972,6 +995,45 @@ use(bob, newSheet)
 expect(bob:GetAttribute("Memos") == 2 and bob:GetAttribute("Tokens") == beforeOld + Config.REWARD.memo + Config.REWARD.memoSet, "the last memo pays the set bonus")
 expect(toasted("has read every staff memo", mark), "finishing the set is announced")
 
+expect(#named("StallWall") == 5 and #named("Toilet") == 4 and #named("HospitalFloor") == 0, "level B1 has the restrooms but not yet the hospital and school corridors")
+
+-- The dream map (Chloe's idea): one torn piece per dream; it fills in a tile on the HUD map.
+local tornPart = named("MapPiece")[1]
+expect(#named("MapPiece") == 1 and alice:GetAttribute("MapCount") == 0, "one piece of the dream map lies in the mall")
+local firstPiece = tornPart:GetAttribute("Piece")
+local pieceTokens = { alice:GetAttribute("Tokens"), bob:GetAttribute("Tokens") }
+mark = #Mock.sent
+use(alice, tornPart)
+expect(#named("MapPiece") == 0 and toasted("found a piece of a map", mark), "picking the piece up shares what it shows")
+expect(alice:GetAttribute("MapCount") == 1 and bob:GetAttribute("MapCount") == 1 and alice:GetAttribute("Maps") == firstPiece, "everyone in the dream collects it")
+expect(alice:GetAttribute("Tokens") == pieceTokens[1] + Config.REWARD.mapPiece and bob:GetAttribute("Tokens") == pieceTokens[2] + Config.REWARD.mapPiece, "a new piece pays each of them")
+click("Side/Wallet/MapButton")
+local shown, hidden = 0, 0
+for i, piece in Config.MapPieces do
+	local tileName = ui("Map/Tile" .. i .. "/Name").Text
+	if tileName == piece.name and piece.id == firstPiece then
+		shown += 1
+	elseif tileName == "?" then
+		hidden += 1
+	end
+end
+expect(ui("Map").Visible == true and shown == 1 and hidden == #Config.MapPieces - 1 and string.find(ui("Map/Title").Text, "1 / 9", 1, true) ~= nil, "the map panel shows the found tile and hides the rest: " .. ui("Map/Title").Text)
+click("Side/Wallet/MapButton")
+expect(ui("Map").Visible == false and string.find(ui("Side/Wallet/Revives").Text, "Map 1/9", 1, true) ~= nil, "the map closes and the wallet counts pieces: " .. ui("Side/Wallet/Revives").Text)
+
+-- Loose change (Chloe's): walk over a coin for a few tokens. From across the mall it does not count.
+local coinParts = named("Coin")
+expect(#coinParts == Config.COINS, "ten coins lie on the corridor floors")
+local coinTokens = alice:GetAttribute("Tokens")
+local aliceWas = rootOf(alice).Position
+place(alice, Vector3.new(Config.LOBBY_CENTER.X, 0, Config.LOBBY_CENTER.Z))
+coinParts[1].Touched:Fire(rootOf(alice))
+expect(alice:GetAttribute("Tokens") == coinTokens and #named("Coin") == Config.COINS, "a coin cannot be collected from far away")
+place(alice, Vector3.new(coinParts[1].Position.X, 0, coinParts[1].Position.Z))
+coinParts[1].Touched:Fire(rootOf(alice))
+expect(alice:GetAttribute("Tokens") == coinTokens + Config.REWARD.coin and #named("Coin") == Config.COINS - 1, "walking over a coin pockets it")
+place(alice, Vector3.new(aliceWas.X, 0, aliceWas.Z))
+
 -- Vending machines: one boost each, paid for in Mall Tokens.
 local machineOf = {}
 for _, machinePart in named("VendingMachine") do
@@ -1067,6 +1129,16 @@ Config.ROUND_LENGTH = 320
 Config.FORCE_MODIFIER = "clearance"
 Config.FORCE_OBJECTIVES = { "timeclock", "fuses", "phones" }
 Config.FORCE_DEPTH = 2
+-- The dream map: leave only a piece nobody has, so this dream lays it out and it completes the map.
+local keepPiece = nil
+for _, piece in Config.MapPieces do
+	if piece.id ~= firstPiece then
+		keepPiece = piece
+		break
+	end
+end
+table.clear(Config.MapPieces)
+table.insert(Config.MapPieces, keepPiece)
 Config.GROUP_ID = 4242
 local dave = addBot("Dave")
 Mock.groups[nextId + 1] = 4242
@@ -1122,6 +1194,15 @@ expect(showing >= 1 and showing <= 4, "between one and four toasts are on screen
 -- Tonight's card is fuses, phones and time clocks.
 expect(state:GetAttribute("Obj1") == "fuses" and state:GetAttribute("Obj2") == "phones" and state:GetAttribute("Obj3") == "timeclock", "the card lists tonight's three puzzles in display order")
 expect(#named("SaleTag") == 0 and #named("Fuse") == 3 and #named("Phone") == 6 and #named("TimeClock") == 4 and #named("Parcel") == 0 and #named("ReturnsHatch") == 0, "only tonight's puzzle pieces are in the mall")
+expect(#named("HospitalFloor") == 1 and #named("SchoolFloor") == 1 and #named("StallWall") == 5, "level B2 has a hospital corridor, a school corridor and the restrooms")
+-- The dream map again: the only piece left to find is in this dream, and it completes the map.
+local lastPiece = named("MapPiece")[1]
+expect(#Config.MapPieces == 1 and lastPiece ~= nil and lastPiece:GetAttribute("Piece") ~= firstPiece, "the dream lays out the piece that is still missing")
+local beforeMap = bob:GetAttribute("Tokens")
+mark = #Mock.sent
+use(bob, lastPiece)
+expect(bob:GetAttribute("Tokens") == beforeMap + Config.REWARD.mapPiece + Config.REWARD.mapSet and toasted("mapped the whole dream", mark), "the last piece pays the map bonus: " .. (bob:GetAttribute("Tokens") - beforeMap))
+
 expect(promptOf(named("Register")[1]).Enabled == false and promptOf(named("Keypad")[1]).Enabled == false, "the supermarket till and the keypad are shut tonight")
 Mock.advance(0.3)
 expect(string.find(ui("Side/Card/StampText3").Text, "Time clocks", 1, true) ~= nil and ui("Side/Card/ListTitle").Visible == false, "the HUD shows tonight's puzzles and hides the shopping list")
@@ -1231,7 +1312,7 @@ expect(ended == 3 and repeats == 4, "one dream-end event per dream and no repeat
 
 -- Progress was written to the data store.
 local saved = Mock.stores[Config.DATASTORE].data["u_" .. alice.UserId]
-expect(saved ~= nil and saved.escapes == 1 and saved.owned.beam_ice == true and saved.codes.WELCOME == true and saved.memos[firstMemo] == true, "progress is saved")
+expect(saved ~= nil and saved.escapes == 1 and saved.owned.beam_ice == true and saved.codes.WELCOME == true and saved.memos[firstMemo] == true and saved.maps[firstPiece] == true, "progress is saved")
 
 ------------------------------ Round 4: Studio test tools, and a script error --
 Config.FORCE_MODIFIER = ""
@@ -1310,7 +1391,7 @@ expect(alice:GetAttribute("ArcadeTokens") == 2 and toasted("only carry", mark), 
 use(alice, games[1])
 standAt(games[1])
 Mock.advance(0.05)
-expect(alice:GetAttribute("ArcadeTokens") == 1 and ui("Arcade").Visible == true, "a token starts a game and the mini-game opens")
+expect(alice:GetAttribute("ArcadeTokens") == 1 and ui("Arcade").Visible == true and string.find(ui("Arcade/Title").Text, "HIGH SCORE   0 / 3", 1, true) ~= nil, "a token starts a game and the mini-game opens: " .. ui("Arcade/Title").Text)
 Mock.advance(0.3)
 expect(string.find(ui("Side/Card/StampText3").Text, "Tokens: 1", 1, true) ~= nil, "the card shows arcade tokens: " .. ui("Side/Card/StampText3").Text)
 
@@ -1319,7 +1400,7 @@ local zoneFrame, markerFrame = ui("Arcade/Bar/Zone"), ui("Arcade/Bar/Marker")
 local lined = false
 for _ = 1, 120 do
 	Mock.advance(0.05)
-	if math.abs(markerFrame.Position.X.Scale - (zoneFrame.Position.X.Scale + Config.ARCADE.zone / 2)) < 0.06 then
+	if math.abs(markerFrame.Position.X.Scale - (zoneFrame.Position.X.Scale + Config.ARCADE.games[1].zone / 2)) < 0.06 then
 		lined = true
 		break
 	end
@@ -1355,11 +1436,51 @@ mark = #Mock.sent
 Mock.advance(1.6)
 Config.ARCADE.seconds = 20
 expect(ui("Arcade").Visible == false and toasted("GAME OVER", mark) and state:GetAttribute("Arcade") == 1, "a game left alone runs out")
-for n = 2, 3 do
-	use(alice, dispenserPart)
-	use(alice, games[n])
-	standAt(games[n])
-	hits(3)
+-- Cabinet 2 is a claw machine: the same bar, a smaller target marked PRIZE, two grabs to win.
+use(alice, dispenserPart)
+use(alice, games[2])
+standAt(games[2])
+Mock.advance(0.05)
+expect(string.find(ui("Arcade/Title").Text, "CLAW MACHINE   0 / 2", 1, true) ~= nil and zoneFrame.Text == "PRIZE" and ui("Arcade/Bar").Visible == true and ui("Arcade/Lamp").Visible == false, "cabinet 2 is the claw machine: " .. ui("Arcade/Title").Text)
+expect(math.abs(zoneFrame.Size.X.Scale - Config.ARCADE.games[2].zone) < 0.001, "its target is the claw machine's size")
+local grabbed = false
+for _ = 1, 120 do
+	Mock.advance(0.04)
+	if math.abs(markerFrame.Position.X.Scale - (zoneFrame.Position.X.Scale + Config.ARCADE.games[2].zone / 2)) < 0.04 then
+		grabbed = true
+		break
+	end
+end
+expect(grabbed, "the claw passes over the prize")
+click("Arcade/Hit")
+expect(string.find(ui("Arcade/Title").Text, "1 / 2", 1, true) ~= nil, "dropping the claw over the prize counts: " .. ui("Arcade/Title").Text)
+hits(1)
+expect(state:GetAttribute("Arcade") == 2 and ui("Arcade").Visible == false, "two grabs beat the claw machine")
+
+-- Cabinet 3 is a reaction game: wait for green. Pressing early loses.
+local lamp = ui("Arcade/Lamp")
+use(alice, dispenserPart)
+use(alice, dispenserPart)
+use(alice, games[3])
+standAt(games[3])
+Mock.advance(0.05)
+expect(string.find(ui("Arcade/Title").Text, "QUICK DRAW   0 / 3", 1, true) ~= nil and lamp.Visible == true and lamp.Text == "WAIT" and ui("Arcade/Bar").Visible == false, "cabinet 3 is the reaction game: " .. ui("Arcade/Title").Text)
+mark = #Mock.sent
+click("Arcade/Hit")
+expect(ui("Arcade").Visible == false and toasted("GAME OVER", mark) and state:GetAttribute("Arcade") == 2, "pressing before the lamp turns green loses")
+use(alice, games[3])
+standAt(games[3])
+for round = 1, 3 do
+	local green = false
+	for _ = 1, 160 do
+		Mock.advance(0.05)
+		if lamp.Text == "NOW!" then
+			green = true
+			break
+		end
+	end
+	expect(green, "the lamp turns green (press " .. round .. ")")
+	click("Arcade/Hit")
 end
 expect(state:GetAttribute("Arcade") == 3 and state:GetAttribute("Stamp3") == true, "beating all three cabinets earns the stamp")
 

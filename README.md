@@ -26,7 +26,7 @@ these seven puzzles, and only their pieces are built, so the card changes:
 | Maintenance | Maintenance room | Find three fuses around the mall and fit them to the main breaker. |
 | Phones | Corridors | A pay phone rings somewhere (the card says near which store). Answer three. Every ring also calls the Night Manager to that phone. |
 | Time clocks | The four corner junctions | Punch all four staff time clocks inside one 75-second countdown, or they reset. |
-| Arcade | A token dispenser in the corridors, three cabinets in ARCADE (OUT OF ORDER) | Take tokens from the dispenser (two at a time), then beat each cabinet: stop a sweeping marker inside the lit zone three times in a row. A miss costs the token and pages the Night Manager, and while a game is open its sound covers the heartbeat. Chloe's idea. |
+| Arcade | A token dispenser in the corridors, three cabinets in ARCADE (OUT OF ORDER) | Take tokens from the dispenser (two at a time), then beat each cabinet. Each runs a different game: HIGH SCORE (stop a sweeping marker in the lit zone, three times), CLAW MACHINE (drop the claw over the prize, twice) and QUICK DRAW (press when the lamp turns green, three times; pressing early loses). A miss costs the token and pages the Night Manager, and while a game is open its sound covers the heartbeat. Chloe's idea. |
 | Returns | A cart in the atrium, three stores | Three parcels each name a store. Carry them one at a time to the returns hatch in that store. The wrong store sends the parcel back and pages the Night Manager. |
 
 `Config.FORCE_OBJECTIVES` pins a set of three.
@@ -56,6 +56,18 @@ Working against you:
   faster, the mall shifts sooner, the lights are dimmer and a different
   colour on each level, and Mall Tokens pay 25% more per level. A dream nobody wakes from goes back to the ground floor.
   Settings are in `Config.DEPTH`; `Config.FORCE_DEPTH` pins a level.
+- **Restrooms.** From level B1 down, one store is the restrooms: a row of
+  stalls with low partitions and no doors. Chloe's idea.
+- **The hospital and the school.** From level B2 down, one corridor is a
+  hospital ward (gurneys, drip stands) and one is a school hallway (lockers).
+  Chloe's idea.
+- **The dream map.** One torn piece of a map lies in a store in every dream.
+  Found pieces fill in a nine-tile map on the HUD (M, or the MAP button):
+  the mall, the hospital, the school, the sky highway and so on. The
+  collection is saved; all nine pay 400 Mall Tokens and a badge. The map is
+  our own, written in `Config.MapPieces`. Chloe's idea.
+- **Loose change.** Ten coins lie on corridor floors, worth 5 Mall Tokens
+  each to whoever walks over them. Chloe's idea.
 - **Flash flood.** Every couple of minutes rain comes through the atrium
   roof and leaves seven puddles in the corridors for 45 seconds. Walking
   through one is 40% slower; store floors stay dry. Settings are in
@@ -185,7 +197,7 @@ Not in Roblox Studio. It was checked two ways without it:
    on the client the HUD, shop purchases, promo codes, the keypad and the
    Lost & Found panel, the guide marker, sound hooks, analytics, the
    far-away-prompt checks, and the level going down after an escape and back
-   up after a wipe). About 23,500 checks. One of them runs the Night Manager on its own: called to a far vending machine it walks there, and on level B4 it covers the same route 8% faster. The test engine also fails any run
+   up after a wipe). About 23,700 checks. The mall generator is checked on every level from the ground floor to B4. One of them runs the Night Manager on its own: called to a far vending machine it walks there, and on level B4 it covers the same route 8% faster. The test engine also fails any run
    in which a model ends up at an invalid position.
    `python3 tools/run_tests.py /path/to/luau` runs it.
 

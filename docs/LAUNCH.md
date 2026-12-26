@@ -118,6 +118,7 @@ Prices are starting points, not research. Change them after a week of data.
 | `CustomerService` | Customer Service | Was helped by the Night Manager. |
 | `Basement` | Basement Level | Reached the exit on level B2 or deeper. |
 | `Archivist` | Read And Understood | Found every staff memo. |
+| `Cartographer` | Cartographer | Found every piece of the dream map. |
 
 ### Other settings
 

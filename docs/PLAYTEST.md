@@ -35,9 +35,12 @@ Use the test panel to skip the waiting.
 | 8 | Back in the lot, press B | The shop opens; "+500 Mall Tokens" then buy and equip a flashlight colour |
 | 9 | "Next dream: one level down", then "Open the doors now" | The next dream says LEVEL B1 and the lights are greener and dimmer |
 | 10 | "Next dream: next puzzle set", play a dream, and repeat twice more | All seven puzzles get seen: groceries, security, fuses; then phones, time clocks, returns; then the arcade |
-| 11 | In the arcade dream, take a token from the dispenser and play a cabinet | A bar with a moving marker appears; Space or the STOP button stops it; three in the zone wins |
+| 11 | In the arcade dream, take tokens from the dispenser and play all three cabinets | Cabinet 1: stop a moving marker in the green zone. Cabinet 2: drop the claw over the prize. Cabinet 3: press when the lamp turns green |
 | 12 | Press "Start a flash flood" | Rain in the atrium, blue puddles in the corridors, and walking through one is slower |
 | 13 | Buy a Dream Soda from its vending machine | For 15 seconds puzzle pieces glow through walls and the view goes blurry and swims |
+| 14 | Press "Next dream: one level down" twice, then open the doors | On B2: a store called RESTROOMS with a row of doorless stalls, one corridor that is a hospital ward and one that is a school hallway |
+| 15 | Pick up the pale blue sheet in a store, then press M | A nine-tile dream map opens with one tile filled in |
+| 16 | Walk over a gold coin on a corridor floor | +5 Mall Tokens |
 
 Also buy from a vending machine and pick up a staff memo (a pale sheet of
 paper on a corridor floor) when you pass them.

@@ -31,6 +31,7 @@ export type Profile = {
 	receipts: { string },
 	codes: { [string]: boolean },
 	memos: { [string]: boolean },
+	maps: { [string]: boolean },
 	funnel: number, -- highest onboarding step already reported
 	taskDay: number,
 	taskProgress: { [string]: number },
@@ -81,6 +82,7 @@ local function defaultProfile(): Profile
 		receipts = {},
 		codes = {},
 		memos = {},
+		maps = {},
 		funnel = 0,
 		taskDay = 0,
 		taskProgress = {},
@@ -132,6 +134,13 @@ local function sanitize(raw: any): Profile
 		for code, used in raw.codes do
 			if type(code) == "string" and used == true then
 				p.codes[code] = true
+			end
+		end
+	end
+	if type(raw.maps) == "table" then
+		for id, found in raw.maps do
+			if type(id) == "string" and found == true then
+				p.maps[id] = true
 			end
 		end
 	end
@@ -235,6 +244,14 @@ function Data.sync(player: Player)
 		end
 	end
 	player:SetAttribute("Memos", memoCount)
+	local found: { string } = {}
+	for _, piece in Config.MapPieces do
+		if profile.maps[piece.id] then
+			table.insert(found, piece.id)
+		end
+	end
+	player:SetAttribute("MapCount", #found)
+	player:SetAttribute("Maps", table.concat(found, ","))
 	player:SetAttribute("Beam", profile.beam)
 	player:SetAttribute("Title", profile.title)
 	player:SetAttribute("Trail", profile.trail)
@@ -474,6 +491,25 @@ function Data.memo(player: Player, id: string): (boolean, boolean)
 	local complete = true
 	for _, memo in Config.Memos do
 		if not profile.memos[memo.id] then
+			complete = false
+			break
+		end
+	end
+	Data.sync(player)
+	return true, complete
+end
+
+-- Add a piece of the dream map to the player's collection. Returns whether it
+-- was new to them, and whether it completed the map.
+function Data.mapPiece(player: Player, id: string): (boolean, boolean)
+	local profile = profiles[player]
+	if not profile or profile.maps[id] then
+		return false, false
+	end
+	profile.maps[id] = true
+	local complete = true
+	for _, piece in Config.MapPieces do
+		if not profile.maps[piece.id] then
 			complete = false
 			break
 		end

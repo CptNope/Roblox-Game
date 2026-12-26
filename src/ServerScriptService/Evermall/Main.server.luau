@@ -39,7 +39,7 @@ net.Parent = ReplicatedStorage
 Data.init()
 
 -- One player's game on an arcade cabinet.
-type ArcadeGame = { cabinet: Mall.Cabinet, hits: number, started: number, lastHit: number }
+type ArcadeGame = { cabinet: Mall.Cabinet, game: Config.ArcadeGame, hits: number, started: number, lastHit: number }
 type Round = {
 	mall: Mall.Built,
 	managers: { Manager.Handle },
@@ -581,6 +581,22 @@ local function startFlood(r: Round, now: number)
 	toast(nil, "The atrium roof is leaking again. Wet floor slows you down. Stores stay dry.", "pa")
 end
 
+-- Tell a player's HUD what their cabinet is showing: which game, the score, and
+-- where the target is this time.
+local function sendArcade(player: Player, game: Config.ArcadeGame, hits: number)
+	net:FireClient(player, "Arcade", {
+		kind = game.kind,
+		name = game.name,
+		hits = hits,
+		need = game.need,
+		period = game.period,
+		width = game.zone,
+		window = game.window,
+		zone = rng:NextNumber(0.2, 0.8),
+		delay = rng:NextNumber(1, 2.6),
+	})
+end
+
 -- End a player's arcade game. A win lights the cabinet; a loss pages the Night Manager.
 local function endArcade(r: Round, player: Player, won: boolean)
 	local game = r.arcadeGames[player]
@@ -633,10 +649,10 @@ local function arcadeHit(player: Player, inZone: boolean)
 		return
 	end
 	game.hits += 1
-	if game.hits >= Config.ARCADE.hits then
+	if game.hits >= game.game.need then
 		endArcade(r, player, true)
 	else
-		net:FireClient(player, "Arcade", { hits = game.hits, need = Config.ARCADE.hits, zone = rng:NextNumber(0.2, 0.8) })
+		sendArcade(player, game.game, game.hits)
 	end
 end
 
@@ -814,14 +830,15 @@ local function startRound(): Round
 		end
 	end
 
-	local mall = Mall.build(rng:NextInteger(1, 2000000000), chosen)
-	local modifier = pickModifier()
-	dreamsRun += 1
-
-	-- Deeper levels: faster Night Manager, quicker shifts, dimmer lights, better pay.
+	-- Deeper levels: faster Night Manager, quicker shifts, dimmer lights, better
+	-- pay, and from B1 restrooms, from B2 a hospital ward and a school hallway.
 	-- (The shutter count stays the same: closing a fifth always cuts the corridors apart.)
 	local level = nextDepth()
 	local deep = Config.DEPTH
+	local mall = Mall.build(rng:NextInteger(1, 2000000000), chosen, level)
+	local modifier = pickModifier()
+	dreamsRun += 1
+
 	local speedScale = 1 + level * deep.speedPerLevel
 	local shiftScale = (if modifier.id == "stocktake" then 0.5 else 1) * math.max(0.5, 1 - level * deep.shiftPerLevel)
 	if level > 0 then
@@ -1257,8 +1274,51 @@ local function startRound(): Round
 			r.arcadeTokens[player] = have - 1
 			player:SetAttribute("ArcadeTokens", have - 1)
 			local now = workspace:GetServerTimeNow()
-			r.arcadeGames[player] = { cabinet = cabinet, hits = 0, started = now, lastHit = 0 }
-			net:FireClient(player, "Arcade", { hits = 0, need = Config.ARCADE.hits, zone = rng:NextNumber(0.2, 0.8) })
+			local index = table.find(mall.cabinets, cabinet) or 1
+			local game = Config.ARCADE.games[(index - 1) % #Config.ARCADE.games + 1]
+			r.arcadeGames[player] = { cabinet = cabinet, game = game, hits = 0, started = now, lastHit = 0 }
+			sendArcade(player, game, 0)
+		end)
+	end
+
+	-- Loose change: walk over a coin to pocket it.
+	for _, coin in mall.coins do
+		coin.Touched:Connect(function(hit: BasePart)
+			local character = hit.Parent
+			local player = if character and character:IsA("Model") then Players:GetPlayerFromCharacter(character) else nil
+			local root = if player then rootOf(player) else nil
+			if player and root and coin.Parent and active(player) and (root.Position - coin.Position).Magnitude < 9 then
+				coin:Destroy()
+				local got = Data.reward(player, Config.REWARD.coin)
+				toast(player, string.format("Loose change. (+%d Mall Tokens)", got))
+			end
+		end)
+	end
+
+	-- The dream map: whoever picks the piece up, everyone in the dream collects it.
+	local torn = mall.mapSheet
+	if torn then
+		on(torn.prompt, function(player: Player)
+			if not active(player) or not torn.part.Parent then
+				return
+			end
+			torn.part:Destroy()
+			toast(nil, string.format("%s found a piece of a map. %s: \"%s\"", player.DisplayName, torn.piece.name, torn.piece.text), "tip")
+			for other, value in status do
+				if value == "Active" then
+					local new, complete = Data.mapPiece(other, torn.piece.id)
+					if new then
+						local got = Data.reward(other, Config.REWARD.mapPiece)
+						local have = other:GetAttribute("MapCount")
+						toast(other, string.format("New piece for your dream map: %d of %d. Press M to look. (+%d Mall Tokens)", if type(have) == "number" then have else 0, #Config.MapPieces, got), "good")
+					end
+					if complete then
+						Data.badge(other, "Cartographer")
+						local bonus = Data.reward(other, Config.REWARD.mapSet)
+						toast(nil, string.format("%s has mapped the whole dream. (+%d Mall Tokens)", other.DisplayName, bonus), "good")
+					end
+				end
+			end
 		end)
 	end
 
