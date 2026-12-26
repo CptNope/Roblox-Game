@@ -566,8 +566,9 @@ function methods.PivotTo(self, target)
 	end
 end
 -- A stand-in projection: everything is "on screen" in the middle of the view.
+local view = { x = 640, y = 360 }
 function methods.WorldToViewportPoint(self, point)
-	return vec(640, 360, 10), true
+	return vec(view.x, view.y, 10), true
 end
 function methods.GetPivot(self)
 	local primary = self.PrimaryPart
@@ -869,7 +870,7 @@ end
 -------------------------------------------------------------------------------
 -- Driving the simulation
 -------------------------------------------------------------------------------
-local Mock = { failures = failures, fail = fail, sent = sent, solidAt = solidAt, newSignal = newSignal, stores = dataStores, badges = badges, groups = groups, analytics = analytics, prompts = prompts, faults = faults }
+local Mock = { failures = failures, fail = fail, sent = sent, solidAt = solidAt, newSignal = newSignal, stores = dataStores, badges = badges, groups = groups, analytics = analytics, prompts = prompts, faults = faults, view = view }
 -- Tests run as if in Roblox Studio unless they clear this.
 Mock.studio = true
 function methods.IsStudio()

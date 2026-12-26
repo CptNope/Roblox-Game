@@ -5752,11 +5752,9 @@ side.Position = UDim2.new(1, -14, 0, 66)
 side.AnchorPoint = Vector2.new(1, 0)
 side.BackgroundTransparency = 1
 side.Parent = gui
-do
-	local scale = Instance.new("UIScale")
-	scale.Parent = side
-	table.insert(scales, scale)
-end
+local sideScale = Instance.new("UIScale")
+sideScale.Parent = side
+table.insert(scales, sideScale)
 
 local card = panel(side, UDim2.new(1, 0, 0, 322), UDim2.fromOffset(0, 104), Vector2.new(0, 0), false)
 card.Name = "Card"
@@ -5826,6 +5824,8 @@ guideButton.MouseButton1Click:Connect(function()
 	guideChoice = not guideOn()
 end)
 
+local COVERING_PANELS = { "Shop", "Map", "Arcade", "Keypad", "Lost" }
+
 -- Called every frame: keep the marker over its target, or pinned to the screen
 -- edge in the target's direction when it is off screen or behind the camera.
 local function updateGuide()
@@ -5837,6 +5837,14 @@ local function updateGuide()
 	if not (on and camera and root and root:IsA("BasePart") and player:GetAttribute("Status") == "Active" and state:GetAttribute("Phase") == "Dream") then
 		guideMarker.Visible = false
 		return
+	end
+	-- Not over a panel the player has opened.
+	for _, panelName in COVERING_PANELS do
+		local open = gui:FindFirstChild(panelName)
+		if open and open:IsA("GuiObject") and open.Visible then
+			guideMarker.Visible = false
+			return
+		end
 	end
 	local target: Vector3? = nil
 	local name = ""
@@ -5876,7 +5884,15 @@ local function updateGuide()
 		x = view.X / 2 + dx / length * view.X * 0.42
 		y = view.Y / 2 + dy / length * view.Y * 0.38
 	end
-	guideMarker.Position = UDim2.fromOffset(math.clamp(x, 90, view.X - 90), math.clamp(y, 110, view.Y - 90))
+	local markX: number = math.clamp(x, 90, view.X - 90)
+	local markY: number = math.clamp(y, 110, view.Y - 90)
+	-- Keep it off the wallet and loyalty card: slide it to their left edge.
+	local sideLeft = view.X - 14 - side.Size.X.Offset * sideScale.Scale
+	local sideBottom = side.Position.Y.Offset + side.Size.Y.Offset * sideScale.Scale
+	if markX + 75 > sideLeft - 8 and markY - 20 < sideBottom + 8 then
+		markX = math.max(90, sideLeft - 8 - 75)
+	end
+	guideMarker.Position = UDim2.fromOffset(markX, markY)
 	guideMarker.Text = string.format("%s\n%d studs", name, math.floor((target - root.Position).Magnitude))
 	guideMarker.Visible = true
 end
@@ -6788,13 +6804,13 @@ local function refresh()
 				local beaten = attr(state, "Arcade")
 				local held = attr(player, "ArcadeTokens")
 				line = string.format(
-					"Arcade: beat all 3 cabinets (%d of 3)\nTokens: %d. The dispenser is out in the corridors.",
+					"Arcade: beat all 3 cabinets (%d of 3)\nTokens: %d. Dispenser is in the corridors.",
 					if type(beaten) == "number" then beaten else 0,
 					if type(held) == "number" then held else 0
 				)
 			elseif kind == "returns" then
 				local back = attr(state, "Returns")
-				line = string.format("Returns: carry each parcel to its store (%d of 3)\nParcels are on the cart in the atrium.", if type(back) == "number" then back else 0)
+				line = string.format("Returns: parcels to their stores (%d of 3)\nThe cart of parcels is in the atrium.", if type(back) == "number" then back else 0)
 			end
 			stampTexts[i].Text = line
 		end

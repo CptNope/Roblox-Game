@@ -548,6 +548,30 @@ click("Side/Card/GuideButton")
 expect(ui("Guide").Visible == false and ui("Side/Card/GuideButton").Text == "GUIDE: OFF", "the guide can be switched off")
 click("Side/Card/GuideButton")
 expect(ui("Guide").Visible == true, "and back on")
+-- The marker keeps off the wallet and loyalty card, and steps aside for an open panel.
+do
+	local sideScale = 1
+	for _, child in ui("Side"):GetChildren() do
+		if child.ClassName == "UIScale" then
+			sideScale = child.Scale
+		end
+	end
+	local sideLeft = 1280 - 14 - 300 * sideScale
+	Mock.view.x, Mock.view.y = 1200, 200
+	Mock.advance(0.1)
+	local at = ui("Guide").Position
+	expect(at.X.Offset + 75 <= sideLeft and at.Y.Offset == 200, "a target behind the loyalty card puts the marker beside the card, at x " .. tostring(at.X.Offset))
+	Mock.view.x, Mock.view.y = 1200, 700
+	Mock.advance(0.1)
+	at = ui("Guide").Position
+	expect(at.X.Offset == 1190 and at.Y.Offset == 630, "below the card the marker may use the right edge, at " .. tostring(at.X.Offset) .. "," .. tostring(at.Y.Offset))
+	Mock.view.x, Mock.view.y = 640, 360
+	click("Side/Wallet/ShopButton")
+	expect(ui("Shop").Visible == true and ui("Guide").Visible == false, "the marker hides while the shop is open")
+	click("Side/Wallet/ShopButton")
+	Mock.advance(0.1)
+	expect(ui("Shop").Visible == false and ui("Guide").Visible == true, "and comes back when it closes")
+end
 click("Power/FlashButton")
 expect(alice:GetAttribute("FlashOn") == true, "the HUD light button switches the flashlight on")
 expect(plays("Click") >= 1, "buttons click")
