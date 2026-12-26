@@ -17,7 +17,7 @@ back to fix something.
 | Sound | Placeholder built-in effects, unconfirmed; no ambience or music |
 | Passes and products | **Created 26 Dec**, on sale at the prices below, IDs in `Config.luau`. Managed pricing is off on all seven |
 | Badges | Five of nine created 26 Dec (IDs in `Config.luau`); the other four wait for the next free daily quota |
-| Store page | Description saved. Genre not set (it locks for 3 months; suggested Survival > Escape). No icon, thumbnails or content rating yet |
+| Store page | Description saved. Genre set to Survival > Escape on 26 Dec (Roblox shows it locked until 25 Jan 2027). Studio access to API services is on. No icon, thumbnails or content rating yet |
 | Purchases in the real engine | **Not tested.** The receipt and pass code is covered by the bot playthrough only. Needs a Studio run with the build that carries the IDs |
 
 So it is not launch ready yet. Gates 1 and 3 are passed. Still open before
