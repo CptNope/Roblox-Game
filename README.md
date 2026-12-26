@@ -56,6 +56,11 @@ Working against you:
   faster, the mall shifts sooner, the lights are dimmer and a different
   colour on each level, and Mall Tokens pay 25% more per level. A dream nobody wakes from goes back to the ground floor.
   Settings are in `Config.DEPTH`; `Config.FORCE_DEPTH` pins a level.
+- **Running.** Hold Shift (or the RUN button, which toggles for touch
+  screens) to run at 20 instead of 16 while the stamina bar lasts: four
+  seconds from full, eight to refill. Run it empty and you are winded until
+  some comes back. Coffee runs at the same speed for free; puddles slow
+  running like walking. Settings are in `Config.SPRINT`.
 - **Restrooms.** From level B1 down, one store is the restrooms: a row of
   stalls with low partitions and no doors. Chloe's idea.
 - **The hospital and the school.** From level B2 down, one corridor is a
@@ -197,7 +202,7 @@ Not in Roblox Studio. It was checked two ways without it:
    on the client the HUD, shop purchases, promo codes, the keypad and the
    Lost & Found panel, the guide marker, sound hooks, analytics, the
    far-away-prompt checks, and the level going down after an escape and back
-   up after a wipe). About 23,700 checks. The mall generator is checked on every level from the ground floor to B4. One of them runs the Night Manager on its own: called to a far vending machine it walks there, and on level B4 it covers the same route 8% faster. The test engine also fails any run
+   up after a wipe). About 23,720 checks. The mall generator is checked on every level from the ground floor to B4. One of them runs the Night Manager on its own: called to a far vending machine it walks there, and on level B4 it covers the same route 8% faster. The test engine also fails any run
    in which a model ends up at an invalid position.
    `python3 tools/run_tests.py /path/to/luau` runs it.
 

@@ -348,7 +348,7 @@ end
 local SIGNALS = {
 	Triggered = true, Touched = true, Died = true, CharacterAdded = true, PlayerAdded = true,
 	PlayerRemoving = true, Heartbeat = true, OnServerEvent = true, Completed = true,
-	PromptGamePassPurchaseFinished = true, RenderStepped = true, InputBegan = true,
+	PromptGamePassPurchaseFinished = true, RenderStepped = true, InputBegan = true, InputEnded = true,
 	MouseButton1Click = true, OnClientEvent = true,
 }
 local PARENTS = {

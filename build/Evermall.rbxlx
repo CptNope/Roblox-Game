@@ -270,6 +270,15 @@ local vending: { Vend } = {
 Config.Vending = vending
 Config.WALK_SPEED = 16 -- Roblox's default
 Config.COFFEE_SPEED = 20
+-- Sprinting (Chloe's notes assume it): hold Shift, or the RUN button, to run
+-- while stamina lasts. Coffee runs at the same speed without using stamina.
+Config.SPRINT = {
+	speed = 20,
+	seconds = 4, -- a full bar lasts this long
+	recover = 8, -- seconds to refill an empty bar
+	rest = 1, -- seconds after running before it starts to refill
+	again = 0.3, -- after running the bar empty, it must refill this far before running again
+}
 Config.COFFEE_SECONDS = 25
 Config.TOY_DELAY = 5 -- seconds before the toy goes off
 Config.SODA_SECONDS = 15
@@ -1993,6 +2002,10 @@ local lastAction: { [Player]: number } = {}
 local dreamsRun = 0
 local coffeeUntil: { [Player]: number } = {} -- when each player's coffee wears off (server time)
 local wet: { [Player]: boolean } = {} -- players standing in a flood puddle
+local sprintHeld: { [Player]: boolean } = {} -- players holding the run key
+local stamina: { [Player]: number } = {} -- 0 to 1; missing means full
+local winded: { [Player]: boolean } = {} -- ran the bar empty and has not got enough back yet
+local ranAt: { [Player]: number } = {} -- when each player last ran (server time)
 local depth = 0 -- how far down this server's next dream is (see Config.DEPTH)
 local function nextDepth(): number
 	return if Config.FORCE_DEPTH >= 0 then math.min(Config.FORCE_DEPTH, Config.DEPTH.max) else depth
@@ -2135,8 +2148,11 @@ local function setWalkSpeed(player: Player, speed: number)
 	end
 end
 -- A player's walk speed is the normal one, raised by coffee and cut by wet floor.
+local function running(player: Player): boolean
+	return sprintHeld[player] == true and not winded[player] and (stamina[player] or 1) > 0 and status[player] == "Active"
+end
 local function refreshSpeed(player: Player)
-	local speed = if coffeeUntil[player] then Config.COFFEE_SPEED else Config.WALK_SPEED
+	local speed = if coffeeUntil[player] then Config.COFFEE_SPEED elseif running(player) then Config.SPRINT.speed else Config.WALK_SPEED
 	if wet[player] then
 		speed *= Config.FLOOD.slow
 	end
@@ -3378,6 +3394,37 @@ local function update(r: Round, dt: number): string?
 	state:SetAttribute("ManagerPos2", if second then second.position() else nil)
 	creep(r, dt)
 
+	-- Sprinting: running drains stamina, resting refills it. Coffee costs none.
+	for _, player in Players:GetPlayers() do
+		local level = stamina[player] or 1
+		local before = level
+		if running(player) and not coffeeUntil[player] then
+			level = math.max(0, level - dt / Config.SPRINT.seconds)
+			ranAt[player] = now
+			if level <= 0 then
+				winded[player] = true
+			end
+		elseif level < 1 and now - (ranAt[player] or 0) >= Config.SPRINT.rest then
+			level = math.min(1, level + dt / Config.SPRINT.recover)
+			if winded[player] and level >= Config.SPRINT.again then
+				winded[player] = nil
+			end
+		end
+		if level ~= before then
+			stamina[player] = level
+			player:SetAttribute("Stamina", math.floor(level * 100 + 0.5))
+		end
+		if status[player] ~= "Active" and sprintHeld[player] then
+			sprintHeld[player] = nil
+		end
+		-- Walk speed follows whether they are running right now.
+		local fast = running(player)
+		if (player:GetAttribute("Running") == true) ~= fast then
+			player:SetAttribute("Running", fast)
+			refreshSpeed(player)
+		end
+	end
+
 	-- Flash flood: rain through the atrium roof, puddles in the corridors, wet players slowed.
 	if Config.FLOOD.enabled and r.floodEnds == 0 and now >= r.nextFlood then
 		startFlood(r, now)
@@ -3445,10 +3492,20 @@ local function update(r: Round, dt: number): string?
 					end
 				end
 			elseif kind == "arcade" then
-				for _, cabinet in r.mall.cabinets do
-					if not cabinet.done then
-						where = cabinet.part.Position
-						break
+				-- The dispenser until somebody holds a token or is playing, then the next cabinet.
+				local ready = next(r.arcadeGames) ~= nil
+				for _, held in r.arcadeTokens do
+					ready = ready or held > 0
+				end
+				state:SetAttribute("ArcadeNeedsToken", not ready)
+				if not ready then
+					where = r.mall.dispenserPos
+				else
+					for _, cabinet in r.mall.cabinets do
+						if not cabinet.done then
+							where = cabinet.part.Position
+							break
+						end
 					end
 				end
 			elseif kind == "returns" then
@@ -3571,6 +3628,12 @@ local function finish(r: Round, reason: string)
 	state:SetAttribute("Flood", false)
 	for _, player in Players:GetPlayers() do
 		setWet(player, false)
+		sprintHeld[player] = nil
+		winded[player] = nil
+		stamina[player] = nil
+		player:SetAttribute("Stamina", 100)
+		player:SetAttribute("Running", false)
+		refreshSpeed(player)
 	end
 	for player in coffeeUntil do
 		endCoffee(player, false)
@@ -3779,6 +3842,10 @@ Players.PlayerRemoving:Connect(function(player: Player)
 	lastAction[player] = nil
 	coffeeUntil[player] = nil
 	wet[player] = nil
+	sprintHeld[player] = nil
+	stamina[player] = nil
+	winded[player] = nil
+	ranAt[player] = nil
 	Data.unload(player)
 end)
 
@@ -3904,6 +3971,9 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		useRevive(player)
 	elseif kind == "ReviveTokens" then
 		toast(player, Data.buyReviveWithTokens(player))
+	elseif kind == "Sprint" and type(arg) == "boolean" then
+		-- Holding or letting go of the run key. The dream's update loop does the rest.
+		sprintHeld[player] = if arg and status[player] == "Active" then true else nil
 	elseif kind == "ArcadeHit" and type(arg) == "boolean" then
 		arcadeHit(player, arg)
 	elseif kind == "Debug" and type(arg) == "string" then
@@ -5774,7 +5844,7 @@ local function updateGuide()
 				if distance < best then
 					best = distance
 					target = pos
-					name = GUIDE_NAMES[kind] or "STAMP"
+					name = if kind == "arcade" and state:GetAttribute("ArcadeNeedsToken") == true then "ARCADE TOKENS" else GUIDE_NAMES[kind] or "STAMP"
 				end
 			end
 		end
@@ -5812,7 +5882,7 @@ tokensLabel.Name = "Tokens"
 revivesLabel.Name = "Revives"
 shopButton.Name = "ShopButton"
 
-local power = panel(gui, UDim2.fromOffset(260, 54), UDim2.new(0.5, 0, 1, -18), Vector2.new(0.5, 1), true)
+local power = panel(gui, UDim2.fromOffset(260, 86), UDim2.new(0.5, 0, 1, -18), Vector2.new(0.5, 1), true)
 local flashButton = button(power, UDim2.fromOffset(110, 34), UDim2.fromOffset(10, 10), "LIGHT  [F]", INK)
 power.Name = "Power"
 flashButton.Name = "FlashButton"
@@ -5831,6 +5901,41 @@ round(batteryFill, 4)
 batteryFill.Name = "BatteryFill"
 batteryFill.Parent = batteryBack
 text(power, UDim2.fromOffset(118, 16), UDim2.fromOffset(132, 7), "BATTERY", 11, DIM)
+-- Running: hold Shift, or the button (it toggles, for touch screens).
+local runButton = button(power, UDim2.fromOffset(110, 28), UDim2.fromOffset(10, 50), "RUN  [Shift]", INK)
+runButton.Name = "RunButton"
+runButton.TextSize = 13
+local staminaBack = Instance.new("Frame")
+staminaBack.Name = "StaminaBack"
+staminaBack.Size = UDim2.fromOffset(118, 10)
+staminaBack.Position = UDim2.fromOffset(132, 66)
+staminaBack.BackgroundColor3 = Color3.fromRGB(40, 40, 46)
+staminaBack.BorderSizePixel = 0
+round(staminaBack, 4)
+staminaBack.Parent = power
+local staminaFill = Instance.new("Frame")
+staminaFill.Size = UDim2.fromScale(1, 1)
+staminaFill.BackgroundColor3 = GOLD
+staminaFill.BorderSizePixel = 0
+round(staminaFill, 4)
+staminaFill.Name = "StaminaFill"
+staminaFill.Parent = staminaBack
+text(power, UDim2.fromOffset(118, 16), UDim2.fromOffset(132, 48), "STAMINA", 11, DIM)
+local wantRun = false
+local function setRun(on: boolean)
+	if wantRun ~= on then
+		wantRun = on
+		net:FireServer("Sprint", on)
+	end
+end
+runButton.MouseButton1Click:Connect(function()
+	setRun(not wantRun)
+end)
+UserInputService.InputEnded:Connect(function(input: InputObject)
+	if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.ButtonL3 then
+		setRun(false)
+	end
+end)
 
 -- Toasts
 local toasts = Instance.new("Frame")
@@ -6577,7 +6682,9 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
 	if processed then
 		return
 	end
-	if input.KeyCode == Enum.KeyCode.F or input.KeyCode == Enum.KeyCode.ButtonY then
+	if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.ButtonL3 then
+		setRun(true)
+	elseif input.KeyCode == Enum.KeyCode.F or input.KeyCode == Enum.KeyCode.ButtonY then
 		toggleFlash()
 	elseif input.KeyCode == Enum.KeyCode.B then
 		toggleShop(nil)
@@ -6736,6 +6843,15 @@ local function refresh()
 	batteryFill.Size = UDim2.fromScale(math.clamp(charge / 100, 0, 1), 1)
 	batteryFill.BackgroundColor3 = if charge < 25 then BAD else GOOD
 	flashButton.BackgroundColor3 = if attr(player, "FlashOn") == true then GOLD else INK
+	local breath = attr(player, "Stamina")
+	local breathLeft: number = if type(breath) == "number" then breath else 100
+	staminaFill.Size = UDim2.fromScale(math.clamp(breathLeft / 100, 0, 1), 1)
+	staminaFill.BackgroundColor3 = if breathLeft < 30 then BAD else GOLD
+	runButton.BackgroundColor3 = if attr(player, "Running") == true then GOLD else INK
+	-- Leaving the dream lets go of the run button.
+	if wantRun and attr(player, "Status") ~= "Active" then
+		setRun(false)
+	end
 
 	local lost = phase == "Dream" and status == "Lost"
 	lostPanel.Visible = lost

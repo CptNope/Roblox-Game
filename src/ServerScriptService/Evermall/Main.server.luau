@@ -93,6 +93,10 @@ local lastAction: { [Player]: number } = {}
 local dreamsRun = 0
 local coffeeUntil: { [Player]: number } = {} -- when each player's coffee wears off (server time)
 local wet: { [Player]: boolean } = {} -- players standing in a flood puddle
+local sprintHeld: { [Player]: boolean } = {} -- players holding the run key
+local stamina: { [Player]: number } = {} -- 0 to 1; missing means full
+local winded: { [Player]: boolean } = {} -- ran the bar empty and has not got enough back yet
+local ranAt: { [Player]: number } = {} -- when each player last ran (server time)
 local depth = 0 -- how far down this server's next dream is (see Config.DEPTH)
 local function nextDepth(): number
 	return if Config.FORCE_DEPTH >= 0 then math.min(Config.FORCE_DEPTH, Config.DEPTH.max) else depth
@@ -235,8 +239,11 @@ local function setWalkSpeed(player: Player, speed: number)
 	end
 end
 -- A player's walk speed is the normal one, raised by coffee and cut by wet floor.
+local function running(player: Player): boolean
+	return sprintHeld[player] == true and not winded[player] and (stamina[player] or 1) > 0 and status[player] == "Active"
+end
 local function refreshSpeed(player: Player)
-	local speed = if coffeeUntil[player] then Config.COFFEE_SPEED else Config.WALK_SPEED
+	local speed = if coffeeUntil[player] then Config.COFFEE_SPEED elseif running(player) then Config.SPRINT.speed else Config.WALK_SPEED
 	if wet[player] then
 		speed *= Config.FLOOD.slow
 	end
@@ -1478,6 +1485,37 @@ local function update(r: Round, dt: number): string?
 	state:SetAttribute("ManagerPos2", if second then second.position() else nil)
 	creep(r, dt)
 
+	-- Sprinting: running drains stamina, resting refills it. Coffee costs none.
+	for _, player in Players:GetPlayers() do
+		local level = stamina[player] or 1
+		local before = level
+		if running(player) and not coffeeUntil[player] then
+			level = math.max(0, level - dt / Config.SPRINT.seconds)
+			ranAt[player] = now
+			if level <= 0 then
+				winded[player] = true
+			end
+		elseif level < 1 and now - (ranAt[player] or 0) >= Config.SPRINT.rest then
+			level = math.min(1, level + dt / Config.SPRINT.recover)
+			if winded[player] and level >= Config.SPRINT.again then
+				winded[player] = nil
+			end
+		end
+		if level ~= before then
+			stamina[player] = level
+			player:SetAttribute("Stamina", math.floor(level * 100 + 0.5))
+		end
+		if status[player] ~= "Active" and sprintHeld[player] then
+			sprintHeld[player] = nil
+		end
+		-- Walk speed follows whether they are running right now.
+		local fast = running(player)
+		if (player:GetAttribute("Running") == true) ~= fast then
+			player:SetAttribute("Running", fast)
+			refreshSpeed(player)
+		end
+	end
+
 	-- Flash flood: rain through the atrium roof, puddles in the corridors, wet players slowed.
 	if Config.FLOOD.enabled and r.floodEnds == 0 and now >= r.nextFlood then
 		startFlood(r, now)
@@ -1545,10 +1583,20 @@ local function update(r: Round, dt: number): string?
 					end
 				end
 			elseif kind == "arcade" then
-				for _, cabinet in r.mall.cabinets do
-					if not cabinet.done then
-						where = cabinet.part.Position
-						break
+				-- The dispenser until somebody holds a token or is playing, then the next cabinet.
+				local ready = next(r.arcadeGames) ~= nil
+				for _, held in r.arcadeTokens do
+					ready = ready or held > 0
+				end
+				state:SetAttribute("ArcadeNeedsToken", not ready)
+				if not ready then
+					where = r.mall.dispenserPos
+				else
+					for _, cabinet in r.mall.cabinets do
+						if not cabinet.done then
+							where = cabinet.part.Position
+							break
+						end
 					end
 				end
 			elseif kind == "returns" then
@@ -1671,6 +1719,12 @@ local function finish(r: Round, reason: string)
 	state:SetAttribute("Flood", false)
 	for _, player in Players:GetPlayers() do
 		setWet(player, false)
+		sprintHeld[player] = nil
+		winded[player] = nil
+		stamina[player] = nil
+		player:SetAttribute("Stamina", 100)
+		player:SetAttribute("Running", false)
+		refreshSpeed(player)
 	end
 	for player in coffeeUntil do
 		endCoffee(player, false)
@@ -1879,6 +1933,10 @@ Players.PlayerRemoving:Connect(function(player: Player)
 	lastAction[player] = nil
 	coffeeUntil[player] = nil
 	wet[player] = nil
+	sprintHeld[player] = nil
+	stamina[player] = nil
+	winded[player] = nil
+	ranAt[player] = nil
 	Data.unload(player)
 end)
 
@@ -2004,6 +2062,9 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		useRevive(player)
 	elseif kind == "ReviveTokens" then
 		toast(player, Data.buyReviveWithTokens(player))
+	elseif kind == "Sprint" and type(arg) == "boolean" then
+		-- Holding or letting go of the run key. The dream's update loop does the rest.
+		sprintHeld[player] = if arg and status[player] == "Active" then true else nil
 	elseif kind == "ArcadeHit" and type(arg) == "boolean" then
 		arcadeHit(player, arg)
 	elseif kind == "Debug" and type(arg) == "string" then

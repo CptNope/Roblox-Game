@@ -1381,6 +1381,8 @@ local function hits(count)
 	end
 end
 local lobbySpot = Vector3.new(Config.LOBBY_CENTER.X, 0, Config.LOBBY_CENTER.Z)
+local toDispenser = state:GetAttribute("Guide3")
+expect(typeof(toDispenser) == "Vector3" and (toDispenser - dispenserPart.Position).Magnitude < 6 and state:GetAttribute("ArcadeNeedsToken") == true, "with no tokens out, the guide points at the dispenser")
 mark = #Mock.sent
 use(alice, games[1])
 expect(toasted("INSERT TOKEN", mark) and ui("Arcade").Visible == false, "no token, no game")
@@ -1388,6 +1390,9 @@ use(alice, dispenserPart)
 use(alice, dispenserPart)
 use(alice, dispenserPart)
 expect(alice:GetAttribute("ArcadeTokens") == 2 and toasted("only carry", mark), "the dispenser hands out tokens, two at most")
+Mock.advance(0.3)
+local toCabinet = state:GetAttribute("Guide3")
+expect(typeof(toCabinet) == "Vector3" and (toCabinet - games[1].Position).Magnitude < 1 and state:GetAttribute("ArcadeNeedsToken") == false, "once somebody holds a token, the guide points at a cabinet")
 use(alice, games[1])
 standAt(games[1])
 Mock.advance(0.05)
@@ -1508,6 +1513,51 @@ expect(alice:GetAttribute("Wet") == true, "back in the puddle, slow again")
 Mock.advance(4)
 expect(#named("Puddle") == 0 and #named("Rain") == 0 and state:GetAttribute("Flood") == false and alice:GetAttribute("Wet") == false and aliceHumanoid.WalkSpeed == Config.WALK_SPEED, "the flood ends, the puddles go and nobody is left slowed")
 Config.FLOOD.seconds = 45
+
+-- Sprinting: hold the run key to go faster while stamina lasts.
+local sprint = Config.SPRINT
+standAt(games[1])
+Mock.advance(0.5)
+expect(aliceHumanoid.WalkSpeed == Config.WALK_SPEED and alice:GetAttribute("Running") ~= true, "walking speed to begin with")
+send(alice, "Sprint", true)
+Mock.advance(0.5)
+expect(aliceHumanoid.WalkSpeed == sprint.speed and alice:GetAttribute("Running") == true and alice:GetAttribute("Stamina") < 100, "holding the run key runs and uses stamina: " .. tostring(alice:GetAttribute("Stamina")))
+expect(ui("Power/StaminaBack/StaminaFill").Size.X.Scale < 1, "the stamina bar goes down")
+Mock.advance(sprint.seconds)
+expect(alice:GetAttribute("Stamina") == 0 and aliceHumanoid.WalkSpeed == Config.WALK_SPEED and alice:GetAttribute("Running") == false, "out of stamina, back to a walk")
+Mock.advance(sprint.rest + 0.8)
+expect(aliceHumanoid.WalkSpeed == Config.WALK_SPEED and alice:GetAttribute("Stamina") > 0, "winded: the key is still held but the bar has to come back first")
+Mock.advance(sprint.recover * sprint.again)
+expect(aliceHumanoid.WalkSpeed == sprint.speed, "running again once enough stamina is back")
+send(alice, "Sprint", false)
+Mock.advance(0.4)
+expect(aliceHumanoid.WalkSpeed == Config.WALK_SPEED, "letting go walks")
+Mock.advance(sprint.recover + sprint.rest)
+expect(alice:GetAttribute("Stamina") == 100, "the bar refills while walking")
+click("Power/RunButton")
+Mock.advance(0.5)
+expect(alice:GetAttribute("Running") == true, "the RUN button toggles running for touch screens")
+click("Power/RunButton")
+Mock.advance(0.5)
+expect(alice:GetAttribute("Running") == false and aliceHumanoid.WalkSpeed == Config.WALK_SPEED, "and toggles it off")
+-- In a puddle running is slowed like walking; with coffee running costs nothing.
+Mock.advance(sprint.recover)
+local coffeeMachine = nil
+for _, machinePart in named("VendingMachine") do
+	if machinePart:GetAttribute("Item") == "coffee" then
+		coffeeMachine = machinePart
+	end
+end
+Config.COFFEE_SECONDS = 3
+use(alice, coffeeMachine)
+standAt(games[1])
+send(alice, "Sprint", true)
+Mock.advance(1.5)
+expect(aliceHumanoid.WalkSpeed == Config.COFFEE_SPEED and alice:GetAttribute("Stamina") == 100, "with coffee, running costs no stamina: " .. tostring(alice:GetAttribute("Stamina")))
+send(alice, "Sprint", false)
+Mock.advance(2)
+Config.COFFEE_SECONDS = 25
+expect(aliceHumanoid.WalkSpeed == Config.WALK_SPEED, "back to a walk after the coffee")
 Config.MANAGER.catchRadius = 4.5
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))

@@ -256,6 +256,15 @@ local vending: { Vend } = {
 Config.Vending = vending
 Config.WALK_SPEED = 16 -- Roblox's default
 Config.COFFEE_SPEED = 20
+-- Sprinting (Chloe's notes assume it): hold Shift, or the RUN button, to run
+-- while stamina lasts. Coffee runs at the same speed without using stamina.
+Config.SPRINT = {
+	speed = 20,
+	seconds = 4, -- a full bar lasts this long
+	recover = 8, -- seconds to refill an empty bar
+	rest = 1, -- seconds after running before it starts to refill
+	again = 0.3, -- after running the bar empty, it must refill this far before running again
+}
 Config.COFFEE_SECONDS = 25
 Config.TOY_DELAY = 5 -- seconds before the toy goes off
 Config.SODA_SECONDS = 15

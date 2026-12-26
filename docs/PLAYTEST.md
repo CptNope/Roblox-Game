@@ -26,7 +26,7 @@ Use the test panel to skip the waiting.
 | # | Do this | It should |
 | --- | --- | --- |
 | 1 | Press "Open the doors now" | Fade, then you are in the mall atrium with a loyalty card on the right listing three puzzles |
-| 2 | Press F | Flashlight on and off, battery meter moves |
+| 2 | Press F, then hold Shift while walking | Flashlight on and off, battery meter moves. Shift runs, the stamina bar drains, and you slow down when it is empty |
 | 3 | Walk to the on-screen guide marker | Reach the place it names (register, security door, breaker...) |
 | 4 | Press E on anything with a prompt (some need holding) | Prompts appear when you are close, and do what they say |
 | 5 | Press "Call the Night Manager", then stand still | It walks to you, the screen reddens, it catches you, and the Lost & Found panel opens |

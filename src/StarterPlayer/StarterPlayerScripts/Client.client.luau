@@ -295,7 +295,7 @@ local function updateGuide()
 				if distance < best then
 					best = distance
 					target = pos
-					name = GUIDE_NAMES[kind] or "STAMP"
+					name = if kind == "arcade" and state:GetAttribute("ArcadeNeedsToken") == true then "ARCADE TOKENS" else GUIDE_NAMES[kind] or "STAMP"
 				end
 			end
 		end
@@ -333,7 +333,7 @@ tokensLabel.Name = "Tokens"
 revivesLabel.Name = "Revives"
 shopButton.Name = "ShopButton"
 
-local power = panel(gui, UDim2.fromOffset(260, 54), UDim2.new(0.5, 0, 1, -18), Vector2.new(0.5, 1), true)
+local power = panel(gui, UDim2.fromOffset(260, 86), UDim2.new(0.5, 0, 1, -18), Vector2.new(0.5, 1), true)
 local flashButton = button(power, UDim2.fromOffset(110, 34), UDim2.fromOffset(10, 10), "LIGHT  [F]", INK)
 power.Name = "Power"
 flashButton.Name = "FlashButton"
@@ -352,6 +352,41 @@ round(batteryFill, 4)
 batteryFill.Name = "BatteryFill"
 batteryFill.Parent = batteryBack
 text(power, UDim2.fromOffset(118, 16), UDim2.fromOffset(132, 7), "BATTERY", 11, DIM)
+-- Running: hold Shift, or the button (it toggles, for touch screens).
+local runButton = button(power, UDim2.fromOffset(110, 28), UDim2.fromOffset(10, 50), "RUN  [Shift]", INK)
+runButton.Name = "RunButton"
+runButton.TextSize = 13
+local staminaBack = Instance.new("Frame")
+staminaBack.Name = "StaminaBack"
+staminaBack.Size = UDim2.fromOffset(118, 10)
+staminaBack.Position = UDim2.fromOffset(132, 66)
+staminaBack.BackgroundColor3 = Color3.fromRGB(40, 40, 46)
+staminaBack.BorderSizePixel = 0
+round(staminaBack, 4)
+staminaBack.Parent = power
+local staminaFill = Instance.new("Frame")
+staminaFill.Size = UDim2.fromScale(1, 1)
+staminaFill.BackgroundColor3 = GOLD
+staminaFill.BorderSizePixel = 0
+round(staminaFill, 4)
+staminaFill.Name = "StaminaFill"
+staminaFill.Parent = staminaBack
+text(power, UDim2.fromOffset(118, 16), UDim2.fromOffset(132, 48), "STAMINA", 11, DIM)
+local wantRun = false
+local function setRun(on: boolean)
+	if wantRun ~= on then
+		wantRun = on
+		net:FireServer("Sprint", on)
+	end
+end
+runButton.MouseButton1Click:Connect(function()
+	setRun(not wantRun)
+end)
+UserInputService.InputEnded:Connect(function(input: InputObject)
+	if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.ButtonL3 then
+		setRun(false)
+	end
+end)
 
 -- Toasts
 local toasts = Instance.new("Frame")
@@ -1098,7 +1133,9 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
 	if processed then
 		return
 	end
-	if input.KeyCode == Enum.KeyCode.F or input.KeyCode == Enum.KeyCode.ButtonY then
+	if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.ButtonL3 then
+		setRun(true)
+	elseif input.KeyCode == Enum.KeyCode.F or input.KeyCode == Enum.KeyCode.ButtonY then
 		toggleFlash()
 	elseif input.KeyCode == Enum.KeyCode.B then
 		toggleShop(nil)
@@ -1257,6 +1294,15 @@ local function refresh()
 	batteryFill.Size = UDim2.fromScale(math.clamp(charge / 100, 0, 1), 1)
 	batteryFill.BackgroundColor3 = if charge < 25 then BAD else GOOD
 	flashButton.BackgroundColor3 = if attr(player, "FlashOn") == true then GOLD else INK
+	local breath = attr(player, "Stamina")
+	local breathLeft: number = if type(breath) == "number" then breath else 100
+	staminaFill.Size = UDim2.fromScale(math.clamp(breathLeft / 100, 0, 1), 1)
+	staminaFill.BackgroundColor3 = if breathLeft < 30 then BAD else GOLD
+	runButton.BackgroundColor3 = if attr(player, "Running") == true then GOLD else INK
+	-- Leaving the dream lets go of the run button.
+	if wantRun and attr(player, "Status") ~= "Active" then
+		setRun(false)
+	end
 
 	local lost = phase == "Dream" and status == "Lost"
 	lostPanel.Visible = lost

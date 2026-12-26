@@ -4,13 +4,13 @@ What "launch ready" means for this game, where it stands today, and everything
 to paste into Roblox on the day. Tick the gates in order; each one can send you
 back to fix something.
 
-## Where it stands (25 Dec 2026)
+## Where it stands (26 Dec 2026)
 
 | | Status |
 | --- | --- |
 | Game code | Complete for a first release |
 | Automated checks | Passing: strict type check against the Roblox API, bots playing full rounds in a simulated engine, place file opens in the Rojo file library |
-| Run in real Roblox | **Never.** Roblox Studio was not installed on the build machine. Nothing below gate 1 can start until it is |
+| Run in real Roblox | **Not yet.** There is now a Roblox account and Studio is installed and signed in, but the game has not been run in it. Nothing below gate 1 can start until it has |
 | Art | Plain blocks |
 | Sound | Placeholder built-in effects, unconfirmed; no ambience or music |
 | Store page, passes, products, badges | Not created (copy and prices are below) |
@@ -59,11 +59,16 @@ EVERMALL: Closing Time.)
 >
 > 🛒 1-6 players. Collect three stamps on your loyalty card and reach the EXIT
 > before closing time.
-> 🔦 The Night Manager is still on shift. It sees your flashlight. Hide in the
-> photo booths.
-> 🧩 Riddle shopping lists, door codes hidden on sale tags, ringing pay phones,
-> blown fuses, staff time clocks. Every dream draws a different three.
-> 🏬 The mall rearranges itself. The mannequins move when the lights flicker.
+> 🔦 The Night Manager is still on shift. It sees your flashlight. Run, or
+> hide in the photo booths.
+> 🧩 Seven puzzles, three per dream: riddle shopping lists, door codes on sale
+> tags, ringing pay phones, blown fuses, staff time clocks, parcels to return,
+> and an arcade with a claw machine that still works.
+> 🏬 The mall rearranges itself. The roof leaks. The mannequins move when the
+> lights flicker.
+> ⬇ Every escape takes the next dream one level deeper: darker, faster, with
+> restrooms, a hospital ward and a school hallway that should not be there.
+> 🗺 Collect staff memos and torn pieces of the dream map.
 > 🤝 Caught? Your team can claim you from Lost & Found.
 >
 > No two dreams have the same floor plan.
@@ -134,7 +139,11 @@ Answer for what is actually in the game:
 
 - Fear: yes, repeated scary moments (a pursuer, darkness, flickering lights,
   a caught screen). Not gory or graphic.
-- Violence, blood, crude humour, gambling, alcohol, romance: none.
+- Violence, blood, gambling, alcohol, romance: none. The arcade's claw machine
+  is a skill game played with free in-game tokens and gives no prize of value,
+  so it is not gambling and not a paid random item.
+- Crude humour: at most mild. Deeper levels have restrooms (stalls, toilets, a
+  spill on the floor); nothing is shown happening in them.
 - Paid random items: none. Everything in the shop says exactly what you get.
 - Flashing lights: yes (the lights stutter when the mall shifts).
 
