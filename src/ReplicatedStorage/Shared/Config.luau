@@ -180,11 +180,11 @@ Config.Codes = codes
 
 -- Badges. Create each in Creator Hub > Engagement > Badges and paste its ID.
 local badges: { [string]: number } = {
-	FirstDream = 0, -- entered the mall for the first time
-	FullCard = 0, -- was inside when the third stamp was collected
-	FirstEscape = 0, -- woke up
-	Sleepwalker = 0, -- woke up 10 times
-	Rescuer = 0, -- claimed someone from Lost & Found
+	FirstDream = 2968284675216640, -- entered the mall for the first time
+	FullCard = 1128313141418883, -- was inside when the third stamp was collected
+	FirstEscape = 1344018645959089, -- woke up
+	Sleepwalker = 1853322518055405, -- woke up 10 times
+	Rescuer = 992424473116811, -- claimed someone from Lost & Found
 	CustomerService = 0, -- was helped by the Night Manager
 	Basement = 0, -- woke up from level B2 or deeper
 	Archivist = 0, -- found every staff memo
@@ -278,13 +278,13 @@ export type Product = { id: number, name: string, revives: number, tokens: numbe
 -- Robux: game passes
 local passes: { [string]: Pass } = {
 	VIP = {
-		id = 0,
+		id = 2133548171,
 		name = "Lifetime Member",
 		desc = "2x Mall Tokens forever, gold title, Rose and Gold beams.",
 		suggestedRobux = 299,
 	},
 	LightSleeper = {
-		id = 0,
+		id = 2133916859,
 		name = "Light Sleeper",
 		desc = "One free wake-up in every dream.",
 		suggestedRobux = 199,
@@ -295,11 +295,11 @@ Config.Passes = passes
 
 -- Robux: developer products (can be bought again and again)
 local products: { [string]: Product } = {
-	Revive1 = { id = 0, name = "1 Wake-Up Token", revives = 1, tokens = 0, suggestedRobux = 25 },
-	Revive5 = { id = 0, name = "5 Wake-Up Tokens", revives = 5, tokens = 0, suggestedRobux = 99 },
-	Tokens250 = { id = 0, name = "250 Mall Tokens", revives = 0, tokens = 250, suggestedRobux = 49 },
-	Tokens1000 = { id = 0, name = "1,000 Mall Tokens", revives = 0, tokens = 1000, suggestedRobux = 149 },
-	Tokens3000 = { id = 0, name = "3,000 Mall Tokens", revives = 0, tokens = 3000, suggestedRobux = 399 },
+	Revive1 = { id = 3753135854, name = "1 Wake-Up Token", revives = 1, tokens = 0, suggestedRobux = 25 },
+	Revive5 = { id = 3753136180, name = "5 Wake-Up Tokens", revives = 5, tokens = 0, suggestedRobux = 99 },
+	Tokens250 = { id = 3753136513, name = "250 Mall Tokens", revives = 0, tokens = 250, suggestedRobux = 49 },
+	Tokens1000 = { id = 3753136798, name = "1,000 Mall Tokens", revives = 0, tokens = 1000, suggestedRobux = 149 },
+	Tokens3000 = { id = 3753137100, name = "3,000 Mall Tokens", revives = 0, tokens = 3000, suggestedRobux = 399 },
 }
 Config.Products = products
 Config.ProductOrder = { "Revive1", "Revive5", "Tokens250", "Tokens1000", "Tokens3000" }

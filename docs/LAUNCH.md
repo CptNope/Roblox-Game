@@ -11,13 +11,19 @@ back to fix something.
 | Game code | Complete for a first release |
 | Automated checks | Passing: strict type check against the Roblox API, bots playing full rounds in a simulated engine, place file opens in the Rojo file library |
 | Run in real Roblox | **Yes, briefly.** Jeremy ran it in Studio on 26 Dec (account CptNopeTech) and reported it "working pretty good". No detailed notes yet on look, sound or feel |
-| Ownership and revenue | Jeremy and Chloe split revenue 50/50. Not public yet. Plan: publish privately under CptNopeTech, create a Roblox group for the two of them (100 Robux), transfer the experience to it before going public (free, one-way), and set a 50/50 recurring split on the experience |
+| Ownership and revenue | Jeremy and Chloe split revenue 50/50. Not public yet. Plan: create a Roblox group for the two of them (100 Robux), transfer the experience to it before going public (free, one-way), and set a 50/50 recurring split on the experience. The account's email must be verified before Roblox allows a transfer |
+| Published | **Privately, 26 Dec**, under CptNopeTech. Experience ID 10795299187. Game access and audience are both Private |
 | Art | Plain blocks |
 | Sound | Placeholder built-in effects, unconfirmed; no ambience or music |
-| Store page, passes, products, badges | Not created (copy and prices are below) |
+| Passes and products | **Created 26 Dec**, on sale at the prices below, IDs in `Config.luau`. Managed pricing is off on all seven |
+| Badges | Five of nine created 26 Dec (IDs in `Config.luau`); the other four wait for the next free daily quota |
+| Store page | Description saved. Genre not set (it locks for 3 months; suggested Survival > Escape). No icon, thumbnails or content rating yet |
+| Purchases in the real engine | **Not tested.** The receipt and pass code is covered by the bot playthrough only. Needs a Studio run with the build that carries the IDs |
 
-So it is not launch ready yet. Gate 1 is passed; the next blocker is gate 3,
-publishing privately, which has to be done from Studio.
+So it is not launch ready yet. Gates 1 and 3 are passed. Still open before
+going public: republish the build with the IDs, test a purchase and a save in
+Studio, content rating, genre, icon and thumbnails, sound, and the group
+transfer for the 50/50 split.
 
 ## Gates
 
@@ -96,20 +102,20 @@ You receive 70% of the Robux spent on passes and developer products.
 
 ### Game passes
 
-| Config key | Name | Description | Price |
-| --- | --- | --- | --- |
-| `VIP` | Lifetime Member | Double Mall Tokens forever, a gold title over your head, and the Rose, Gold and Gilded cosmetics. | 299 R$ |
-| `LightSleeper` | Light Sleeper | The first time the Night Manager catches you in each dream, you wake straight back up in the atrium. | 199 R$ |
+| Config key | Name | Description | Price | ID |
+| --- | --- | --- | --- | --- |
+| `VIP` | Lifetime Member | Double Mall Tokens forever, a gold title over your head, and the Rose, Gold and Gilded cosmetics. | 299 R$ | 2133548171 |
+| `LightSleeper` | Light Sleeper | The first time the Night Manager catches you in each dream, you wake straight back up in the atrium. | 199 R$ | 2133916859 |
 
 ### Developer products
 
-| Config key | Name | Description | Price |
-| --- | --- | --- | --- |
-| `Revive1` | 1 Wake-Up Token | Get back up after the Night Manager catches you. | 25 R$ |
-| `Revive5` | 5 Wake-Up Tokens | Five wake-ups for the price of four. | 99 R$ |
-| `Tokens250` | 250 Mall Tokens | Spend on flashlight beams, titles, trails and the vending machines in the mall. | 49 R$ |
-| `Tokens1000` | 1,000 Mall Tokens | Best for a trail and a beam. | 149 R$ |
-| `Tokens3000` | 3,000 Mall Tokens | Everything in the shop, with change. | 399 R$ |
+| Config key | Name | Description | Price | ID |
+| --- | --- | --- | --- | --- |
+| `Revive1` | 1 Wake-Up Token | Get back up after the Night Manager catches you. | 25 R$ | 3753135854 |
+| `Revive5` | 5 Wake-Up Tokens | Five wake-ups for the price of four. | 99 R$ | 3753136180 |
+| `Tokens250` | 250 Mall Tokens | Spend on flashlight beams, titles, trails and the vending machines in the mall. | 49 R$ | 3753136513 |
+| `Tokens1000` | 1,000 Mall Tokens | Best for a trail and a beam. | 149 R$ | 3753136798 |
+| `Tokens3000` | 3,000 Mall Tokens | Everything in the shop, with change. | 399 R$ | 3753137100 |
 
 Prices are starting points, not research. Change them after a week of data.
 
@@ -119,17 +125,17 @@ Roblox allows five free badges per experience per 24 hours (GMT); more than
 that cost 100 Robux each. There are nine, so create five one day and four the
 next.
 
-| Config key | Name | Description |
-| --- | --- | --- |
-| `FirstDream` | Doors Open | Walked into the mall for the first time. |
-| `FullCard` | Full Card | Was inside when the third stamp was collected. |
-| `FirstEscape` | Woke Up | Reached the exit. |
-| `Sleepwalker` | Sleepwalker | Reached the exit ten times. |
-| `Rescuer` | Claimed | Collected a teammate from Lost & Found. |
-| `CustomerService` | Customer Service | Was helped by the Night Manager. |
-| `Basement` | Basement Level | Reached the exit on level B2 or deeper. |
-| `Archivist` | Read And Understood | Found every staff memo. |
-| `Cartographer` | Cartographer | Found every piece of the dream map. |
+| Config key | Name | Description | ID |
+| --- | --- | --- | --- |
+| `FirstDream` | Doors Open | Walked into the mall for the first time. | 2968284675216640 |
+| `FullCard` | Full Card | Was inside when the third stamp was collected. | 1128313141418883 |
+| `FirstEscape` | Woke Up | Reached the exit. | 1344018645959089 |
+| `Sleepwalker` | Sleepwalker | Reached the exit ten times. | 1853322518055405 |
+| `Rescuer` | Claimed | Collected a teammate from Lost & Found. | 992424473116811 |
+| `CustomerService` | Customer Service | Was helped by the Night Manager. | not created yet |
+| `Basement` | Basement Level | Reached the exit on level B2 or deeper. | not created yet |
+| `Archivist` | Read And Understood | Found every staff memo. | not created yet |
+| `Cartographer` | Cartographer | Found every piece of the dream map. | not created yet |
 
 ### Other settings
 

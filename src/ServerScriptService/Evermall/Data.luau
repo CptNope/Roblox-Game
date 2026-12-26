@@ -287,11 +287,12 @@ function Data.sync(player: Player)
 	end
 end
 
-function Data.save(player: Player)
+-- Returns true only when the profile reached the data store.
+function Data.save(player: Player): boolean
 	local profile = profiles[player]
 	local ds = store
 	if not profile or not ds or not loadedFromStore[player] then
-		return
+		return false
 	end
 	local ok, err = pcall(function()
 		ds:SetAsync("u_" .. tostring(player.UserId), profile)
@@ -305,6 +306,7 @@ function Data.save(player: Player)
 			scores:SetAsync(tostring(player.UserId), profile.escapes)
 		end)
 	end
+	return ok
 end
 
 -- Award a badge if its ID has been filled in. Roblox ignores repeats.
@@ -735,22 +737,30 @@ function Data.init()
 		if not player or not profile then
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
+		-- Granted is only reported once the purchase is in the data store. If
+		-- the save fails the player keeps what they bought for this session and
+		-- Roblox asks again later; the receipt list stops that paying twice.
 		local purchaseId = tostring(info.PurchaseId)
 		if table.find(profile.receipts, purchaseId) then
-			return Enum.ProductPurchaseDecision.PurchaseGranted
+			return if Data.save(player)
+				then Enum.ProductPurchaseDecision.PurchaseGranted
+				else Enum.ProductPurchaseDecision.NotProcessedYet
 		end
 		for key, product in Config.Products do
 			if product.id > 0 and product.id == info.ProductId then
 				profile.tokens += product.tokens
 				profile.revives += product.revives
-				Analytics.earned(player, product.tokens, profile.tokens, Enum.AnalyticsEconomyTransactionType.IAP.Name, key)
+				if product.tokens > 0 then
+					Analytics.earned(player, product.tokens, profile.tokens, Enum.AnalyticsEconomyTransactionType.IAP.Name, key)
+				end
 				table.insert(profile.receipts, purchaseId)
 				while #profile.receipts > 40 do
 					table.remove(profile.receipts, 1)
 				end
 				Data.sync(player)
-				Data.save(player)
-				return Enum.ProductPurchaseDecision.PurchaseGranted
+				return if Data.save(player)
+					then Enum.ProductPurchaseDecision.PurchaseGranted
+					else Enum.ProductPurchaseDecision.NotProcessedYet
 			end
 		end
 		return Enum.ProductPurchaseDecision.NotProcessedYet

@@ -42,6 +42,36 @@ local mainScript = child("Script", "Main", evermall)
 local clientScript = child("LocalScript", "Client", game:GetService("StarterPlayer"))
 
 local Config = require(shared.Config)
+
+-- The shipped Config carries the live pass, product and badge IDs. The
+-- playthrough starts from a blank store (every ID 0) so it can check both the
+-- unset behaviour and the IDs it sets itself. The live IDs are checked for
+-- shape first: every pass and product must have one, and no two may match.
+do
+	local seen: { [number]: string } = {}
+	local function claim(kind: string, key: string, id: number)
+		if id == 0 then
+			return
+		end
+		assert(id > 0 and id % 1 == 0 and id < 2 ^ 53, kind .. " " .. key .. " has a malformed ID")
+		assert(seen[id] == nil, kind .. " " .. key .. " shares an ID with " .. tostring(seen[id]))
+		seen[id] = kind .. " " .. key
+	end
+	for key, pass in Config.Passes do
+		assert(pass.id ~= 0, "pass " .. key .. " has no ID")
+		claim("pass", key, pass.id)
+		pass.id = 0
+	end
+	for key, product in Config.Products do
+		assert(product.id ~= 0, "product " .. key .. " has no ID")
+		claim("product", key, product.id)
+		product.id = 0
+	end
+	for key, id in Config.Badges do
+		claim("badge", key, id)
+		Config.Badges[key] = 0
+	end
+end
 local Layout = require(shared.Layout)
 local Mall = require(evermall.Mall)
 local Manager = require(evermall.Manager)
@@ -891,6 +921,57 @@ send(alice, "Equip", "beam_rose")
 expect(alice:GetAttribute("Beam") == "beam_ice", "pass-only cosmetics cannot be bought with tokens")
 send(alice, "Buy", "not_a_real_item")
 send(alice, "Product", "Revive1") -- id 0: must not error
+expect(#Mock.prompts == 0, "nothing is sent to Roblox for a pass or product with no ID")
+
+-- Robux purchases, with IDs set the way the live game has them.
+do
+	local market = game:GetService("MarketplaceService")
+	local Granted = Enum.ProductPurchaseDecision.PurchaseGranted
+	local NotYet = Enum.ProductPurchaseDecision.NotProcessedYet
+	Config.Products.Revive5.id = 9101
+	Config.Products.Tokens1000.id = 9102
+	Config.Passes.VIP.id = 9201
+	click("Side/Wallet/ShopButton")
+	expect(ui("Shop/Items/5 Wake-Up Tokens/Action").Text == "BUY", "a product with an ID is for sale in the shop")
+	expect(ui("Shop/Items/250 Mall Tokens/Action").Text == "SOON", "a product without one still says soon")
+	expect(ui("Shop/Items/Lifetime Member/Action").Text == "BUY", "a pass with an ID is for sale in the shop")
+	click("Shop/Items/5 Wake-Up Tokens/Action")
+	click("Shop/Items/Lifetime Member/Action")
+	expect(#Mock.prompts == 2, "buying in the shop opens Roblox's purchase prompts, got " .. #Mock.prompts)
+	local first, second = Mock.prompts[1], Mock.prompts[2]
+	expect(first ~= nil and first.kind == "product" and first.id == 9101 and first.player == alice, "the product prompt is for the right product and player")
+	expect(second ~= nil and second.kind == "pass" and second.id == 9201 and second.player == alice, "the pass prompt is for the right pass and player")
+
+	local tokens, revives = alice:GetAttribute("Tokens"), alice:GetAttribute("Revives")
+	local function receipt(productId, purchaseId, userId)
+		return market.ProcessReceipt({ PlayerId = userId or alice.UserId, ProductId = productId, PurchaseId = purchaseId })
+	end
+	expect(receipt(9101, "r-1") == Granted, "a paid receipt is granted")
+	expect(alice:GetAttribute("Revives") == revives + 5 and alice:GetAttribute("Tokens") == tokens, "five wake-up tokens arrive and nothing else changes")
+	expect(receipt(9101, "r-1") == Granted and alice:GetAttribute("Revives") == revives + 5, "the same receipt sent twice pays once")
+	expect(receipt(9102, "r-2") == Granted and alice:GetAttribute("Tokens") == tokens + 1000, "a token pack pays its exact amount, with no pass multiplier")
+	expect(receipt(4242, "r-3") == NotYet, "a receipt for an unknown product is not marked as granted")
+	expect(receipt(9101, "r-4", 123456789) == NotYet, "a receipt for a player who is not here is left for later")
+	expect(alice:GetAttribute("Revives") == revives + 5 and alice:GetAttribute("Tokens") == tokens + 1000, "refused receipts change nothing")
+	local saved = Mock.stores[Config.DATASTORE]
+	local record = saved and saved.data["u_" .. tostring(alice.UserId)]
+	expect(record ~= nil and record.revives == revives + 5 and record.tokens == tokens + 1000, "a purchase is saved straight away")
+
+	-- If the save fails, Roblox must be told to ask again, and asking again must not pay twice.
+	Mock.faults.saves = true
+	expect(receipt(9102, "r-5") == NotYet, "a purchase that could not be saved is not reported as granted")
+	Mock.faults.saves = false
+	expect(receipt(9102, "r-5") == Granted, "Roblox's retry of that receipt is granted once the save works")
+	expect(alice:GetAttribute("Tokens") == tokens + 2000, "the retried receipt paid exactly once")
+	record = saved and saved.data["u_" .. tostring(alice.UserId)]
+	expect(record ~= nil and record.tokens == tokens + 2000, "the retried purchase is saved")
+
+	game:GetService("UserInputService").InputBegan:Fire({ KeyCode = Enum.KeyCode.B }, false)
+	Mock.advance(0.25)
+	Config.Products.Revive5.id = 0
+	Config.Products.Tokens1000.id = 0
+	Config.Passes.VIP.id = 0
+end
 
 ------------------------------ Round 2: returns, then everyone lost -----------
 Config.FORCE_MODIFIER = "blackout"
@@ -1559,6 +1640,35 @@ Mock.advance(2)
 Config.COFFEE_SECONDS = 25
 expect(aliceHumanoid.WalkSpeed == Config.WALK_SPEED, "back to a walk after the coffee")
 Config.MANAGER.catchRadius = 4.5
+
+-- Game pass, last of all because owning one cannot be undone: it switches on
+-- for the buyer only and doubles what play pays.
+do
+	local market = game:GetService("MarketplaceService")
+	Config.Passes.VIP.id = 9201
+	local before = alice:GetAttribute("Tokens")
+	send(alice, "Debug", "tokens")
+	expect(alice:GetAttribute("Tokens") == before + 500, "without the pass a 500 token reward pays 500")
+	expect(alice:GetAttribute("VIP") ~= true, "nobody owns the pass before buying it")
+	market.PromptGamePassPurchaseFinished:Fire(alice, 9201, false)
+	Mock.advance(0.25)
+	expect(alice:GetAttribute("VIP") ~= true, "a cancelled pass prompt grants nothing")
+	market.PromptGamePassPurchaseFinished:Fire(alice, 4242, true)
+	Mock.advance(0.25)
+	expect(alice:GetAttribute("VIP") ~= true and alice:GetAttribute("LightSleeper") ~= true, "a purchase of some other pass grants nothing")
+	market.PromptGamePassPurchaseFinished:Fire(alice, 9201, true)
+	Mock.advance(0.25)
+	expect(alice:GetAttribute("VIP") == true and bob:GetAttribute("VIP") ~= true, "a bought pass switches on for the buyer only")
+	before = alice:GetAttribute("Tokens")
+	send(alice, "Debug", "tokens")
+	expect(alice:GetAttribute("Tokens") == before + 500 * Config.REWARD.vipMultiplier, "with the pass the same reward is doubled")
+	click("Side/Wallet/ShopButton")
+	expect(ui("Shop/Items/Lifetime Member/Action").Text == "OWNED", "the shop shows the pass as owned")
+	local promptsBefore = #Mock.prompts
+	send(alice, "Pass", "VIP")
+	expect(#Mock.prompts == promptsBefore, "an owned pass is not offered again")
+	Config.Passes.VIP.id = 0
+end
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))
 if #Mock.failures > 0 then

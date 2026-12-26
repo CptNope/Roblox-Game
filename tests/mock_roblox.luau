@@ -710,7 +710,11 @@ end
 function methods.GetAsync(self, key)
 	return self.data[key]
 end
+local faults = { saves = false }
 function methods.SetAsync(self, key, value)
+	if faults.saves then
+		error("DataStore request was throttled (test fault)")
+	end
 	self.data[key] = value
 end
 
@@ -760,8 +764,13 @@ service("MarketplaceService")
 function methods.UserOwnsGamePassAsync()
 	return false
 end
-function methods.PromptProductPurchase() end
-function methods.PromptGamePassPurchase() end
+local prompts = {}
+function methods.PromptProductPurchase(self, player, id)
+	table.insert(prompts, { kind = "product", player = player, id = id })
+end
+function methods.PromptGamePassPurchase(self, player, id)
+	table.insert(prompts, { kind = "pass", player = player, id = id })
+end
 service("RunService")
 -- Pretend only the .mp3 copies of the built-in sounds exist.
 service("ContentProvider")
@@ -860,7 +869,7 @@ end
 -------------------------------------------------------------------------------
 -- Driving the simulation
 -------------------------------------------------------------------------------
-local Mock = { failures = failures, fail = fail, sent = sent, solidAt = solidAt, newSignal = newSignal, stores = dataStores, badges = badges, groups = groups, analytics = analytics }
+local Mock = { failures = failures, fail = fail, sent = sent, solidAt = solidAt, newSignal = newSignal, stores = dataStores, badges = badges, groups = groups, analytics = analytics, prompts = prompts, faults = faults }
 -- Tests run as if in Roblox Studio unless they clear this.
 Mock.studio = true
 function methods.IsStudio()
