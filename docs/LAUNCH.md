@@ -10,12 +10,14 @@ back to fix something.
 | --- | --- |
 | Game code | Complete for a first release |
 | Automated checks | Passing: strict type check against the Roblox API, bots playing full rounds in a simulated engine, place file opens in the Rojo file library |
-| Run in real Roblox | **Not yet.** There is now a Roblox account and Studio is installed and signed in, but the game has not been run in it. Nothing below gate 1 can start until it has |
+| Run in real Roblox | **Yes, briefly.** Jeremy ran it in Studio on 26 Dec (account CptNopeTech) and reported it "working pretty good". No detailed notes yet on look, sound or feel |
+| Ownership and revenue | Jeremy and Chloe split revenue 50/50. Not public yet. Plan: publish privately under CptNopeTech, create a Roblox group for the two of them (100 Robux), transfer the experience to it before going public (free, one-way), and set a 50/50 recurring split on the experience |
 | Art | Plain blocks |
 | Sound | Placeholder built-in effects, unconfirmed; no ambience or music |
 | Store page, passes, products, badges | Not created (copy and prices are below) |
 
-So it is not launch ready yet. The honest blocker is gate 1.
+So it is not launch ready yet. Gate 1 is passed; the next blocker is gate 3,
+publishing privately, which has to be done from Studio.
 
 ## Gates
 
@@ -112,6 +114,10 @@ You receive 70% of the Robux spent on passes and developer products.
 Prices are starting points, not research. Change them after a week of data.
 
 ### Badges
+
+Roblox allows five free badges per experience per 24 hours (GMT); more than
+that cost 100 Robux each. There are nine, so create five one day and four the
+next.
 
 | Config key | Name | Description |
 | --- | --- | --- |
