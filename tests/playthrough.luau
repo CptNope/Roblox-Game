@@ -571,6 +571,12 @@ do
 	click("Side/Wallet/ShopButton")
 	Mock.advance(0.1)
 	expect(ui("Shop").Visible == false and ui("Guide").Visible == true, "and comes back when it closes")
+	expect(ui("Toasts").ZIndex > (ui("Shop").ZIndex or 1), "toasts are drawn above the shop")
+	for i = 1, 3 do
+		for _, line in string.split(ui("Side/Card/StampText" .. tostring(i)).Text, "\n") do
+			expect(#line <= 40, "loyalty card lines stay short enough to fit: '" .. line .. "'")
+		end
+	end
 end
 click("Power/FlashButton")
 expect(alice:GetAttribute("FlashOn") == true, "the HUD light button switches the flashlight on")

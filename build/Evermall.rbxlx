@@ -5774,6 +5774,12 @@ for i = 1, 3 do
 	stampBoxes[i] = box
 	stampTexts[i] = text(card, UDim2.new(1, -56, 0, 30), UDim2.fromOffset(44, y - 4), "", 13, INK)
 	stampTexts[i].Name = "StampText" .. tostring(i)
+	-- Two lines must always fit: a line that runs long shrinks instead of being cut off.
+	stampTexts[i].TextScaled = true
+	local fit = Instance.new("UITextSizeConstraint")
+	fit.MaxTextSize = 13
+	fit.MinTextSize = 9
+	fit.Parent = stampTexts[i]
 end
 local listTitle = text(card, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12, 142), "SHOPPING LIST", 14, PINK)
 listTitle.Name = "ListTitle"
@@ -5970,6 +5976,7 @@ toasts.Size = UDim2.fromOffset(560, 220)
 toasts.Position = UDim2.new(0.5, 0, 0, 110)
 toasts.AnchorPoint = Vector2.new(0.5, 0)
 toasts.BackgroundTransparency = 1
+toasts.ZIndex = 40 -- above the shop and other panels, below the fade
 toasts.Parent = gui
 do
 	local list = Instance.new("UIListLayout")
@@ -6794,23 +6801,23 @@ local function refresh()
 			elseif kind == "phones" then
 				local answered: number = if type(phones) == "number" then phones else 0
 				local where = if type(phoneHint) == "string" and phoneHint ~= "" then "Ringing near " .. phoneHint else "Wait for the next ring."
-				line = string.format("Phones: answer the ringing pay phone (%d of %d)\n%s", answered, Config.PHONES_TO_ANSWER, where)
+				line = string.format("Phones: answer the ringing one (%d of %d)\n%s", answered, Config.PHONES_TO_ANSWER, where)
 			elseif kind == "timeclock" then
 				local count: number = if type(punches) == "number" then punches else 0
 				local remaining = if type(punchEnds) == "number" and punchEnds > 0 then math.max(0, math.ceil(punchEnds - workspace:GetServerTimeNow())) else 0
-				local timer = if remaining > 0 then string.format("%d s left", remaining) else "The countdown starts at the first punch."
-				line = string.format("Time clocks: punch all 4 in one go (%d of 4)\n%s", count, timer)
+				local timer = if remaining > 0 then string.format("%d s left", remaining) else "The timer starts at the first punch."
+				line = string.format("Time clocks: punch all 4 (%d of 4)\n%s", count, timer)
 			elseif kind == "arcade" then
 				local beaten = attr(state, "Arcade")
 				local held = attr(player, "ArcadeTokens")
 				line = string.format(
-					"Arcade: beat all 3 cabinets (%d of 3)\nTokens: %d. Dispenser is in the corridors.",
+					"Arcade: beat all 3 cabinets (%d of 3)\nTokens: %d. Dispenser: in the corridors.",
 					if type(beaten) == "number" then beaten else 0,
 					if type(held) == "number" then held else 0
 				)
 			elseif kind == "returns" then
 				local back = attr(state, "Returns")
-				line = string.format("Returns: parcels to their stores (%d of 3)\nThe cart of parcels is in the atrium.", if type(back) == "number" then back else 0)
+				line = string.format("Returns: parcels to stores (%d of 3)\nThe parcel cart is in the atrium.", if type(back) == "number" then back else 0)
 			end
 			stampTexts[i].Text = line
 		end
