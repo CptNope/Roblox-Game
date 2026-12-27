@@ -16,6 +16,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local HudLayout = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("HudLayout"))
 local state = ReplicatedStorage:WaitForChild("GameState")
 local net = ReplicatedStorage:WaitForChild("Net") :: RemoteEvent
 
@@ -89,6 +90,16 @@ gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.DisplayOrder = 5
 gui.Parent = player:WaitForChild("PlayerGui")
+
+-- Everything the player sees sits on the stage. It normally fills the screen;
+-- the Studio phone preview shrinks it to a phone's size (see the test panel).
+local stage = Instance.new("Frame")
+stage.Name = "Stage"
+stage.Size = UDim2.fromScale(1, 1)
+stage.BackgroundTransparency = 1
+stage.BorderSizePixel = 0
+stage.Parent = gui
+local preview: { number }? = nil -- Studio phone preview: { width, height }
 
 local scales: { UIScale } = {}
 
@@ -165,12 +176,12 @@ tint.BackgroundColor3 = Color3.fromRGB(150, 0, 20)
 tint.BackgroundTransparency = 1
 tint.BorderSizePixel = 0
 tint.Active = false
-tint.Parent = gui
+tint.Parent = stage
 
 -------------------------------------------------------------------------------
 -- HUD
 -------------------------------------------------------------------------------
-local top = panel(gui, UDim2.fromOffset(340, 84), UDim2.new(0.5, 0, 0, 14), Vector2.new(0.5, 0), true)
+local top = panel(stage, UDim2.fromOffset(340, 84), UDim2.new(0.5, 0, 0, 14), Vector2.new(0.5, 0), true)
 top.Name = "Top"
 local phaseLabel = text(top, UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 6), "PARKING LOT", 14, DIM, Enum.TextXAlignment.Center)
 local clockLabel = text(top, UDim2.new(1, 0, 0, 34), UDim2.fromOffset(0, 27), "0:00", 30, INK, Enum.TextXAlignment.Center)
@@ -192,7 +203,7 @@ side.Size = UDim2.fromOffset(300, 430)
 side.Position = UDim2.new(1, -14, 0, 66)
 side.AnchorPoint = Vector2.new(1, 0)
 side.BackgroundTransparency = 1
-side.Parent = gui
+side.Parent = stage
 local sideScale = Instance.new("UIScale")
 sideScale.Parent = side
 table.insert(scales, sideScale)
@@ -237,6 +248,15 @@ local guideChoice: boolean? = nil -- nil until the player presses the button
 local guideButton = button(card, UDim2.fromOffset(96, 22), UDim2.new(1, -108, 0, 8), "GUIDE: ON", PALE)
 guideButton.Name = "GuideButton"
 guideButton.TextSize = 12
+-- On a phone the card starts folded to its three stamps; this unfolds the
+-- shopping list and the bonus line.
+local cardOpen = false
+local foldButton = button(card, UDim2.fromOffset(52, 22), UDim2.new(1, -166, 0, 8), "MORE", GOLD)
+foldButton.Name = "FoldButton"
+foldButton.TextSize = 12
+foldButton.Visible = false
+-- False while the card is folded: the shopping list and bonus line are hidden.
+local cardDetails = true
 local guideMarker = Instance.new("TextLabel")
 guideMarker.Name = "Guide"
 guideMarker.Size = UDim2.fromOffset(150, 40)
@@ -249,7 +269,7 @@ guideMarker.TextSize = 13
 guideMarker.Font = Enum.Font.GothamBold
 guideMarker.Visible = false
 round(guideMarker, 6)
-guideMarker.Parent = gui
+guideMarker.Parent = stage
 
 local GUIDE_NAMES: { [string]: string } = {
 	groceries = "REGISTER",
@@ -285,9 +305,14 @@ local function updateGuide()
 		guideMarker.Visible = false
 		return
 	end
+	if preview then
+		-- The marker follows the real screen, which the phone preview is not.
+		guideMarker.Visible = false
+		return
+	end
 	-- Not over a panel the player has opened.
 	for _, panelName in COVERING_PANELS do
-		local open = gui:FindFirstChild(panelName)
+		local open = stage:FindFirstChild(panelName)
 		if open and open:IsA("GuiObject") and open.Visible then
 			guideMarker.Visible = false
 			return
@@ -355,7 +380,7 @@ tokensLabel.Name = "Tokens"
 revivesLabel.Name = "Revives"
 shopButton.Name = "ShopButton"
 
-local power = panel(gui, UDim2.fromOffset(260, 86), UDim2.new(0.5, 0, 1, -18), Vector2.new(0.5, 1), true)
+local power = panel(stage, UDim2.fromOffset(260, 86), UDim2.new(0.5, 0, 1, -18), Vector2.new(0.5, 1), true)
 local flashButton = button(power, UDim2.fromOffset(110, 34), UDim2.fromOffset(10, 10), "LIGHT  [F]", INK)
 power.Name = "Power"
 flashButton.Name = "FlashButton"
@@ -373,7 +398,7 @@ batteryFill.BorderSizePixel = 0
 round(batteryFill, 4)
 batteryFill.Name = "BatteryFill"
 batteryFill.Parent = batteryBack
-text(power, UDim2.fromOffset(118, 16), UDim2.fromOffset(132, 7), "BATTERY", 11, DIM)
+local batteryLabel = text(power, UDim2.fromOffset(118, 16), UDim2.fromOffset(132, 7), "BATTERY", 11, DIM)
 -- Running: hold Shift, or the button (it toggles, for touch screens).
 local runButton = button(power, UDim2.fromOffset(110, 28), UDim2.fromOffset(10, 50), "RUN  [Shift]", INK)
 runButton.Name = "RunButton"
@@ -393,7 +418,7 @@ staminaFill.BorderSizePixel = 0
 round(staminaFill, 4)
 staminaFill.Name = "StaminaFill"
 staminaFill.Parent = staminaBack
-text(power, UDim2.fromOffset(118, 16), UDim2.fromOffset(132, 48), "STAMINA", 11, DIM)
+local staminaLabel = text(power, UDim2.fromOffset(118, 16), UDim2.fromOffset(132, 48), "STAMINA", 11, DIM)
 local wantRun = false
 local function setRun(on: boolean)
 	if wantRun ~= on then
@@ -402,6 +427,35 @@ local function setRun(on: boolean)
 	end
 end
 runButton.MouseButton1Click:Connect(function()
+	setRun(not wantRun)
+end)
+-- Touch screens: two round buttons beside Roblox's jump button, sized for a
+-- thumb. The small buttons in the power panel are hidden there.
+local function touchButton(name: string, label: string): TextButton
+	local b = Instance.new("TextButton")
+	b.Name = name
+	b.Text = label
+	b.TextSize = 13
+	b.Font = Enum.Font.GothamBold
+	b.TextColor3 = Color3.fromRGB(12, 12, 14)
+	b.BackgroundColor3 = INK
+	b.BackgroundTransparency = 0.15
+	b.BorderSizePixel = 0
+	b.AutoButtonColor = true
+	b.Visible = false
+	b.ZIndex = 30
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = b
+	b.Parent = stage
+	return b
+end
+local touchLight = touchButton("TouchLight", "LIGHT")
+local touchRun = touchButton("TouchRun", "RUN")
+touchLight.MouseButton1Click:Connect(function()
+	net:FireServer("Flash")
+end)
+touchRun.MouseButton1Click:Connect(function()
 	setRun(not wantRun)
 end)
 UserInputService.InputEnded:Connect(function(input: InputObject)
@@ -418,7 +472,7 @@ toasts.Position = UDim2.new(0.5, 0, 0, 110)
 toasts.AnchorPoint = Vector2.new(0.5, 0)
 toasts.BackgroundTransparency = 1
 toasts.ZIndex = 40 -- above the shop and other panels, below the fade
-toasts.Parent = gui
+toasts.Parent = stage
 do
 	local list = Instance.new("UIListLayout")
 	list.Padding = UDim.new(0, 6)
@@ -491,7 +545,7 @@ local function showToast(str: string, tone: string?)
 end
 
 -- Lost & Found panel
-local lostPanel = panel(gui, UDim2.fromOffset(440, 128), UDim2.new(0.5, 0, 1, -86), Vector2.new(0.5, 1), true)
+local lostPanel = panel(stage, UDim2.fromOffset(440, 128), UDim2.new(0.5, 0, 1, -86), Vector2.new(0.5, 1), true)
 lostPanel.Visible = false
 local lostText = text(lostPanel, UDim2.new(1, -24, 0, 62), UDim2.fromOffset(12, 8), "", 14, INK, Enum.TextXAlignment.Center)
 local reviveButton = button(lostPanel, UDim2.fromOffset(204, 34), UDim2.fromOffset(12, 82), "USE WAKE-UP TOKEN", GOOD)
@@ -524,7 +578,7 @@ moreButton.Name = "MoreButton"
 -------------------------------------------------------------------------------
 -- Shop
 -------------------------------------------------------------------------------
-local shop = panel(gui, UDim2.fromOffset(580, 460), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+local shop = panel(stage, UDim2.fromOffset(580, 460), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
 shop.Name = "Shop"
 shop.Visible = false
 shop.BackgroundTransparency = 0.04
@@ -741,7 +795,7 @@ end)
 -- one a cabinet runs; while one is open its sound covers the heartbeat.
 --   sweep and claw: a marker runs along a bar; stop it inside the target.
 --   react: a lamp turns green after a wait; press before it goes out, not before it comes on.
-local arcade = panel(gui, UDim2.fromOffset(340, 150), UDim2.new(0.5, 0, 1, -170), Vector2.new(0.5, 1), true)
+local arcade = panel(stage, UDim2.fromOffset(340, 150), UDim2.new(0.5, 0, 1, -170), Vector2.new(0.5, 1), true)
 arcade.Name = "Arcade"
 arcade.Visible = false
 local arcadeTitle = text(arcade, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "HIGH SCORE", 14, PINK, Enum.TextXAlignment.Center)
@@ -855,7 +909,7 @@ end
 
 -- The dream map (Chloe's idea): a three-by-three map that fills in as torn
 -- pieces are found. Config.MapPieces is in reading order.
-local dreamMap = panel(gui, UDim2.fromOffset(572, 404), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+local dreamMap = panel(stage, UDim2.fromOffset(572, 404), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
 dreamMap.Name = "Map"
 dreamMap.Visible = false
 dreamMap.BackgroundTransparency = 0.04
@@ -907,7 +961,7 @@ end
 mapButton.MouseButton1Click:Connect(toggleMap)
 player:GetAttributeChangedSignal("Maps"):Connect(refreshMap)
 
-local keypad = panel(gui, UDim2.fromOffset(250, 372), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+local keypad = panel(stage, UDim2.fromOffset(250, 372), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
 keypad.Name = "Keypad"
 keypad.Visible = false
 keypad.BackgroundTransparency = 0.04
@@ -966,7 +1020,7 @@ fade.BorderSizePixel = 0
 fade.ZIndex = 50
 fade.Active = false
 fade.Visible = false
-fade.Parent = gui
+fade.Parent = stage
 local fadeText = text(fade, UDim2.new(1, -80, 0, 80), UDim2.new(0, 40, 0.5, -40), "", 24, INK, Enum.TextXAlignment.Center)
 fadeText.ZIndex = 51
 fadeText.TextTransparency = 1
@@ -1262,7 +1316,7 @@ local function refresh()
 			end
 			stampTexts[i].Text = line
 		end
-		listTitle.Visible = hasGroceries
+		listTitle.Visible = hasGroceries and cardDetails
 		for i = 1, 3 do
 			local done = attr(state, "Stamp" .. tostring(i)) == true
 			stampBoxes[i].BackgroundColor3 = if done then GOOD else Color3.fromRGB(40, 40, 46)
@@ -1317,11 +1371,13 @@ local function refresh()
 	batteryFill.Size = UDim2.fromScale(math.clamp(charge / 100, 0, 1), 1)
 	batteryFill.BackgroundColor3 = if charge < 25 then BAD else GOOD
 	flashButton.BackgroundColor3 = if attr(player, "FlashOn") == true then GOLD else INK
+	touchLight.BackgroundColor3 = flashButton.BackgroundColor3
 	local breath = attr(player, "Stamina")
 	local breathLeft: number = if type(breath) == "number" then breath else 100
 	staminaFill.Size = UDim2.fromScale(math.clamp(breathLeft / 100, 0, 1), 1)
 	staminaFill.BackgroundColor3 = if breathLeft < 30 then BAD else GOLD
 	runButton.BackgroundColor3 = if attr(player, "Running") == true then GOLD else INK
+	touchRun.BackgroundColor3 = runButton.BackgroundColor3
 	-- Leaving the dream lets go of the run button.
 	if wantRun and attr(player, "Status") ~= "Active" then
 		setRun(false)
@@ -1340,14 +1396,120 @@ local function refresh()
 	end
 end
 
-local function rescale()
+-- Lays the HUD out for the screen it is on (see HudLayout). Cheap to call
+-- often: it only touches the panels when the screen, the input type or the
+-- card's fold state has changed.
+local appliedKey = ""
+local function onTouchScreen(): boolean
+	if preview then
+		return true
+	end
+	local preferred: any = nil
+	pcall(function()
+		preferred = (UserInputService :: any).PreferredInput
+	end)
+	if preferred ~= nil then
+		return tostring(preferred) == "Enum.PreferredInput.Touch"
+	end
+	return UserInputService.TouchEnabled == true and UserInputService.KeyboardEnabled ~= true
+end
+local function screenSize(): Vector2
+	if preview then
+		return Vector2.new(preview[1], preview[2])
+	end
+	-- The stage is the screen minus any notch; before it has been measured, the camera will do.
+	local measured: any = stage.AbsoluteSize
+	if typeof(measured) == "Vector2" and measured.X > 0 and measured.Y > 0 then
+		return measured
+	end
 	local camera = workspace.CurrentCamera
-	local height = if camera then camera.ViewportSize.Y else 720
-	local factor = math.clamp(height / 720, 0.55, 1.15)
+	return if camera then camera.ViewportSize else Vector2.new(1280, 720)
+end
+local function rect(inst: GuiObject, r: HudLayout.Rect)
+	inst.AnchorPoint = Vector2.zero
+	inst.Position = UDim2.fromOffset(math.floor(r.x + 0.5), math.floor(r.y + 0.5))
+	inst.Size = UDim2.fromOffset(math.floor(r.w + 0.5), math.floor(r.h + 0.5))
+end
+local function rescale()
+	local size = screenSize()
+	local touch = onTouchScreen()
+	local key = string.format("%d,%d,%s,%s", size.X, size.Y, tostring(touch), tostring(cardOpen))
+	if key == appliedKey then
+		return
+	end
+	appliedKey = key
+	local layout = HudLayout.compute(size.X, size.Y, touch, cardOpen)
+	local compact = layout.compact
 	for _, scale in scales do
-		scale.Scale = factor
+		scale.Scale = layout.factor
+	end
+	stage:SetAttribute("Layout", if compact then "phone" elseif touch then "tablet" else "desktop")
+
+	-- Clock, pop-up messages, Lost & Found.
+	top.Size = UDim2.fromOffset(layout.topWidth, HudLayout.TOP_HEIGHT)
+	top.Position = UDim2.fromOffset(math.floor(layout.top.x + layout.top.w / 2 + 0.5), HudLayout.TOP_Y)
+	toasts.Size = UDim2.fromOffset(math.floor(layout.toastWidth), 220)
+	toasts.Position = UDim2.fromOffset(math.floor(layout.toasts.x + layout.toasts.w / 2 + 0.5), math.floor(layout.toasts.y + 0.5))
+	lostPanel.Position = UDim2.new(0.5, 0, 1, -math.floor(layout.lostBottom + 0.5))
+
+	-- Right-hand column: wallet, then the loyalty card.
+	side.Position = UDim2.new(1, -HudLayout.SIDE_MARGIN, 0, layout.sideY)
+	side.Size = UDim2.fromOffset(HudLayout.SIDE_WIDTH, layout.walletHeight + HudLayout.CARD_GAP + layout.cardHeight)
+	wallet.Size = UDim2.new(1, 0, 0, layout.walletHeight)
+	tokensLabel.Position = UDim2.fromOffset(12, if compact then 4 else 8)
+	revivesLabel.Position = UDim2.fromOffset(12, if compact then 24 else 30)
+	revivesLabel.Size = UDim2.new(1, -24, 0, if compact then 16 else 20)
+	local buttonY = if compact then 42 else 56
+	local buttonHeight = if compact then 34 else 30
+	shopButton.Position = UDim2.fromOffset(12, buttonY)
+	shopButton.Size = UDim2.new(0.62, -16, 0, buttonHeight)
+	mapButton.Position = UDim2.new(0.62, 0, 0, buttonY)
+	mapButton.Size = UDim2.new(0.38, -12, 0, buttonHeight)
+	card.Position = UDim2.fromOffset(0, layout.walletHeight + HudLayout.CARD_GAP)
+	card.Size = UDim2.new(1, 0, 0, layout.cardHeight)
+	cardDetails = not compact or cardOpen
+	foldButton.Visible = compact
+	foldButton.Text = if cardOpen then "LESS" else "MORE"
+	listTitle.Position = UDim2.fromOffset(12, if compact then 136 else 142)
+	listLabel.Position = UDim2.fromOffset(12, if compact then 154 else 162)
+	listLabel.Size = UDim2.new(1, -24, 0, if compact then 52 else 96)
+	bonusLabel.Position = UDim2.fromOffset(12, if compact then 208 else 262)
+	bonusLabel.Size = UDim2.new(1, -24, 0, if compact then 34 else 52)
+	listLabel.Visible = cardDetails
+	bonusLabel.Visible = cardDetails
+	if not cardDetails then
+		listTitle.Visible = false
+	end
+
+	-- Flashlight and run: keys and small buttons with a mouse, thumb buttons on touch.
+	local barsX = if touch then 10 else 132
+	power.Size = UDim2.fromOffset(if touch then HudLayout.POWER_TOUCH.X else HudLayout.POWER.X, HudLayout.POWER.Y)
+	batteryLabel.Position = UDim2.fromOffset(barsX, 7)
+	batteryBack.Position = UDim2.fromOffset(barsX, 26)
+	staminaLabel.Position = UDim2.fromOffset(barsX, 48)
+	staminaBack.Position = UDim2.fromOffset(barsX, 66)
+	flashButton.Visible = not touch
+	runButton.Visible = not touch
+	shopButton.Text = if touch then "SHOP" else "SHOP  [B]"
+	mapButton.Text = if touch then "MAP" else "MAP  [M]"
+	touchLight.Visible = layout.light ~= nil
+	touchRun.Visible = layout.run ~= nil
+	if layout.light and layout.run then
+		rect(touchLight, layout.light)
+		rect(touchRun, layout.run)
 	end
 end
+foldButton.MouseButton1Click:Connect(function()
+	cardOpen = not cardOpen
+	rescale()
+end)
+-- The exit opening is announced on the folded part of the card, so unfold it.
+state:GetAttributeChangedSignal("ExitOpen"):Connect(function()
+	if state:GetAttribute("ExitOpen") == true and not cardOpen then
+		cardOpen = true
+		rescale()
+	end
+end)
 
 -- Studio test panel: only shown when the server says it is running in Roblox
 -- Studio, and the server ignores these messages anywhere else.
@@ -1363,7 +1525,7 @@ local TEST_TOOLS = {
 	{ "modifier", "Next dream: next modifier" },
 	{ "puzzles", "Next dream: next puzzle set" },
 }
-local testPanel = panel(gui, UDim2.fromOffset(190, 30 + #TEST_TOOLS * 26), UDim2.new(0, 14, 0.5, 0), Vector2.new(0, 0.5), false)
+local testPanel = panel(gui, UDim2.fromOffset(190, 30 + (#TEST_TOOLS + 1) * 26), UDim2.new(0, 14, 0.5, 0), Vector2.new(0, 0.5), false)
 testPanel.Name = "Test"
 text(testPanel, UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 5), "STUDIO TEST TOOLS", 12, GOLD)
 for i, tool in TEST_TOOLS do
@@ -1374,6 +1536,75 @@ for i, tool in TEST_TOOLS do
 		net:FireServer("Debug", tool[1])
 	end)
 end
+-- Phone preview (this screen only): shrinks the HUD to a phone's size and
+-- switches it to the touch layout, with outlines where Roblox draws its own
+-- touch controls. The 3D view behind stays full size. Press again for the next
+-- size; after the last one it goes back to normal.
+local PREVIEWS: { { any } } = {
+	{ 844, 390, "phone 844 x 390" },
+	{ 667, 375, "phone 667 x 375" },
+	{ 640, 360, "phone 640 x 360" },
+	{ 1180, 820, "tablet 1180 x 820" },
+}
+local previewIndex = 0
+local previewButton = button(testPanel, UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 2 + (#TEST_TOOLS + 1) * 26), "Preview: phone layout", GOLD)
+previewButton.Name = "phone"
+previewButton.TextSize = 12
+local previewEdge = Instance.new("UIStroke")
+previewEdge.Thickness = 2
+previewEdge.Color = GOLD
+previewEdge.Enabled = false
+previewEdge.Parent = stage
+local function previewMark(r: HudLayout.Rect, label: string)
+	local mark = Instance.new("TextLabel")
+	mark.Name = "PreviewMark"
+	mark.Text = label
+	mark.TextSize = 10
+	mark.Font = Enum.Font.GothamBold
+	mark.TextColor3 = GOLD
+	mark.BackgroundColor3 = GOLD
+	mark.BackgroundTransparency = 0.85
+	mark.BorderSizePixel = 0
+	mark.ZIndex = 45
+	mark.Active = false
+	mark.Position = UDim2.fromOffset(math.floor(r.x), math.floor(r.y))
+	mark.Size = UDim2.fromOffset(math.floor(r.w), math.floor(r.h))
+	mark.Parent = stage
+end
+previewButton.MouseButton1Click:Connect(function()
+	previewIndex = (previewIndex + 1) % (#PREVIEWS + 1)
+	for _, old in stage:GetChildren() do
+		if old.Name == "PreviewMark" then
+			old:Destroy()
+		end
+	end
+	local chosen = PREVIEWS[previewIndex]
+	if chosen then
+		local width, height = chosen[1] :: number, chosen[2] :: number
+		preview = { width, height }
+		stage.AnchorPoint = Vector2.new(0.5, 0.5)
+		stage.Position = UDim2.fromScale(0.5, 0.5)
+		stage.Size = UDim2.fromOffset(width, height)
+		stage.ClipsDescendants = true
+		previewEdge.Enabled = true
+		previewButton.Text = "Preview: " .. tostring(chosen[3])
+		local layout = HudLayout.compute(width, height, true, false)
+		if layout.jump then
+			previewMark(layout.jump, "JUMP")
+		end
+		previewMark(layout.roblox, "ROBLOX MENU")
+		previewMark({ x = 0, y = height / 3, w = width * 0.4, h = height * 2 / 3 }, "MOVE (thumb)")
+	else
+		preview = nil
+		stage.AnchorPoint = Vector2.zero
+		stage.Position = UDim2.fromScale(0, 0)
+		stage.Size = UDim2.fromScale(1, 1)
+		stage.ClipsDescendants = false
+		previewEdge.Enabled = false
+		previewButton.Text = "Preview: phone layout"
+	end
+	rescale()
+end)
 local function showTestPanel()
 	testPanel.Visible = state:GetAttribute("Studio") == true
 end

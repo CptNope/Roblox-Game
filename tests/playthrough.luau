@@ -34,6 +34,7 @@ end
 local shared = child("Folder", "Shared", ReplicatedStorage)
 child("ModuleScript", "Config", shared)
 child("ModuleScript", "Layout", shared)
+child("ModuleScript", "HudLayout", shared)
 local evermall = child("Folder", "Evermall", ServerScriptService)
 for _, name in { "Analytics", "Build", "Data", "Lobby", "Mall", "Manager" } do
 	child("ModuleScript", name, evermall)
@@ -77,6 +78,80 @@ local Mall = require(evermall.Mall)
 local Manager = require(evermall.Manager)
 
 local CELL = Layout.CELL
+
+-------------------------------------------------------------------------------
+-- Part 0: the HUD layout, on every kind of screen
+-------------------------------------------------------------------------------
+do
+	local HudLayout = require(shared.HudLayout)
+	local function inside(r, w, h)
+		return r.x >= 0 and r.y >= 0 and r.x + r.w <= w + 0.01 and r.y + r.h <= h + 0.01
+	end
+	local function clear(label, name1, a, name2, b)
+		expect(not HudLayout.overlaps(a, b), string.format("%s: %s is clear of %s", label, name1, name2))
+	end
+	local phones = { { 844, 390 }, { 932, 430 }, { 800, 360 }, { 667, 375 }, { 640, 360 } }
+	local tablets = { { 1180, 820 }, { 1024, 768 } }
+	local desktops = { { 1280, 720 }, { 1920, 1080 }, { 1024, 600 }, { 2560, 1440 } }
+	local function common(label, w, h, r)
+		for _, name in { "top", "side", "sideOpen", "toasts", "power", "lost" } do
+			expect(inside(r[name], w, h), label .. ": " .. name .. " is on the screen")
+		end
+		clear(label, "clock", r.top, "the right-hand column", r.side)
+		clear(label, "messages", r.toasts, "the right-hand column", r.side)
+		clear(label, "messages", r.toasts, "the clock", r.top)
+		clear(label, "Lost & Found", r.lost, "the power panel", r.power)
+		for name, size in HudLayout.MODALS do
+			expect(size.X * r.factor <= w and size.Y * r.factor <= h, label .. ": the " .. name .. " panel fits")
+		end
+	end
+	for _, size in phones do
+		local w, h = size[1], size[2]
+		local label = string.format("phone %dx%d", w, h)
+		local r = HudLayout.compute(w, h, true, false)
+		expect(r.compact and r.touch, label .. " gets the phone layout")
+		expect(13 * r.factor >= 9.9, label .. string.format(": body text is at least 10 px (%.1f)", 13 * r.factor))
+		common(label, w, h, r)
+		expect(r.light ~= nil and r.run ~= nil and r.jump ~= nil, label .. ": has thumb buttons")
+		expect(r.light.w >= 60 and r.run.w >= 60, label .. ": thumb buttons are thumb sized")
+		expect(inside(r.light, w, h) and inside(r.run, w, h), label .. ": thumb buttons are on the screen")
+		clear(label, "LIGHT", r.light, "RUN", r.run)
+		clear(label, "RUN", r.run, "jump", r.jump)
+		clear(label, "the clock", r.top, "Roblox's menu buttons", r.roblox)
+		clear(label, "the power panel", r.power, "LIGHT", r.light)
+		clear(label, "Lost & Found", r.lost, "LIGHT", r.light)
+		clear(label, "Lost & Found", r.lost, "RUN", r.run)
+		-- Folded or unfolded, the card never covers a control.
+		for _, column in { r.side, r.sideOpen } do
+			clear(label, "the loyalty card", column, "LIGHT", r.light)
+			clear(label, "the loyalty card", column, "RUN", r.run)
+			clear(label, "the loyalty card", column, "jump", r.jump)
+		end
+		local opened = HudLayout.compute(w, h, true, true)
+		expect(opened.cardHeight > r.cardHeight and opened.side.h == r.sideOpen.h, label .. ": unfolding the card makes it taller")
+	end
+	for _, size in tablets do
+		local w, h = size[1], size[2]
+		local label = string.format("tablet %dx%d", w, h)
+		local r = HudLayout.compute(w, h, true, false)
+		expect(not r.compact and r.touch and r.cardHeight == HudLayout.CARD_HEIGHT, label .. " gets the full card and thumb buttons")
+		common(label, w, h, r)
+		clear(label, "the loyalty card", r.side, "LIGHT", r.light)
+		clear(label, "the loyalty card", r.side, "jump", r.jump)
+		clear(label, "RUN", r.run, "jump", r.jump)
+		clear(label, "the power panel", r.power, "LIGHT", r.light)
+		clear(label, "Lost & Found", r.lost, "LIGHT", r.light)
+	end
+	for _, size in desktops do
+		local w, h = size[1], size[2]
+		local label = string.format("desktop %dx%d", w, h)
+		local r = HudLayout.compute(w, h, false, false)
+		expect(not r.compact and r.light == nil and r.run == nil and r.jump == nil, label .. " has no thumb buttons")
+		common(label, w, h, r)
+	end
+	local hd = HudLayout.compute(1280, 720, false, false)
+	expect(hd.factor == 1 and hd.sideY == 66 and hd.topWidth == 340 and hd.top.x == 470 and hd.toastWidth == 560, "a 720p desktop keeps the original layout")
+end
 
 -------------------------------------------------------------------------------
 -- Part 1: geometry, over many seeds
@@ -468,10 +543,12 @@ child("PlayerGui", "PlayerGui", alice)
 task.spawn(modules.Client, clientScript)
 local hud = alice.PlayerGui:FindFirstChild("EvermallHUD")
 expect(hud ~= nil, "client builds its HUD")
+-- The HUD's panels live on the Stage frame; the Studio test panel sits beside it.
 local function ui(path)
-	local node = hud
-	for _, name in string.split(path, "/") do
-		node = node and node:FindFirstChild(name)
+	local names = string.split(path, "/")
+	local node = hud:FindFirstChild(names[1]) or hud:FindFirstChild("Stage"):FindFirstChild(names[1])
+	for i = 2, #names do
+		node = node and node:FindFirstChild(names[i])
 	end
 	return node
 end
@@ -572,6 +649,49 @@ do
 	Mock.advance(0.1)
 	expect(ui("Shop").Visible == false and ui("Guide").Visible == true, "and comes back when it closes")
 	expect(ui("Toasts").ZIndex > (ui("Shop").ZIndex or 1), "toasts are drawn above the shop")
+	-- Studio's phone preview switches the HUD to the touch layout and back.
+	expect(ui("Stage"):GetAttribute("Layout") == "desktop" and ui("Power/FlashButton").Visible ~= false, "with a keyboard the HUD uses the desktop layout")
+	expect(ui("TouchLight").Visible == false and ui("Side/Card/FoldButton").Visible == false, "and shows no thumb buttons or fold button")
+	local fullCard = ui("Side/Card").Size.Y.Offset
+	click("Test/phone")
+	local stageFrame = ui("Stage")
+	expect(stageFrame:GetAttribute("Layout") == "phone" and stageFrame.Size.X.Offset == 844 and stageFrame.Size.Y.Offset == 390, "the phone preview shrinks the HUD to a phone screen")
+	expect(ui("TouchLight").Visible == true and ui("TouchRun").Visible == true, "the phone layout has thumb buttons for the light and running")
+	expect(ui("Power/FlashButton").Visible == false and ui("Power/RunButton").Visible == false, "and hides the small keyboard-labelled ones")
+	expect(ui("TouchRun").Position.X.Offset + ui("TouchRun").Size.X.Offset <= 844 - 95, "the run button sits left of Roblox's jump button")
+	expect(ui("Side/Wallet/ShopButton").Text == "SHOP" and ui("Side/Wallet/MapButton").Text == "MAP", "button labels drop their keyboard hints")
+	local folded = ui("Side/Card").Size.Y.Offset
+	expect(folded < fullCard and ui("Side/Card/List").Visible == false and ui("Side/Card/Bonus").Visible == false, "the loyalty card starts folded to its three stamps")
+	expect(ui("Side/Card/FoldButton").Visible == true and ui("Side/Card/FoldButton").Text == "MORE", "with a MORE button")
+	click("Side/Card/FoldButton")
+	expect(ui("Side/Card").Size.Y.Offset > folded and ui("Side/Card/List").Visible == true and ui("Side/Card/FoldButton").Text == "LESS", "MORE unfolds the shopping list and bonus")
+	click("Side/Card/FoldButton")
+	expect(ui("Side/Card").Size.Y.Offset == folded, "LESS folds it again")
+	local lit = alice:GetAttribute("FlashOn")
+	click("TouchLight")
+	expect(alice:GetAttribute("FlashOn") ~= lit, "the LIGHT thumb button toggles the flashlight")
+	click("TouchLight")
+	expect(alice:GetAttribute("FlashOn") == lit, "and toggles it back")
+	click("TouchRun")
+	Mock.advance(0.5)
+	expect(alice:GetAttribute("Running") == true, "the RUN thumb button starts a run")
+	click("TouchRun")
+	Mock.advance(0.5)
+	expect(alice:GetAttribute("Running") == false, "and stops it")
+	local marks = 0
+	for _, child in stageFrame:GetChildren() do
+		if child.Name == "PreviewMark" then
+			marks += 1
+		end
+	end
+	expect(marks == 3, "the preview outlines Roblox's own touch controls, got " .. marks)
+	click("Test/phone")
+	click("Test/phone")
+	click("Test/phone")
+	expect(stageFrame:GetAttribute("Layout") == "tablet" and ui("Side/Card").Size.Y.Offset == fullCard and ui("TouchLight").Visible == true, "the tablet preview keeps the full card and the thumb buttons")
+	click("Test/phone")
+	expect(stageFrame:GetAttribute("Layout") == "desktop" and stageFrame.Size.X.Scale == 1 and ui("TouchLight").Visible == false and ui("Power/FlashButton").Visible == true, "one more press puts the HUD back to normal")
+	expect(ui("Side/Card").Size.Y.Offset == fullCard and ui("Side/Card/List").Visible == true, "with the full card")
 	for i = 1, 3 do
 		for _, line in string.split(ui("Side/Card/StampText" .. tostring(i)).Text, "\n") do
 			expect(#line <= 40, "loyalty card lines stay short enough to fit: '" .. line .. "'")

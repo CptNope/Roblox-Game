@@ -16,6 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODULES = {
     "Config": "src/ReplicatedStorage/Shared/Config.luau",
     "Layout": "src/ReplicatedStorage/Shared/Layout.luau",
+    "HudLayout": "src/ReplicatedStorage/Shared/HudLayout.luau",
     "Build": "src/ServerScriptService/Evermall/Build.luau",
     "Analytics": "src/ServerScriptService/Evermall/Analytics.luau",
     "Data": "src/ServerScriptService/Evermall/Data.luau",
