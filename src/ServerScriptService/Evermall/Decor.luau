@@ -69,7 +69,9 @@ local function poster(folder: Instance, spot: Wall, sign: Config.Sign, upsideDow
 		text = string.rep(line .. "\n", 3) .. line
 	end
 	for _, face in if spot.hung then { Enum.NormalId.Front, Enum.NormalId.Back } else { Enum.NormalId.Front } do
-		local label = Build.label(board, face, text, style.ink, nil)
+		-- The board's colour sits behind the text as part of the sign, so a pale
+		-- sign with dark lettering still reads in a corridor with its lamp out.
+		local label = Build.label(board, face, text, style.ink, style.board)
 		label.Font = style.font
 	end
 	if spot.hung then
@@ -230,7 +232,7 @@ function Decor.dress(folder: Instance, layout: Layout.MallLayout, seed: number, 
 				dust.Lifetime = NumberRange.new(7, 11)
 				dust.Speed = NumberRange.new(0.5, 1.1)
 				dust.SpreadAngle = Vector2.new(25, 25)
-				dust.Size = NumberSequence.new(0.16)
+				dust.Size = NumberSequence.new(0.07) -- specks: any bigger and they read as snow
 				dust.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.2, 0.55), NumberSequenceKeypoint.new(0.8, 0.6), NumberSequenceKeypoint.new(1, 1) })
 				dust.Color = ColorSequence.new(Color3.fromRGB(255, 244, 225))
 				dust.LightEmission = 0.35

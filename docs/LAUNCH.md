@@ -20,7 +20,7 @@ back to fix something.
 | Sound | Placeholder built-in effects, unconfirmed; no ambience or music |
 | Passes and products | **Created 26 Dec**, on sale at the prices below, IDs in `Config.luau`. Managed pricing is off on all seven |
 | Badges | All nine created (five on 26 Dec, four after the quota reset at midnight GMT); IDs in `Config.luau` |
-| Store page | Description saved. Genre set to Survival > Escape on 26 Dec (Roblox shows it locked until 25 Jan 2027). Studio access to API services is on. No icon, thumbnails or content rating yet |
+| Store page | Description saved. Genre set to Survival > Escape on 26 Dec (Roblox shows it locked until 25 Jan 2027). Studio access to API services is on. **Icon (512x512) and three thumbnails (1920x1080) made 26 Dec from Studio captures, in `store/`; not uploaded yet.** No content rating yet |
 | Purchases and saves in the real engine | **Partly tested 26 Dec on a live private server:** the shop offers the Robux items, BUY opens Roblox's purchase prompt for the right item and price, and tokens and wake-ups survive leaving and rejoining. A purchase carried through to the end is still untested (free in Studio, real Robux on a live server) |
 
 So it is not launch ready yet. Gates 1 and 3 are passed. Still open before
