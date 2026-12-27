@@ -12,7 +12,9 @@ back to fix something.
 | Automated checks | Passing: strict type check against the Roblox API, bots playing full rounds in a simulated engine, place file opens in the Rojo file library |
 | Run in real Roblox | **Yes, briefly.** Jeremy ran it in Studio on 26 Dec (account CptNopeTech) and reported it "working pretty good". No detailed notes yet on look, sound or feel |
 | Ownership and revenue | Jeremy and Chloe split revenue 50/50. Not public yet. Plan: create a Roblox group for the two of them (100 Robux), transfer the experience to it before going public (free, one-way), and set a 50/50 recurring split on the experience. The account's email must be verified before Roblox allows a transfer |
-| Published | **Privately, 26 Dec**, under CptNopeTech. Experience ID 10795299187. Game access and audience are both Private |
+| Published | **Privately, 26 Dec**, under CptNopeTech. Experience ID 10795299187, place ID 131149127876863. Game access and audience are both Private. The place on Roblox carries the build with all nine badge IDs and the HUD fixes (checked in Studio at 9:20 PM) |
+| Account | Roblox locked the account for "suspicious activity" on the evening of 26 Dec, after automated work in the browser (Creator Hub forms and a browser playtest). Jeremy unlocked it with the human check. Do playtests through Studio's built-in MCP server, not the browser, and keep Creator Hub automation to a minimum |
+| Studio MCP | Connected to Claude Desktop 26 Dec. Opening a place through it leaves Studio without its Save and Publish menus, so only use it on a place Jeremy opened himself |
 | Art | Plain blocks |
 | Sound | Placeholder built-in effects, unconfirmed; no ambience or music |
 | Passes and products | **Created 26 Dec**, on sale at the prices below, IDs in `Config.luau`. Managed pricing is off on all seven |
