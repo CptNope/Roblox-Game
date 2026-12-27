@@ -1991,7 +1991,8 @@ RunService.RenderStepped:Connect(function(dt: number)
 	end
 	local heartbeat = sounds.Heartbeat
 	if heartbeat then
-		heartbeat.Volume = heard
+		heartbeat.Volume = heard * Config.SOUND.heartbeatVolume
+		heartbeat.PlaybackSpeed = 0.85 + 0.45 * heard -- the pulse quickens as he gets closer
 		if heard > 0.05 and not heartbeat.IsPlaying then
 			heartbeat:Play()
 		elseif heard <= 0.05 and heartbeat.IsPlaying then

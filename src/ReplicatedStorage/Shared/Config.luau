@@ -367,12 +367,13 @@ local sounds: { [string]: number } = {
 	Shift = 0, -- lights flicker, shutters move
 	Stamp = 0, -- objective complete
 	Caught = 9047014318, -- "Beautiful Horror - Stinger 1", APM Music
-	Heartbeat = 0, -- loops while the Night Manager is near
+	Heartbeat = 9043365727, -- "HEARTBEAT 01 96BPM", APM Music: loops while the Night Manager is near, faster as he closes in
 }
 Config.Sounds = sounds
 -- How loud, and how the mall's music carries. All of it is by ear: change freely.
 Config.SOUND = {
 	ambienceVolume = 0.2,
+	heartbeatVolume = 0.9, -- at its loudest, with the Night Manager on top of you
 	muzakVolume = 0.4,
 	muzakSpeed = 0.86, -- a little slow and flat, like a tape that has played too long
 	muzakNear = 18, -- studs from the atrium sign at full volume

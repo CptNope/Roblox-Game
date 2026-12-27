@@ -18,7 +18,7 @@ back to fix something.
 | Phones and tablets | **Layout done and checked in Studio's HUD preview 26 Dec** (phone sizes 844x390, 667x375, 640x360): thumb buttons for the light and running beside jump, a loyalty card that folds to its three stamps, panels sized to fit. **Not yet tried on a real phone**: touch feel, the notch, and frame rate with the mall's lighting are unknown |
 | Art | **Visual pass 26 Dec, seen in Studio.** Still built from blocks, now dressed: violet dark and fog instead of black, pale ceilings with beams, floor inlays, wall trim and teal cove lights, each store with a lit sign, lit windows with stock and a door mat in its own colour, strange signs on the walls and hung from beams (Chloe's idea; 5 on the ground floor, 3 more per level down), a scrolling ticker, a slowly turning atrium sign, failing ceiling tubes, dust under the lamps, the Night Manager's glowing eyes and smile on a face in shadow, and neon plus a lit canopy on the mall's front. All values are in `Config.LOOK`. On touch screens the ceiling lights cast no shadows and the dust is off. **Frame rate on a real phone not measured** |
 | Chloe's ideas | In the game: arcade puzzle, Dream Soda, her product names, flash floods, restrooms, hospital and school wings, dream map pieces, coins, strange signs, and as of 26 Dec the jump-scare button (60 Mall Tokens each; 45 s cooldown; nobody scared twice inside 90 s; anyone can switch scares off for themselves and then nothing is spent), an overgrown airport gate from level B3 down, and the dream map as a hand-drawn sheet the character holds up. Left out: one product name; a second one is held back |
-| Sound | **First pass 26 Dec, not yet listened to by a person.** Tube hum as ambience ("Light Bulb Buzz 2 (SFX)", Pro Sound Effects), slowed bossa nova from the atrium sign that fades with distance ("Prima Bossa Nova", APM Music), and a stinger when caught ("Beautiful Horror - Stinger 1", APM Music): all free Creator Store audio from the libraries Roblox licenses for experiences, all confirmed to load in Studio. Stamp, mall-shift and heartbeat still use built-in effects. Levels are in `Config.SOUND` |
+| Sound | **First pass 26 Dec, not yet listened to by a person.** Tube hum as ambience ("Light Bulb Buzz 2 (SFX)", Pro Sound Effects), slowed bossa nova from the atrium sign that fades with distance ("Prima Bossa Nova", APM Music), and a stinger when caught ("Beautiful Horror - Stinger 1", APM Music): all free Creator Store audio from the libraries Roblox licenses for experiences, all confirmed to load in Studio. A looping heartbeat ("HEARTBEAT 01 96BPM", APM Music) replaces the built-in thump and quickens as the Night Manager closes in. Stamp and mall-shift still use built-in effects: nothing better turned up in the licensed libraries. Levels are in `Config.SOUND` |
 | Passes and products | **Created 26 Dec**, on sale at the prices below, IDs in `Config.luau`. Managed pricing is off on all seven |
 | Badges | All nine created (five on 26 Dec, four after the quota reset at midnight GMT); IDs in `Config.luau` |
 | Store page | Description saved. Genre set to Survival > Escape on 26 Dec (Roblox shows it locked until 25 Jan 2027). Studio access to API services is on. **Icon and three thumbnails uploaded 26 Dec** (made from Studio captures, copies in `store/`; one thumbnail was still in Roblox's review queue that night). The separate Home Page thumbnail slot is empty. No content rating yet |
@@ -196,6 +196,40 @@ Expect Mild or Moderate. Which one decides whether the youngest group (Kids,
 Night Manager's chase can be made shorter. Do not understate the fear to get a
 lower label: Roblox reviews the answers and can pull the rating.
 
+## Who can play, and what it takes (checked 26 Dec 2026)
+
+Roblox now releases new games in two stages. This decides the launch plan.
+
+**Stage 1: players aged 16 and over.** Free. Needs:
+
+- an account in good standing and at least 2 days old;
+- an age check on the owner's account (face estimate or government ID);
+- the age-restricted content question answered (above).
+
+If EVERMALL is owned by the group by then, it is the group's owner (Jeremy)
+who has to meet these.
+
+**Stage 2: under-16s (Roblox Select, 9 to 15, and Roblox Kids, 5 to 8).** Needs
+all of the above plus:
+
+- government ID verification for an adult owner, and 2-step verification;
+- the full questionnaire, landing on Minimal or Mild for Kids, or up to
+  Moderate for Select;
+- either a Roblox Plus or Premium subscription held for 2 months in a row, or
+  a one-time refundable fee per game (announced as 1,000 Robux; refunded 90
+  days after the game becomes eligible);
+- passing Roblox's evaluation while the game is live for 16+: 100 unique plays
+  by "highly engaged" age-checked players inside a 60-day window, plus a
+  safety review. Progress shows under Publish settings > Manage audience.
+  There is a 50,000 Robux expedited route that skips the wait.
+
+What this means for EVERMALL: the soft launch reaches age-checked players of
+16 and over only. Most of Roblox's horror audience is younger, so the first
+100 engaged players have to come from somewhere deliberate: the Discord,
+friends, and anyone Chloe can bring. Start the ID check, 2-step verification
+and (if going the subscription route) the two-month clock early, because
+they are the slow parts.
+
 ## The group and the 50/50 split
 
 Do this before going public, in this order. Steps 1 to 3 are Jeremy's; none
@@ -254,6 +288,8 @@ Creator Hub > Analytics, all logged by the game with no extra setup:
 - Thumbnail size and limit: https://create.roblox.com/docs/production/promotion/thumbnails
 - Maturity labels: https://create.roblox.com/docs/production/promotion/content-maturity
 - Content ratings, the questionnaire and the 16+ start: https://create.roblox.com/docs/production/promotion/content-ratings
+- Kids and Select publishing requirements and the evaluation: https://create.roblox.com/docs/production/publishing/kids-and-select
+- The 1,000 Robux fee: https://devforum.roblox.com/t/alternate-publishing-requirements-for-roblox-kids-and-select/4630944
 - Groups, the 100 Robux fee and payouts: https://create.roblox.com/docs/projects/groups
 - Ownership transfer: https://create.roblox.com/docs/projects/experience-ownership-transfer
 - Split rounding: https://devforum.roblox.com/t/recurring-group-payouts-can-pay-0-robux-per-sale-when-automatic-payout-is-less-than-100/4909344

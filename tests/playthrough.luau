@@ -1494,13 +1494,18 @@ expect(litCorridors == 1 and darkCorridors == 20, "Power Saving leaves only the 
 send(alice, "Flash")
 send(bob, "Flash")
 mark = #Mock.sent
-local strongestFear = 1
+local strongestFear, loudestPulse, fastestPulse = 1, 0, 0
 expect(waitFor(400, function()
 	strongestFear = math.min(strongestFear, ui("Fear").BackgroundTransparency)
+	local pulse = SoundService:FindFirstChild("Heartbeat")
+	if pulse then
+		loudestPulse = math.max(loudestPulse, pulse.Volume or 0)
+		fastestPulse = math.max(fastestPulse, pulse.PlaybackSpeed or 0)
+	end
 	return status(alice) == "Lost" and status(bob) == "Lost"
 end) ~= nil, "two players standing still in the atrium are both caught")
 expect(strongestFear < 0.9, "the screen reddens as the Night Manager closes in")
-expect(plays("Thump") >= 3, "the heartbeat thumps as it closes in, " .. plays("Thump") .. " thumps")
+expect(plays("Heartbeat") >= 1 and loudestPulse > 0.3 and fastestPulse > 1, string.format("the heartbeat plays, louder and faster, as it closes in: %d plays, loudest %.2f, fastest %.2f", plays("Heartbeat"), loudestPulse, fastestPulse))
 Mock.advance(1) -- let the server notice nobody is left and the HUD refresh
 expect(ui("Lost").Visible == true, "the Lost & Found panel appears")
 expect(toasted("Tonight: Power Saving", math.max(0, roundTwoMark)), "the modifier is announced")
