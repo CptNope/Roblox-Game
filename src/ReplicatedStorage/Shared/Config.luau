@@ -90,6 +90,7 @@ Config.DEPTH = {
 	badgeAt = 2, -- waking up from this level or deeper earns the Basement badge
 	restroomsAt = 1, -- from this level down one store is the restrooms (Chloe's)
 	wingsAt = 2, -- from this level down two corridors turn into a hospital ward and a school hallway (Chloe's)
+	terminalAt = 3, -- from this level down a third is an overgrown airport gate (Chloe's)
 }
 Config.FORCE_DEPTH = -1 -- 0 to 4 pins every dream to that level (events, testing); -1 is normal play
 function Config.levelName(depth: number): string
@@ -196,6 +197,19 @@ Config.Badges = badges
 Config.LEADERBOARD_STORE = "Evermall_Escapes_v1"
 Config.LEADERBOARD_REFRESH = 90
 Config.REVIVE_TOKEN_COST = 150 -- Mall Tokens for one wake-up token
+
+-- Jump scares (Chloe's idea): bought with Mall Tokens, sent to the nearest
+-- teammate in the same dream. It is a face on their screen and a sting of
+-- sound, nothing more: it does not slow them, light them up or call the Night
+-- Manager. Nobody can be scared twice inside `immunity` seconds, and anyone can
+-- switch scares off for themselves in the shop, in which case nothing is spent.
+Config.SCARE = {
+	enabled = true,
+	cost = 60, -- Mall Tokens each
+	cooldown = 45, -- seconds before the same player can send another
+	immunity = 90, -- seconds a player who was just scared is left alone
+	seconds = 1.3, -- how long the face stays up
+}
 
 -- Staff memos: collectibles. Two lie on corridor floors in every dream, picked
 -- at random, and everyone in the dream gets credit when one is found. A

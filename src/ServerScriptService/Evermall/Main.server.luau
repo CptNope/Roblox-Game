@@ -160,6 +160,86 @@ local function rootOf(player: Player): BasePart?
 	return nil
 end
 
+-- Jump scares (Chloe's idea). The nearest teammate in the dream who has not
+-- switched scares off, and was not scared a moment ago, gets a face on their
+-- screen. If there is nobody like that, nothing is spent.
+local lastScare: { [Player]: number } = {}
+local scaredAt: { [Player]: number } = {}
+local function sendScare(player: Player)
+	local settings = Config.SCARE
+	if not settings.enabled or status[player] ~= "Active" then
+		return
+	end
+	local profile = Data.get(player)
+	if not profile or profile.scares < 1 then
+		toast(player, "No jump scares left. They are in the shop.", "bad")
+		return
+	end
+	local now = os.clock()
+	local sentAt = lastScare[player]
+	if sentAt and now - sentAt < settings.cooldown then
+		toast(player, string.format("Your next scare is ready in %d s.", math.ceil(settings.cooldown - (now - sentAt))))
+		return
+	end
+	local from = rootOf(player)
+	local target: Player? = nil
+	local nearest = math.huge
+	for _, other in Players:GetPlayers() do
+		local last = scaredAt[other]
+		if other ~= player and status[other] == "Active" and Data.acceptsScares(other) and not (last and now - last < settings.immunity) then
+			local root = rootOf(other)
+			local distance = if from and root then (root.Position - from.Position).Magnitude else 0
+			if distance < nearest then
+				target, nearest = other, distance
+			end
+		end
+	end
+	if not target then
+		toast(player, "Nobody in this dream can be scared right now. Nothing was spent.")
+		return
+	end
+	if not Data.spendScare(player) then
+		return
+	end
+	lastScare[player] = now
+	scaredAt[target] = now
+	net:FireClient(target, "Scare", player.DisplayName)
+	toast(player, "You scared " .. target.DisplayName .. ".", "good")
+end
+
+-- The dream map is a sheet of paper the player holds up while reading it
+-- (Chloe's idea), so teammates can see who has their nose in the map.
+local function holdMap(player: Player, open: boolean)
+	local character = player.Character
+	if not character then
+		return
+	end
+	local old = character:FindFirstChild("HeldMap")
+	if old then
+		old:Destroy()
+	end
+	local root = rootOf(player)
+	if not open or not root then
+		return
+	end
+	local sheet = Instance.new("Part")
+	sheet.Name = "HeldMap"
+	sheet.Size = Vector3.new(2.4, 0.05, 1.7)
+	sheet.Color = Color3.fromRGB(236, 226, 200)
+	sheet.Material = Enum.Material.SmoothPlastic
+	sheet.CanCollide = false
+	sheet.CanQuery = false
+	sheet.CanTouch = false
+	sheet.Massless = true
+	sheet.CastShadow = false
+	sheet.CFrame = root.CFrame * CFrame.new(0, 0.4, -1.5) * CFrame.Angles(math.rad(55), 0, 0)
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = root
+	weld.Part1 = sheet
+	weld.Parent = sheet
+	sheet.Parent = character
+end
+
 local function flashlightOf(player: Player): SpotLight?
 	local character = player.Character
 	local light = if character then character:FindFirstChild("Flashlight", true) else nil
@@ -1931,6 +2011,8 @@ Players.PlayerRemoving:Connect(function(player: Player)
 	end
 	status[player] = nil
 	lastAction[player] = nil
+	lastScare[player] = nil
+	scaredAt[player] = nil
 	coffeeUntil[player] = nil
 	wet[player] = nil
 	sprintHeld[player] = nil
@@ -2062,6 +2144,14 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		useRevive(player)
 	elseif kind == "ReviveTokens" then
 		toast(player, Data.buyReviveWithTokens(player))
+	elseif kind == "Scare" then
+		sendScare(player)
+	elseif kind == "ScareBuy" then
+		toast(player, Data.buyScare(player))
+	elseif kind == "ScareToggle" then
+		toast(player, Data.toggleScares(player))
+	elseif kind == "Map" and type(arg) == "boolean" then
+		holdMap(player, arg)
 	elseif kind == "Sprint" and type(arg) == "boolean" then
 		-- Holding or letting go of the run key. The dream's update loop does the rest.
 		sprintHeld[player] = if arg and status[player] == "Active" then true else nil

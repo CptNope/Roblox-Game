@@ -265,6 +265,8 @@ for seed = 1, SEEDS do
 	expect(#built.coins == Config.COINS and built.mapSheet ~= nil, tag .. "ten coins and one map piece")
 	expect(count("StallWall") == (if level >= Config.DEPTH.restroomsAt then 5 else 0) and count("Toilet") == (if level >= Config.DEPTH.restroomsAt then 4 else 0), tag .. "restrooms only from level B1 down (level " .. level .. ", " .. count("StallWall") .. " stall walls)")
 	lockerTotal += count("Locker")
+	expect((count("GateSeats") >= 1) == (level >= Config.DEPTH.terminalAt), tag .. "the airport gate is there from level B" .. Config.DEPTH.terminalAt .. " down and nowhere above, level " .. level .. " has " .. count("GateSeats") .. " rows of seats")
+	expect(count("DeparturesBoard") == count("GateSeats") and count("Ivy") == count("GateSeats") * 3, tag .. "each gate wall has its board and its ivy")
 	gurneyTotal += count("Gurney")
 	if level >= Config.DEPTH.wingsAt then
 		wingMalls += 1
@@ -631,6 +633,82 @@ for _, panelPart in named("LightPanel") do
 	groundBrightness[2] = math.max(groundBrightness[2], b)
 end
 expect(#named("Phone") == 0 and #named("TimeClock") == 0, "puzzles that are not on tonight's card are not built")
+
+-- Jump scares (Chloe's idea): bought with tokens, sent to the nearest teammate,
+-- with a cooldown, a rest for whoever was just scared, and an opt-out.
+do
+	local function scaresSentTo(p, sinceIndex)
+		local n = 0
+		for i = sinceIndex + 1, #Mock.sent do
+			if Mock.sent[i].args[1] == "Scare" and Mock.sent[i].to == p then
+				n += 1
+			end
+		end
+		return n
+	end
+	local keep = { cooldown = Config.SCARE.cooldown, immunity = Config.SCARE.immunity }
+	mark = #Mock.sent
+	send(alice, "Scare")
+	expect(toasted("No jump scares left", mark) and scaresSentTo(bob, mark) == 0, "no scare without one in the pocket")
+	expect(ui("Side/Wallet/ScareButton").Visible == false, "and no scare button on the HUD")
+	-- Pocket money for exactly what this block buys, so balances further on are untouched.
+	local Data = require(evermall.Data)
+	for who, amount in { [alice] = 3 * Config.SCARE.cost, [bob] = Config.SCARE.cost } do
+		Data.get(who).tokens += amount
+		Data.sync(who)
+		-- Entered in the economy log too, which a later check adds up against the balance.
+		table.insert(Mock.analytics, { kind = "economy", player = who, currency = "MallTokens", flow = "Source", amount = amount })
+	end
+	local had = alice:GetAttribute("Tokens")
+	send(alice, "ScareBuy")
+	send(alice, "ScareBuy")
+	send(alice, "ScareBuy")
+	send(bob, "ScareBuy")
+	expect(alice:GetAttribute("Scares") == 3 and alice:GetAttribute("Tokens") == had - 3 * Config.SCARE.cost, "a jump scare costs Mall Tokens and lands in the pocket")
+	Mock.advance(0.3)
+	expect(ui("Side/Wallet/ScareButton").Visible == true and string.find(ui("Side/Wallet/ScareButton").Text, "3", 1, true) ~= nil, "the HUD shows a scare button with the count")
+	local shopX = ui("Side/Wallet/ShopButton").Size.X.Scale
+	expect(shopX < 0.6 and ui("Side/Wallet/MapButton").Position.X.Scale + ui("Side/Wallet/MapButton").Size.X.Scale <= ui("Side/Wallet/ScareButton").Position.X.Scale + 0.001, "shop and map make room for it")
+	mark = #Mock.sent
+	click("Side/Wallet/ScareButton")
+	expect(scaresSentTo(bob, mark) == 1 and scaresSentTo(alice, mark) == 0 and toasted("You scared", mark), "the scare goes to the teammate, not the sender")
+	expect(alice:GetAttribute("Scares") == 2, "and uses one up")
+	mark = #Mock.sent
+	send(alice, "Scare")
+	expect(scaresSentTo(bob, mark) == 0 and toasted("ready in", mark) and alice:GetAttribute("Scares") == 2, "the sender has to wait before the next one")
+	Config.SCARE.cooldown = 0
+	mark = #Mock.sent
+	send(alice, "Scare")
+	expect(scaresSentTo(bob, mark) == 0 and toasted("Nothing was spent", mark) and alice:GetAttribute("Scares") == 2, "someone who was just scared is left alone, and nothing is spent")
+	Config.SCARE.immunity = 0
+	send(bob, "ScareToggle")
+	expect(bob:GetAttribute("ScaresOff") == true, "a player can switch scares off for themselves")
+	mark = #Mock.sent
+	send(alice, "Scare")
+	expect(scaresSentTo(bob, mark) == 0 and toasted("Nothing was spent", mark) and alice:GetAttribute("Scares") == 2, "and then cannot be scared, at no cost to the sender")
+	send(bob, "ScareToggle")
+	mark = #Mock.sent
+	send(alice, "Scare")
+	expect(bob:GetAttribute("ScaresOff") == false and scaresSentTo(bob, mark) == 1 and alice:GetAttribute("Scares") == 1, "switching them back on works too")
+	-- On the receiving end: the face comes up once and goes away by itself.
+	expect(ui("ScareFace").Visible == false, "no face on screen before a scare")
+	mark = #Mock.sent
+	send(bob, "Scare")
+	expect(scaresSentTo(alice, mark) == 1 and ui("ScareFace").Visible == true and string.find(ui("ScareFace/Caption").Text, bob.DisplayName, 1, true) ~= nil, "a scared player sees the face and who sent it")
+	Mock.advance(Config.SCARE.seconds + 1)
+	expect(ui("ScareFace").Visible == false, "and it clears by itself")
+	Config.SCARE.cooldown, Config.SCARE.immunity = keep.cooldown, keep.immunity
+	Data.get(alice).scares = 0
+	Data.sync(alice)
+	Mock.advance(0.3)
+	expect(ui("Side/Wallet/ScareButton").Visible == false and ui("Side/Wallet/ShopButton").Size.X.Scale > 0.6, "with the pocket empty the button goes and the shop button is full width again")
+	-- The dream map is held up while it is being read (Chloe's idea).
+	expect(alice.Character:FindFirstChild("HeldMap") == nil, "nobody holds a map to begin with")
+	click("Side/Wallet/MapButton")
+	expect(ui("Map").Visible == true and alice.Character:FindFirstChild("HeldMap") ~= nil, "opening the map puts the sheet in the player's hands")
+	click("Side/Wallet/MapButton")
+	expect(ui("Map").Visible == false and alice.Character:FindFirstChild("HeldMap") == nil, "and closing it puts it away")
+end
 
 -- Staff memos: two on the floor, everyone in the dream collects the one that is read.
 local sheetParts = named("Memo")

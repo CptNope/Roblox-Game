@@ -32,6 +32,8 @@ export type Profile = {
 	codes: { [string]: boolean },
 	memos: { [string]: boolean },
 	maps: { [string]: boolean },
+	scares: number, -- jump scares in the pocket
+	noScares: boolean, -- true once the player has switched scares from teammates off
 	funnel: number, -- highest onboarding step already reported
 	taskDay: number,
 	taskProgress: { [string]: number },
@@ -83,6 +85,8 @@ local function defaultProfile(): Profile
 		codes = {},
 		memos = {},
 		maps = {},
+		scares = 0,
+		noScares = false,
 		funnel = 0,
 		taskDay = 0,
 		taskProgress = {},
@@ -109,10 +113,13 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay" } do
+	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
+	end
+	if type(raw.noScares) == "boolean" then
+		p.noScares = raw.noScares
 	end
 	if type(raw.owned) == "table" then
 		for id, has in raw.owned do
@@ -234,6 +241,8 @@ function Data.sync(player: Player)
 	end
 	player:SetAttribute("Tokens", profile.tokens)
 	player:SetAttribute("Revives", profile.revives)
+	player:SetAttribute("Scares", profile.scares)
+	player:SetAttribute("ScaresOff", profile.noScares)
 	player:SetAttribute("Escapes", profile.escapes)
 	player:SetAttribute("Dreams", profile.dreams)
 	player:SetAttribute("Deepest", profile.deepest)
@@ -677,6 +686,48 @@ function Data.buyReviveWithTokens(player: Player): string
 	Analytics.spent(player, Config.REVIVE_TOKEN_COST, profile.tokens, "wakeup_token")
 	Data.sync(player)
 	return "Wake-Up Token added."
+end
+
+-- Jump scares: bought with Mall Tokens, one at a time.
+function Data.buyScare(player: Player): string
+	local profile = profiles[player]
+	if not profile then
+		return "Your data is still loading."
+	end
+	if profile.tokens < Config.SCARE.cost then
+		return "Not enough Mall Tokens."
+	end
+	profile.tokens -= Config.SCARE.cost
+	profile.scares += 1
+	Analytics.spent(player, Config.SCARE.cost, profile.tokens, "jump_scare")
+	Data.sync(player)
+	return "Jump scare added. Use it on a teammate inside a dream."
+end
+
+function Data.spendScare(player: Player): boolean
+	local profile = profiles[player]
+	if not profile or profile.scares < 1 then
+		return false
+	end
+	profile.scares -= 1
+	Data.sync(player)
+	return true
+end
+
+-- False once a player has switched scares from teammates off for themselves.
+function Data.acceptsScares(player: Player): boolean
+	local profile = profiles[player]
+	return profile ~= nil and not profile.noScares
+end
+
+function Data.toggleScares(player: Player): string
+	local profile = profiles[player]
+	if not profile then
+		return "Your data is still loading."
+	end
+	profile.noScares = not profile.noScares
+	Data.sync(player)
+	return if profile.noScares then "Jump scares from teammates are off for you." else "Jump scares from teammates are back on for you."
 end
 
 -- Take Mall Tokens for something bought in play. False if the player cannot afford it.

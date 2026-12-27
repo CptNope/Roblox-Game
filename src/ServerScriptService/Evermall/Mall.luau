@@ -726,6 +726,10 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 				{ name = "Hospital", sign = "WARD B" .. tostring(deep) .. "\nQUIET PLEASE", floor = Color3.fromRGB(214, 230, 224), material = Enum.Material.SmoothPlastic, accent = Color3.fromRGB(150, 230, 200) },
 				{ name = "School", sign = "ROOM 104\nTEST IN PROGRESS", floor = Color3.fromRGB(176, 146, 100), material = Enum.Material.WoodPlanks, accent = Color3.fromRGB(255, 214, 110) },
 			}
+			-- Deeper still: an airport gate nobody has flown from in years, with the plants winning (Chloe's).
+			if deep >= Config.DEPTH.terminalAt then
+				table.insert(wings, { name = "Terminal", sign = "GATE C17\nDEPARTURES", floor = Color3.fromRGB(44, 70, 88), material = Enum.Material.Fabric, accent = Color3.fromRGB(120, 235, 200) })
+			end
 			-- Which sides of a corridor cell are solid wall (no opening, no door).
 			local function wallSides(c: Layout.Cell): { Vector3 }
 				local sides: { Vector3 } = {}
@@ -759,7 +763,27 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 							local tangent = Vector3.new(-dir.Z, 0, dir.X)
 							local stripe = Build.block(folder, wing.name .. "Stripe", Vector3.new(30, 0.7, 0.2), Build.facing(o + dir * (HALF - 0.65) + Vector3.new(0, 4.2, 0), -dir), wing.accent)
 							stripe.CanCollide = false
-							if wing.name == "School" then
+							if wing.name == "Terminal" then
+								-- A row of gate seats, a departures board that has given up, and ivy up the wall.
+								local leaf = Color3.fromRGB(58, 120, 70)
+								Build.block(folder, "GateSeats", Vector3.new(7, 1.6, 2.6), Build.facing(o + dir * (HALF - 2.2) + tangent * 3 + Vector3.new(0, 0.8, 0), -dir), Color3.fromRGB(36, 52, 92), Enum.Material.Fabric)
+								local back = Build.block(folder, "GateSeatBack", Vector3.new(7, 2.2, 0.4), Build.facing(o + dir * (HALF - 1.1) + tangent * 3 + Vector3.new(0, 2.6, 0), -dir), Color3.fromRGB(30, 44, 80), Enum.Material.Fabric)
+								back.CanCollide = false
+								local board = Build.block(folder, "DeparturesBoard", Vector3.new(7, 4, 0.3), Build.facing(o + dir * (HALF - 0.7) - tangent * 9 + Vector3.new(0, 6.2, 0), -dir), DARK)
+								board.CanCollide = false
+								local times = Build.label(board, Enum.NormalId.Front, "DEPARTURES\nNOWHERE  ·  DELAYED\nYESTERDAY  ·  BOARDING\nHOME  ·  CANCELLED\nGATE C17  ·  NOW", Color3.fromRGB(255, 190, 70), nil)
+								times.Font = Enum.Font.Code
+								for _, at in { -13, 8.5, 14 } do
+									-- Each strand hangs from the ceiling and stops somewhere short of the floor.
+									local length = dressRng:NextNumber(6, H - 2)
+									local ivy = Build.block(folder, "Ivy", Vector3.new(dressRng:NextNumber(0.7, 1.4), length, 0.2), Build.facing(o + dir * (HALF - 0.62) + tangent * at + Vector3.new(0, H - 0.2 - length / 2, 0), -dir), leaf, Enum.Material.Grass)
+									ivy.CanCollide = false
+									ivy.CastShadow = false
+								end
+								local bush = Build.block(folder, "Overgrowth", Vector3.new(3, 3, 3), CFrame.new(o + dir * (HALF - 2) - tangent * 9 + Vector3.new(0, 1.3, 0)), leaf, Enum.Material.Grass)
+								bush.Shape = Enum.PartType.Ball
+								bush.CanCollide = false
+							elseif wing.name == "School" then
 								-- A row of lockers along the wall.
 								for k = -3, 3 do
 									local tint = if k % 2 == 0 then Color3.fromRGB(70, 110, 150) else Color3.fromRGB(150, 70, 70)

@@ -375,6 +375,22 @@ local revivesLabel = text(wallet, UDim2.new(1, -24, 0, 20), UDim2.fromOffset(12,
 local shopButton = button(wallet, UDim2.new(0.62, -16, 0, 30), UDim2.fromOffset(12, 56), "SHOP  [B]", PINK)
 local mapButton = button(wallet, UDim2.new(0.38, -12, 0, 30), UDim2.new(0.62, 0, 0, 56), "MAP  [M]", PALE)
 mapButton.Name = "MapButton"
+-- Jump scares (Chloe's idea): only there with a scare in the pocket and a teammate in the dream.
+local scareButton = button(wallet, UDim2.new(0.28, -8, 0, 30), UDim2.new(0.72, 0, 0, 56), "SCARE", Color3.fromRGB(255, 150, 90))
+scareButton.Name = "ScareButton"
+scareButton.Visible = false
+scareButton.TextSize = 12
+local walletButtonY, walletButtonHeight = 56, 30
+-- Shop and map share the row; the scare button takes a slice of it when it shows.
+local function placeWalletButtons()
+	local three = scareButton.Visible
+	shopButton.Position = UDim2.fromOffset(12, walletButtonY)
+	shopButton.Size = UDim2.new(if three then 0.42 else 0.62, -16, 0, walletButtonHeight)
+	mapButton.Position = UDim2.new(if three then 0.42 else 0.62, 0, 0, walletButtonY)
+	mapButton.Size = UDim2.new(if three then 0.28 else 0.38, if three then -4 else -12, 0, walletButtonHeight)
+	scareButton.Position = UDim2.new(0.7, 0, 0, walletButtonY)
+	scareButton.Size = UDim2.new(0.3, -12, 0, walletButtonHeight)
+end
 wallet.Name = "Wallet"
 tokensLabel.Name = "Tokens"
 revivesLabel.Name = "Revives"
@@ -700,6 +716,18 @@ local function rebuildShop()
 		end
 	end
 
+	if Config.SCARE.enabled then
+		local pocket = attr(player, "Scares")
+		local off = attr(player, "ScaresOff") == true
+		heading("JUMP SCARES  ·  make a teammate in your dream jump")
+		row("1 Jump Scare", string.format("%d Mall Tokens  ·  you have %d", Config.SCARE.cost, if type(pocket) == "number" then pocket else 0), "BUY WITH TOKENS", GOLD, balance >= Config.SCARE.cost, function()
+			net:FireServer("ScareBuy")
+		end)
+		row("Scares from teammates", if off then "Off: nobody can scare you" else "On: a face and a sound, nothing else", if off then "TURN ON" else "TURN OFF", if off then GOOD else DIM, true, function()
+			net:FireServer("ScareToggle")
+		end)
+	end
+
 	heading("MALL TOKENS  ·  spend on beams and titles")
 	for _, key in Config.ProductOrder do
 		local product = Config.Products[key]
@@ -912,8 +940,15 @@ local dreamMap = panel(stage, UDim2.fromOffset(572, 404), UDim2.fromScale(0.5, 0
 dreamMap.Name = "Map"
 dreamMap.Visible = false
 dreamMap.BackgroundTransparency = 0.04
-local mapTitle = text(dreamMap, UDim2.new(1, -24, 0, 24), UDim2.fromOffset(12, 10), "THE DREAM, AS FAR AS IT HAS BEEN MAPPED", 15, GOLD, Enum.TextXAlignment.Center)
+-- It is a hand-drawn sheet of paper (Chloe's idea): cream, brown ink, handwriting.
+local MAP_PAPER = Color3.fromRGB(236, 226, 200)
+local MAP_INK = Color3.fromRGB(58, 44, 36)
+dreamMap.BackgroundColor3 = MAP_PAPER
+dreamMap.BackgroundTransparency = 0
+dreamMap.Rotation = -1.5
+local mapTitle = text(dreamMap, UDim2.new(1, -24, 0, 24), UDim2.fromOffset(12, 10), "THE DREAM, AS FAR AS IT HAS BEEN MAPPED", 18, MAP_INK, Enum.TextXAlignment.Center)
 mapTitle.Name = "Title"
+mapTitle.Font = Enum.Font.PatrickHand
 local mapTiles: { { frame: Frame, name: TextLabel, body: TextLabel } } = {}
 for i, _ in Config.MapPieces do
 	local column, row = (i - 1) % 3, math.floor((i - 1) / 3)
@@ -927,8 +962,11 @@ for i, _ in Config.MapPieces do
 	tile.Parent = dreamMap
 	local name = text(tile, UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 8), "?", 13, PALE, Enum.TextXAlignment.Center)
 	name.Name = "Name"
-	local body = text(tile, UDim2.new(1, -16, 1, -40), UDim2.fromOffset(8, 32), "", 12, INK, Enum.TextXAlignment.Center)
+	name.Font = Enum.Font.PatrickHand
+	name.TextSize = 17
+	local body = text(tile, UDim2.new(1, -16, 1, -40), UDim2.fromOffset(8, 32), "", 15, INK, Enum.TextXAlignment.Center)
 	body.Name = "Text"
+	body.Font = Enum.Font.PatrickHand
 	body.TextYAlignment = Enum.TextYAlignment.Top
 	table.insert(mapTiles, { frame = tile, name = name, body = body })
 end
@@ -947,7 +985,9 @@ local function refreshMap()
 		local have = found[piece.id] == true
 		tile.name.Text = if have then piece.name else "?"
 		tile.body.Text = if have then piece.text else "A piece is missing here."
-		tile.frame.BackgroundColor3 = if have then Color3.fromRGB(40, 52, 74) else Color3.fromRGB(30, 30, 40)
+		tile.frame.BackgroundColor3 = if have then MAP_PAPER:Lerp(Color3.new(1, 1, 1), 0.25) else MAP_PAPER:Lerp(MAP_INK, 0.22)
+		tile.name.TextColor3 = if have then MAP_INK else MAP_INK:Lerp(MAP_PAPER, 0.4)
+		tile.body.TextColor3 = if have then MAP_INK else MAP_INK:Lerp(MAP_PAPER, 0.4)
 	end
 	mapTitle.Text = string.format("THE DREAM, AS FAR AS IT HAS BEEN MAPPED   %d / %d", total, #Config.MapPieces)
 end
@@ -956,6 +996,8 @@ local function toggleMap()
 	if dreamMap.Visible then
 		refreshMap()
 	end
+	-- The character holds the map up while it is open, for everyone to see.
+	net:FireServer("Map", dreamMap.Visible)
 end
 mapButton.MouseButton1Click:Connect(toggleMap)
 player:GetAttributeChangedSignal("Maps"):Connect(refreshMap)
@@ -1166,11 +1208,110 @@ local function flicker()
 end
 
 -------------------------------------------------------------------------------
+-- Jump scares from teammates (Chloe's idea): the Night Manager's face, once,
+-- with a sting of sound. One swell and a fade, never a strobe.
+-------------------------------------------------------------------------------
+local scareFace = Instance.new("Frame")
+scareFace.Name = "ScareFace"
+scareFace.Size = UDim2.fromScale(1, 1)
+scareFace.BackgroundColor3 = Color3.fromRGB(6, 5, 8)
+scareFace.BackgroundTransparency = 1
+scareFace.BorderSizePixel = 0
+scareFace.ZIndex = 45
+scareFace.Visible = false
+scareFace.Parent = gui
+local faceHolder = Instance.new("Frame")
+faceHolder.Name = "Face"
+faceHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+faceHolder.Position = UDim2.fromScale(0.5, 0.46)
+faceHolder.Size = UDim2.fromOffset(320, 220)
+faceHolder.BackgroundTransparency = 1
+faceHolder.ZIndex = 46
+faceHolder.Parent = scareFace
+local faceScale = Instance.new("UIScale")
+faceScale.Parent = faceHolder
+local faceParts: { Frame } = {}
+local function facePart(size: UDim2, pos: UDim2, corner: number)
+	local f = Instance.new("Frame")
+	f.Size = size
+	f.Position = pos
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.BackgroundColor3 = Color3.fromRGB(255, 250, 240)
+	f.BorderSizePixel = 0
+	f.ZIndex = 47
+	round(f, corner)
+	f.Parent = faceHolder
+	table.insert(faceParts, f)
+end
+facePart(UDim2.fromOffset(34, 34), UDim2.new(0.5, -74, 0, 50), 17) -- eyes
+facePart(UDim2.fromOffset(34, 34), UDim2.new(0.5, 74, 0, 50), 17)
+facePart(UDim2.fromOffset(210, 16), UDim2.new(0.5, 0, 0, 160), 4) -- the smile
+facePart(UDim2.fromOffset(16, 44), UDim2.new(0.5, -105, 0, 146), 4)
+facePart(UDim2.fromOffset(16, 44), UDim2.new(0.5, 105, 0, 146), 4)
+local scareCaption = text(scareFace, UDim2.new(1, -80, 0, 30), UDim2.new(0, 40, 0.5, 150), "", 20, INK, Enum.TextXAlignment.Center)
+scareCaption.Name = "Caption"
+scareCaption.ZIndex = 47
+local scareToken = 0
+local function showScare(from: string)
+	scareToken += 1
+	local mine = scareToken
+	scareCaption.Text = from .. " says hello."
+	scareCaption.TextTransparency = 0
+	scareFace.BackgroundTransparency = 0.12
+	for _, part in faceParts do
+		part.BackgroundTransparency = 0
+	end
+	faceScale.Scale = 0.7
+	scareFace.Visible = true
+	playSound("Caught")
+	TweenService:Create(faceScale, TweenInfo.new(Config.SCARE.seconds), { Scale = 1.2 }):Play()
+	task.delay(Config.SCARE.seconds, function()
+		if mine ~= scareToken then
+			return
+		end
+		TweenService:Create(scareFace, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(scareCaption, TweenInfo.new(0.4), { TextTransparency = 1 }):Play()
+		for _, part in faceParts do
+			TweenService:Create(part, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
+		end
+		task.wait(0.45)
+		if mine == scareToken then
+			scareFace.Visible = false -- so it never sits on top of buttons
+		end
+	end)
+end
+scareButton.MouseButton1Click:Connect(function()
+	net:FireServer("Scare")
+end)
+-- The button shows only when it can do something: a scare in the pocket,
+-- inside a dream, and somebody else here to send it to.
+local function showScareButton()
+	local pocket = attr(player, "Scares")
+	local count = if type(pocket) == "number" then pocket else 0
+	local show = Config.SCARE.enabled and count > 0 and attr(player, "Status") == "Active" and #Players:GetPlayers() > 1
+	local layoutName = stage:GetAttribute("Layout")
+	scareButton.Text = if layoutName == "phone" or layoutName == "tablet" then string.format("SCARE %d", count) else string.format("SCARE %d [G]", count)
+	if scareButton.Visible ~= show then
+		scareButton.Visible = show
+		placeWalletButtons()
+	end
+end
+for _, name in { "Scares", "ScaresOff" } do
+	player:GetAttributeChangedSignal(name):Connect(function()
+		if shop.Visible then
+			rebuildShop()
+		end
+	end)
+end
+
+-------------------------------------------------------------------------------
 -- Messages from the server
 -------------------------------------------------------------------------------
 net.OnClientEvent:Connect(function(kind: unknown, a: unknown, b: unknown)
 	if kind == "Toast" and type(a) == "string" then
 		showToast(a, if type(b) == "string" then b else nil)
+	elseif kind == "Scare" and type(a) == "string" then
+		showScare(a)
 	elseif kind == "Shift" then
 		flicker()
 		showToast("The mall rearranges itself.", "pa")
@@ -1218,6 +1359,10 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
 		toggleShop(nil)
 	elseif input.KeyCode == Enum.KeyCode.M then
 		toggleMap()
+	elseif input.KeyCode == Enum.KeyCode.G then
+		if scareButton.Visible then
+			net:FireServer("Scare")
+		end
 	elseif input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonX then
 		arcadePress()
 	end
@@ -1469,10 +1614,8 @@ local function rescale()
 	revivesLabel.Size = UDim2.new(1, -24, 0, if compact then 16 else 20)
 	local buttonY = if compact then 42 else 56
 	local buttonHeight = if compact then 34 else 30
-	shopButton.Position = UDim2.fromOffset(12, buttonY)
-	shopButton.Size = UDim2.new(0.62, -16, 0, buttonHeight)
-	mapButton.Position = UDim2.new(0.62, 0, 0, buttonY)
-	mapButton.Size = UDim2.new(0.38, -12, 0, buttonHeight)
+	walletButtonY, walletButtonHeight = buttonY, buttonHeight
+	placeWalletButtons()
 	card.Position = UDim2.fromOffset(0, layout.walletHeight + HudLayout.CARD_GAP)
 	card.Size = UDim2.new(1, 0, 0, layout.cardHeight)
 	cardDetails = not compact or cardOpen
@@ -1869,6 +2012,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 		refresh()
 		rescale()
 		showThumbButtons()
+		showScareButton()
 		if os.clock() >= nextRing then
 			for _, lamp in CollectionService:GetTagged("PayPhone") do
 				if lamp:IsA("BasePart") and lamp:GetAttribute("Ringing") == true then
