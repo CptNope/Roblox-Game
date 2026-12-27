@@ -731,6 +731,22 @@ local groups = {}
 function methods.IsInGroupAsync(self, groupId)
 	return groups[self.UserId] == groupId
 end
+-- Friends: friends[a][b] = true, set both ways by the test. Invites are recorded.
+local friends = {}
+local invites = {}
+function methods.IsFriendsWithAsync(self, userId)
+	if faults.friends then
+		error("friends lookup failed (test fault)")
+	end
+	local mine = friends[self.UserId]
+	return mine ~= nil and mine[userId] == true
+end
+function methods.CanSendGameInviteAsync(self, player)
+	return true
+end
+function methods.PromptGameInvite(self, player)
+	table.insert(invites, player)
+end
 function methods.GetOrderedDataStore(self, name)
 	return self:GetDataStore(name)
 end
@@ -786,6 +802,7 @@ function methods.PreloadAsync(self, list, callback)
 end
 service("UserInputService")
 service("SoundService")
+service("SocialService")
 service("StarterGui")
 local camera = new("Camera")
 camera.Name = "Camera"
@@ -873,7 +890,7 @@ end
 -------------------------------------------------------------------------------
 -- Driving the simulation
 -------------------------------------------------------------------------------
-local Mock = { failures = failures, fail = fail, sent = sent, solidAt = solidAt, newSignal = newSignal, stores = dataStores, badges = badges, groups = groups, analytics = analytics, prompts = prompts, faults = faults, view = view }
+local Mock = { failures = failures, fail = fail, sent = sent, solidAt = solidAt, newSignal = newSignal, stores = dataStores, badges = badges, groups = groups, friends = friends, invites = invites, analytics = analytics, prompts = prompts, faults = faults, view = view }
 -- Tests run as if in Roblox Studio unless they clear this.
 Mock.studio = true
 function methods.IsStudio()

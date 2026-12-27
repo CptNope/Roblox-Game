@@ -212,6 +212,14 @@ Config.LEADERBOARD_STORE = "Evermall_Escapes_v1"
 Config.LEADERBOARD_REFRESH = 90
 Config.REVIVE_TOKEN_COST = 150 -- Mall Tokens for one wake-up token
 
+-- Friends. A dream shared with someone on your Roblox friends list pays a
+-- little more for both of you, and the lot has an INVITE button that opens
+-- Roblox's own invite window. Co-op games grow through friends bringing friends.
+Config.FRIENDS = {
+	enabled = true,
+	bonus = 1.15, -- Mall Tokens earned in a dream shared with a friend are multiplied by this
+}
+
 -- Jump scares (Chloe's idea): bought with Mall Tokens, sent to the nearest
 -- teammate in the same dream. It is a face on their screen and a sting of
 -- sound, nothing more: it does not slow them, light them up or call the Night
@@ -382,6 +390,7 @@ local sounds: { [string]: number } = {
 	Stamp = 0, -- objective complete
 	Caught = 9047014318, -- "Beautiful Horror - Stinger 1", APM Music
 	Heartbeat = 9043365727, -- "HEARTBEAT 01 96BPM", APM Music: loops while the Night Manager is near, faster as he closes in
+	Keys = 9113849375, -- "Coins Or Keys Jingle 3 (SFX)", Pro Sound Effects: the ring of keys on the Night Manager's belt
 }
 Config.Sounds = sounds
 -- How loud, and how the mall's music carries. All of it is by ear: change freely.
@@ -392,6 +401,13 @@ Config.SOUND = {
 	muzakSpeed = 0.86, -- a little slow and flat, like a tape that has played too long
 	muzakNear = 18, -- studs from the atrium sign at full volume
 	muzakFar = 130, -- silent beyond this
+	-- The Night Manager's keys: heard from where he is, so he can be placed by
+	-- ear before he is seen. Quiet while he stands still, quicker when he runs.
+	keysVolume = 0.7,
+	keysStill = 0.08, -- fraction of keysVolume while he is not walking
+	keysChaseSpeed = 1.3, -- playback speed while he is after someone
+	keysNear = 10, -- studs at full volume
+	keysFar = 85, -- silent beyond this (he sees a lit flashlight from 75)
 }
 
 -- How the place looks. All of it is dressing: none of these change the rules.
@@ -1670,6 +1686,9 @@ function Data.reward(player: Player, base: number, kind: string?): number
 	if player.MembershipType == Enum.MembershipType.Premium then
 		amount *= Config.REWARD.premiumMultiplier
 	end
+	if Config.FRIENDS.enabled and player:GetAttribute("WithFriends") == true then
+		amount *= Config.FRIENDS.bonus
+	end
 	amount = math.floor(amount + 0.5)
 	profile.tokens += amount
 	Analytics.earned(player, amount, profile.tokens, kind or Enum.AnalyticsEconomyTransactionType.Gameplay.Name)
@@ -2658,6 +2677,9 @@ end
 local function setStatus(player: Player, value: string)
 	status[player] = value
 	player:SetAttribute("Status", value)
+	if value == "Lobby" then
+		player:SetAttribute("WithFriends", nil) -- the friends bonus lasts one dream
+	end
 end
 
 local function rootOf(player: Player): BasePart?
@@ -2873,6 +2895,52 @@ local function canTarget(player: Player): boolean
 end
 
 -------------------------------------------------------------------------------
+-- Friends: a dream shared with a Roblox friend pays both of them a little more
+-------------------------------------------------------------------------------
+-- Roblox is asked once per pair per server. A failed lookup is not remembered,
+-- so it is asked again next dream.
+local friendPairs: { [string]: boolean } = {}
+local function areFriends(a: Player, b: Player): boolean
+	local low, high = math.min(a.UserId, b.UserId), math.max(a.UserId, b.UserId)
+	local key = tostring(low) .. ":" .. tostring(high)
+	local known = friendPairs[key]
+	if known ~= nil then
+		return known
+	end
+	local ok, result = pcall(function()
+		return a:IsFriendsWithAsync(b.UserId)
+	end)
+	if ok then
+		friendPairs[key] = result == true
+	end
+	return ok and result == true
+end
+
+-- Called as a player enters a dream: mark them and any friend already in it.
+local function markFriends(player: Player, r: Round)
+	if not Config.FRIENDS.enabled then
+		return
+	end
+	task.spawn(function()
+		local percent = math.floor((Config.FRIENDS.bonus - 1) * 100 + 0.5)
+		for other in r.entered do
+			if other ~= player and other.Parent and player.Parent and areFriends(player, other) then
+				if round ~= r then
+					return
+				end
+				for _, who in { player, other } do
+					local value = status[who]
+					if who.Parent and who:GetAttribute("WithFriends") ~= true and (value == "Active" or value == "Lost") then
+						who:SetAttribute("WithFriends", true)
+						toast(who, string.format("Shopping with a friend: +%d%% Mall Tokens this dream.", percent), "good")
+					end
+				end
+			end
+		end
+	end)
+end
+
+-------------------------------------------------------------------------------
 -- Entering and leaving a dream
 -------------------------------------------------------------------------------
 local function enterDream(player: Player, r: Round)
@@ -2897,6 +2965,7 @@ local function enterDream(player: Player, r: Round)
 			end
 		end
 	end
+	markFriends(player, r)
 	Data.badge(player, "FirstDream")
 	Data.funnel(player, 2, "Entered first dream")
 	progressTask(player, "dreams")
@@ -6080,6 +6149,20 @@ local function buildModel(parent: Instance): Model
 	local keys = part("Keys", Vector3.new(0.3, 0.7, 0.12), Vector3.new(-1.05, 3.9, -0.62), Color3.fromRGB(230, 200, 110))
 	keys.Material = Enum.Material.Metal
 	keys.Reflectance = 0.3
+	-- The keys are how he is heard: the sound comes from the belt and fades
+	-- with distance, so it replicates to every player from one place.
+	if Config.Sounds.Keys > 0 then
+		local jingle = Instance.new("Sound")
+		jingle.Name = "KeysJingle"
+		jingle.SoundId = "rbxassetid://" .. tostring(Config.Sounds.Keys)
+		jingle.Looped = true
+		jingle.Volume = Config.SOUND.keysVolume * Config.SOUND.keysStill
+		jingle.RollOffMode = Enum.RollOffMode.InverseTapered
+		jingle.RollOffMinDistance = Config.SOUND.keysNear
+		jingle.RollOffMaxDistance = Config.SOUND.keysFar
+		jingle.Playing = true
+		jingle.Parent = keys
+	end
 	m.PrimaryPart = torso
 	m.Parent = parent
 	return m
@@ -6265,6 +6348,11 @@ function Manager.spawn(
 		end
 	end
 
+	local keyRing = model:FindFirstChild("Keys")
+	local found = if keyRing then keyRing:FindFirstChild("KeysJingle") else nil
+	local jingle: Sound? = if found and found:IsA("Sound") then found else nil
+	local wasWalking = false
+	local wasHurried = false
 	local connection = RunService.Heartbeat:Connect(function(dt: number)
 		if destroyed then
 			return
@@ -6288,6 +6376,16 @@ function Manager.spawn(
 		end
 
 		local goal = waypoints[1]
+		-- Keys: loud while he walks, quicker while he is after someone. Written
+		-- only when one of the two changes, so nothing replicates every frame.
+		local walking = goal ~= nil
+		local hurried = state == "chase" or state == "investigate"
+		if jingle and (walking ~= wasWalking or hurried ~= wasHurried) then
+			wasWalking = walking
+			wasHurried = hurried
+			jingle.Volume = Config.SOUND.keysVolume * (if walking then 1 else Config.SOUND.keysStill)
+			jingle.PlaybackSpeed = if hurried then Config.SOUND.keysChaseSpeed else 1
+		end
 		if goal then
 			local delta = Vector3.new(goal.X - pos.X, 0, goal.Z - pos.Z)
 			local dist = delta.Magnitude
@@ -6364,6 +6462,7 @@ local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SocialService = game:GetService("SocialService")
 local SoundService = game:GetService("SoundService")
 local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
@@ -6736,16 +6835,23 @@ local scareButton = button(wallet, UDim2.new(0.28, -8, 0, 30), UDim2.new(0.72, 0
 scareButton.Name = "ScareButton"
 scareButton.Visible = false
 scareButton.TextSize = 12
+-- Out in the lot the same slot holds INVITE, which opens Roblox's own invite window.
+local inviteButton = button(wallet, UDim2.new(0.28, -8, 0, 30), UDim2.new(0.72, 0, 0, 56), "INVITE", Color3.fromRGB(120, 200, 255))
+inviteButton.Name = "InviteButton"
+inviteButton.Visible = false
+inviteButton.TextSize = 12
 local walletButtonY, walletButtonHeight = 56, 30
--- Shop and map share the row; the scare button takes a slice of it when it shows.
+-- Shop and map share the row; the scare or invite button takes a slice of it when it shows.
 local function placeWalletButtons()
-	local three = scareButton.Visible
+	local three = scareButton.Visible or inviteButton.Visible
 	shopButton.Position = UDim2.fromOffset(12, walletButtonY)
 	shopButton.Size = UDim2.new(if three then 0.42 else 0.62, -16, 0, walletButtonHeight)
 	mapButton.Position = UDim2.new(if three then 0.42 else 0.62, 0, 0, walletButtonY)
 	mapButton.Size = UDim2.new(if three then 0.28 else 0.38, if three then -4 else -12, 0, walletButtonHeight)
 	scareButton.Position = UDim2.new(0.7, 0, 0, walletButtonY)
 	scareButton.Size = UDim2.new(0.3, -12, 0, walletButtonHeight)
+	inviteButton.Position = scareButton.Position
+	inviteButton.Size = scareButton.Size
 end
 wallet.Name = "Wallet"
 tokensLabel.Name = "Tokens"
@@ -7596,8 +7702,9 @@ end
 -------------------------------------------------------------------------------
 local sounds: { [string]: Sound } = {}
 for name, id in Config.Sounds do
-	-- The mall's music is not one of these: the server hangs it on the atrium sign.
-	if id > 0 and name ~= "Muzak" then
+	-- The mall's music and the Night Manager's keys are not among these: the
+	-- server hangs them on the atrium sign and on his belt.
+	if id > 0 and name ~= "Muzak" and name ~= "Keys" then
 		local s = Instance.new("Sound")
 		s.Name = name
 		s.SoundId = "rbxassetid://" .. tostring(id)
@@ -7796,6 +7903,29 @@ local function showScareButton()
 	scareButton.Text = if layoutName == "phone" or layoutName == "tablet" then string.format("SCARE %d", count) else string.format("SCARE %d [G]", count)
 	if scareButton.Visible ~= show then
 		scareButton.Visible = show
+		placeWalletButtons()
+	end
+end
+-- Inviting friends: Roblox decides whether this player may send invites at all
+-- (it says no in Studio and for some account settings), and the button only
+-- shows out in the lot, where there is time to wait for someone.
+local canInvite = false
+task.spawn(function()
+	local ok, can = pcall(function()
+		return SocialService:CanSendGameInviteAsync(player)
+	end)
+	canInvite = ok and can == true
+end)
+inviteButton.MouseButton1Click:Connect(function()
+	pcall(function()
+		SocialService:PromptGameInvite(player)
+	end)
+end)
+local function showInviteButton()
+	local value = attr(player, "Status")
+	local show = Config.FRIENDS.enabled and canInvite and value ~= "Active" and value ~= "Lost"
+	if inviteButton.Visible ~= show then
+		inviteButton.Visible = show
 		placeWalletButtons()
 	end
 end
@@ -8517,6 +8647,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 		rescale()
 		showThumbButtons()
 		showScareButton()
+		showInviteButton()
 		trackPlan()
 		if os.clock() >= nextRing then
 			for _, lamp in CollectionService:GetTagged("PayPhone") do

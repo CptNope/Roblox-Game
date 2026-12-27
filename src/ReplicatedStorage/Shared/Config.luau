@@ -198,6 +198,14 @@ Config.LEADERBOARD_STORE = "Evermall_Escapes_v1"
 Config.LEADERBOARD_REFRESH = 90
 Config.REVIVE_TOKEN_COST = 150 -- Mall Tokens for one wake-up token
 
+-- Friends. A dream shared with someone on your Roblox friends list pays a
+-- little more for both of you, and the lot has an INVITE button that opens
+-- Roblox's own invite window. Co-op games grow through friends bringing friends.
+Config.FRIENDS = {
+	enabled = true,
+	bonus = 1.15, -- Mall Tokens earned in a dream shared with a friend are multiplied by this
+}
+
 -- Jump scares (Chloe's idea): bought with Mall Tokens, sent to the nearest
 -- teammate in the same dream. It is a face on their screen and a sting of
 -- sound, nothing more: it does not slow them, light them up or call the Night
@@ -368,6 +376,7 @@ local sounds: { [string]: number } = {
 	Stamp = 0, -- objective complete
 	Caught = 9047014318, -- "Beautiful Horror - Stinger 1", APM Music
 	Heartbeat = 9043365727, -- "HEARTBEAT 01 96BPM", APM Music: loops while the Night Manager is near, faster as he closes in
+	Keys = 9113849375, -- "Coins Or Keys Jingle 3 (SFX)", Pro Sound Effects: the ring of keys on the Night Manager's belt
 }
 Config.Sounds = sounds
 -- How loud, and how the mall's music carries. All of it is by ear: change freely.
@@ -378,6 +387,13 @@ Config.SOUND = {
 	muzakSpeed = 0.86, -- a little slow and flat, like a tape that has played too long
 	muzakNear = 18, -- studs from the atrium sign at full volume
 	muzakFar = 130, -- silent beyond this
+	-- The Night Manager's keys: heard from where he is, so he can be placed by
+	-- ear before he is seen. Quiet while he stands still, quicker when he runs.
+	keysVolume = 0.7,
+	keysStill = 0.08, -- fraction of keysVolume while he is not walking
+	keysChaseSpeed = 1.3, -- playback speed while he is after someone
+	keysNear = 10, -- studs at full volume
+	keysFar = 85, -- silent beyond this (he sees a lit flashlight from 75)
 }
 
 -- How the place looks. All of it is dressing: none of these change the rules.

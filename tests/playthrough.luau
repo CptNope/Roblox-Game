@@ -616,6 +616,12 @@ expect(alice:GetAttribute("Tokens") ~= nil and alice:GetAttribute("Tokens") > 0,
 expect(alice:GetAttribute("Revives") == Config.STARTING_REVIVES, "starting wake-up tokens")
 expect(alice.Character:FindFirstChild("Flashlight", true) ~= nil, "flashlight attached to the character")
 expect(alice:FindFirstChild("leaderstats") ~= nil, "leaderboard stats exist")
+-- Out in the lot the wallet has an INVITE button that opens Roblox's invite window.
+Mock.advance(0.5)
+expect(ui("Side/Wallet/InviteButton").Visible == true and ui("Side/Wallet/ScareButton").Visible == false, "the lot shows an invite button")
+expect(ui("Side/Wallet/ShopButton").Size.X.Scale < 0.6 and ui("Side/Wallet/MapButton").Position.X.Scale + ui("Side/Wallet/MapButton").Size.X.Scale <= ui("Side/Wallet/InviteButton").Position.X.Scale + 0.001, "shop and map make room for the invite button")
+click("Side/Wallet/InviteButton")
+expect(#Mock.invites == 1 and Mock.invites[1] == alice, "pressing it opens Roblox's invite window for that player")
 
 ------------------------------ Round 1: full solve ----------------------------
 expect(waitFor(40, function()
@@ -623,6 +629,8 @@ expect(waitFor(40, function()
 end) ~= nil, "round 1 starts after the intermission")
 Mock.advance(1.5)
 expect(status(alice) == "Active" and status(bob) == "Active", "both bots are in the dream")
+expect(ui("Side/Wallet/InviteButton").Visible == false and ui("Side/Wallet/ShopButton").Size.X.Scale > 0.6, "inside a dream the invite button is gone and the shop button is full width")
+expect(alice:GetAttribute("WithFriends") ~= true and bob:GetAttribute("WithFriends") ~= true, "strangers get no friends bonus")
 expect(cellOf(alice) == "4,4" and cellOf(bob) == "4,4", "bots were moved to the atrium, got " .. cellOf(alice))
 expect(#named("Shutter") == 12, "shutters built")
 local groundColor = named("LightPanel")[1]:FindFirstChildOfClass("PointLight").Color
@@ -1534,7 +1542,17 @@ send(alice, "Flash")
 send(bob, "Flash")
 mark = #Mock.sent
 local strongestFear, loudestPulse, fastestPulse = 1, 0, 0
+local keyRing = named("NightManager")[1]:FindFirstChild("Keys")
+local jingle = keyRing and keyRing:FindFirstChild("KeysJingle")
+expect(jingle ~= nil and jingle.Looped == true and jingle.Playing == true and jingle.RollOffMaxDistance == Config.SOUND.keysFar, "the Night Manager's keys jingle from his belt and fade with distance")
+local loudestKeys, quietestKeys, fastestKeys, slowestKeys = 0, 1, 0, 9
 expect(waitFor(400, function()
+	if jingle and jingle.Parent then
+		loudestKeys = math.max(loudestKeys, jingle.Volume)
+		quietestKeys = math.min(quietestKeys, jingle.Volume)
+		fastestKeys = math.max(fastestKeys, jingle.PlaybackSpeed or 1)
+		slowestKeys = math.min(slowestKeys, jingle.PlaybackSpeed or 1)
+	end
 	strongestFear = math.min(strongestFear, ui("Fear").BackgroundTransparency)
 	local pulse = SoundService:FindFirstChild("Heartbeat")
 	if pulse then
@@ -1544,6 +1562,9 @@ expect(waitFor(400, function()
 	return status(alice) == "Lost" and status(bob) == "Lost"
 end) ~= nil, "two players standing still in the atrium are both caught")
 expect(strongestFear < 0.9, "the screen reddens as the Night Manager closes in")
+expect(loudestKeys == Config.SOUND.keysVolume and fastestKeys == Config.SOUND.keysChaseSpeed, string.format("the keys are loud while he walks and quick while he hunts: loudest %.2f, fastest %.2f", loudestKeys, fastestKeys))
+expect(slowestKeys == 1 or quietestKeys < Config.SOUND.keysVolume, string.format("the keys are slower on patrol or quiet when he stops: slowest %.2f, quietest %.2f", slowestKeys, quietestKeys))
+expect(SoundService:FindFirstChild("Keys") == nil, "the keys are heard from his belt only, not everywhere at once")
 expect(plays("Heartbeat") >= 1 and loudestPulse > 0.3 and fastestPulse > 1, string.format("the heartbeat plays, louder and faster, as it closes in: %d plays, loudest %.2f, fastest %.2f", plays("Heartbeat"), loudestPulse, fastestPulse))
 Mock.advance(1) -- let the server notice nobody is left and the HUD refresh
 expect(ui("Lost").Visible == true, "the Lost & Found panel appears")
@@ -1579,6 +1600,10 @@ Config.GROUP_ID = 4242
 local dave = addBot("Dave")
 Mock.groups[nextId + 1] = 4242
 local erin = addBot("Erin")
+-- Dave and Erin are on each other's friends list.
+Mock.friends[dave.UserId] = { [erin.UserId] = true }
+Mock.friends[erin.UserId] = { [dave.UserId] = true }
+local friendsMark = #Mock.sent
 expect(dave:GetAttribute("Revives") == Config.STARTING_REVIVES, "no group bonus for non-members")
 expect(erin:GetAttribute("Revives") == Config.STARTING_REVIVES + 1 and erin:GetAttribute("Member") == true, "group members get a bonus Wake-Up Token")
 expect(waitFor(60, function()
@@ -1591,8 +1616,24 @@ place(bob, cellCenter("4,7")) -- the exit vestibule is out of the Night Manager'
 place(dave, cellCenter("4,7"))
 place(erin, cellCenter("4,7"))
 expect(#named("NightManager") == 2, "a second Night Manager joins a four-player dream")
+expect(dave:GetAttribute("WithFriends") == true and erin:GetAttribute("WithFriends") == true, "two friends in the same dream both get the friends bonus")
+expect(alice:GetAttribute("WithFriends") ~= true and bob:GetAttribute("WithFriends") ~= true, "and nobody else does")
+do
+	local told = 0
+	for i = friendsMark + 1, #Mock.sent do
+		local m = Mock.sent[i]
+		if m.args[1] == "Toast" and string.find(m.args[2], "Shopping with a friend: +15%", 1, true) and (m.to == dave or m.to == erin) then
+			told += 1
+		end
+	end
+	expect(told == 2, "each of the two is told once, got " .. told)
+end
 expect(typeof(state:GetAttribute("ManagerPos2")) == "Vector3" or Mock.advance(0.5) == nil and typeof(state:GetAttribute("ManagerPos2")) == "Vector3", "both positions are published")
 
+-- Carol is Alice's friend, but Roblox's friends lookup is failing as she joins.
+Mock.friends[alice.UserId] = { [nextId + 1] = true }
+Mock.friends[nextId + 1] = { [alice.UserId] = true }
+Mock.faults.friends = true
 local carol = addBot("Carol")
 expect(status(carol) == "Lobby", "a late player waits in the lobby")
 local lobbyDoors = promptOf(workspace.ParkingLot:FindFirstChild("Doors"))
@@ -1600,6 +1641,10 @@ expect(lobbyDoors.Enabled == true, "mall doors are open during a dream")
 use(carol, lobbyDoors)
 Mock.advance(1.5)
 expect(status(carol) == "Active" and cellOf(carol) == "4,4", "a late player can walk in")
+expect(carol:GetAttribute("WithFriends") ~= true and alice:GetAttribute("WithFriends") ~= true, "a failed friends lookup gives no bonus and breaks nothing")
+Mock.faults.friends = false
+Mock.friends[alice.UserId] = nil
+Mock.friends[carol.UserId] = nil
 place(carol, cellCenter("4,7"))
 
 -- Alice resets her character mid-round.
@@ -1712,7 +1757,7 @@ Config.FORCE_DEPTH = -1
 local erinTokens = erin:GetAttribute("Tokens")
 named("ExitLight")[1].Touched:Fire(rootOf(erin))
 expect(status(erin) == "Escaped" and erin:GetAttribute("Deepest") == 2, "waking up on level B2 is remembered")
-expect(erin:GetAttribute("Tokens") == erinTokens + Config.REWARD.escape * 2 * 1.5, "the escape reward is scaled by the level too")
+expect(erin:GetAttribute("Tokens") == erinTokens + math.floor(Config.REWARD.escape * 2 * 1.5 * Config.FRIENDS.bonus + 0.5), "the escape reward is scaled by the level and by the friends bonus: " .. (erin:GetAttribute("Tokens") - erinTokens))
 
 -- Carol leaves the game.
 Players.PlayerRemoving:Fire(carol)
@@ -1729,6 +1774,7 @@ expect(waitFor(20, function()
 	return state:GetAttribute("Phase") == "Intermission"
 end) ~= nil, "back to intermission after closing time")
 expect(status(bob) == "Lobby" and rootOf(bob).Position.Z < -1000, "players still inside are sent back to the lot")
+expect(dave:GetAttribute("WithFriends") == nil and erin:GetAttribute("WithFriends") == nil, "the friends bonus ends with the dream")
 
 -- The global board has caught up with round 1.
 local boardLabel = workspace.ParkingLot:FindFirstChild("TopShoppers"):FindFirstChild("Text", true)

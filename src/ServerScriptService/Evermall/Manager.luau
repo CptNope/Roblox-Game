@@ -74,6 +74,20 @@ local function buildModel(parent: Instance): Model
 	local keys = part("Keys", Vector3.new(0.3, 0.7, 0.12), Vector3.new(-1.05, 3.9, -0.62), Color3.fromRGB(230, 200, 110))
 	keys.Material = Enum.Material.Metal
 	keys.Reflectance = 0.3
+	-- The keys are how he is heard: the sound comes from the belt and fades
+	-- with distance, so it replicates to every player from one place.
+	if Config.Sounds.Keys > 0 then
+		local jingle = Instance.new("Sound")
+		jingle.Name = "KeysJingle"
+		jingle.SoundId = "rbxassetid://" .. tostring(Config.Sounds.Keys)
+		jingle.Looped = true
+		jingle.Volume = Config.SOUND.keysVolume * Config.SOUND.keysStill
+		jingle.RollOffMode = Enum.RollOffMode.InverseTapered
+		jingle.RollOffMinDistance = Config.SOUND.keysNear
+		jingle.RollOffMaxDistance = Config.SOUND.keysFar
+		jingle.Playing = true
+		jingle.Parent = keys
+	end
 	m.PrimaryPart = torso
 	m.Parent = parent
 	return m
@@ -259,6 +273,11 @@ function Manager.spawn(
 		end
 	end
 
+	local keyRing = model:FindFirstChild("Keys")
+	local found = if keyRing then keyRing:FindFirstChild("KeysJingle") else nil
+	local jingle: Sound? = if found and found:IsA("Sound") then found else nil
+	local wasWalking = false
+	local wasHurried = false
 	local connection = RunService.Heartbeat:Connect(function(dt: number)
 		if destroyed then
 			return
@@ -282,6 +301,16 @@ function Manager.spawn(
 		end
 
 		local goal = waypoints[1]
+		-- Keys: loud while he walks, quicker while he is after someone. Written
+		-- only when one of the two changes, so nothing replicates every frame.
+		local walking = goal ~= nil
+		local hurried = state == "chase" or state == "investigate"
+		if jingle and (walking ~= wasWalking or hurried ~= wasHurried) then
+			wasWalking = walking
+			wasHurried = hurried
+			jingle.Volume = Config.SOUND.keysVolume * (if walking then 1 else Config.SOUND.keysStill)
+			jingle.PlaybackSpeed = if hurried then Config.SOUND.keysChaseSpeed else 1
+		end
 		if goal then
 			local delta = Vector3.new(goal.X - pos.X, 0, goal.Z - pos.Z)
 			local dist = delta.Magnitude

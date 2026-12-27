@@ -9,6 +9,7 @@ local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SocialService = game:GetService("SocialService")
 local SoundService = game:GetService("SoundService")
 local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
@@ -381,16 +382,23 @@ local scareButton = button(wallet, UDim2.new(0.28, -8, 0, 30), UDim2.new(0.72, 0
 scareButton.Name = "ScareButton"
 scareButton.Visible = false
 scareButton.TextSize = 12
+-- Out in the lot the same slot holds INVITE, which opens Roblox's own invite window.
+local inviteButton = button(wallet, UDim2.new(0.28, -8, 0, 30), UDim2.new(0.72, 0, 0, 56), "INVITE", Color3.fromRGB(120, 200, 255))
+inviteButton.Name = "InviteButton"
+inviteButton.Visible = false
+inviteButton.TextSize = 12
 local walletButtonY, walletButtonHeight = 56, 30
--- Shop and map share the row; the scare button takes a slice of it when it shows.
+-- Shop and map share the row; the scare or invite button takes a slice of it when it shows.
 local function placeWalletButtons()
-	local three = scareButton.Visible
+	local three = scareButton.Visible or inviteButton.Visible
 	shopButton.Position = UDim2.fromOffset(12, walletButtonY)
 	shopButton.Size = UDim2.new(if three then 0.42 else 0.62, -16, 0, walletButtonHeight)
 	mapButton.Position = UDim2.new(if three then 0.42 else 0.62, 0, 0, walletButtonY)
 	mapButton.Size = UDim2.new(if three then 0.28 else 0.38, if three then -4 else -12, 0, walletButtonHeight)
 	scareButton.Position = UDim2.new(0.7, 0, 0, walletButtonY)
 	scareButton.Size = UDim2.new(0.3, -12, 0, walletButtonHeight)
+	inviteButton.Position = scareButton.Position
+	inviteButton.Size = scareButton.Size
 end
 wallet.Name = "Wallet"
 tokensLabel.Name = "Tokens"
@@ -1241,8 +1249,9 @@ end
 -------------------------------------------------------------------------------
 local sounds: { [string]: Sound } = {}
 for name, id in Config.Sounds do
-	-- The mall's music is not one of these: the server hangs it on the atrium sign.
-	if id > 0 and name ~= "Muzak" then
+	-- The mall's music and the Night Manager's keys are not among these: the
+	-- server hangs them on the atrium sign and on his belt.
+	if id > 0 and name ~= "Muzak" and name ~= "Keys" then
 		local s = Instance.new("Sound")
 		s.Name = name
 		s.SoundId = "rbxassetid://" .. tostring(id)
@@ -1441,6 +1450,29 @@ local function showScareButton()
 	scareButton.Text = if layoutName == "phone" or layoutName == "tablet" then string.format("SCARE %d", count) else string.format("SCARE %d [G]", count)
 	if scareButton.Visible ~= show then
 		scareButton.Visible = show
+		placeWalletButtons()
+	end
+end
+-- Inviting friends: Roblox decides whether this player may send invites at all
+-- (it says no in Studio and for some account settings), and the button only
+-- shows out in the lot, where there is time to wait for someone.
+local canInvite = false
+task.spawn(function()
+	local ok, can = pcall(function()
+		return SocialService:CanSendGameInviteAsync(player)
+	end)
+	canInvite = ok and can == true
+end)
+inviteButton.MouseButton1Click:Connect(function()
+	pcall(function()
+		SocialService:PromptGameInvite(player)
+	end)
+end)
+local function showInviteButton()
+	local value = attr(player, "Status")
+	local show = Config.FRIENDS.enabled and canInvite and value ~= "Active" and value ~= "Lost"
+	if inviteButton.Visible ~= show then
+		inviteButton.Visible = show
 		placeWalletButtons()
 	end
 end
@@ -2162,6 +2194,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 		rescale()
 		showThumbButtons()
 		showScareButton()
+		showInviteButton()
 		trackPlan()
 		if os.clock() >= nextRing then
 			for _, lamp in CollectionService:GetTagged("PayPhone") do

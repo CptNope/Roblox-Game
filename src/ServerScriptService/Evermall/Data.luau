@@ -437,6 +437,9 @@ function Data.reward(player: Player, base: number, kind: string?): number
 	if player.MembershipType == Enum.MembershipType.Premium then
 		amount *= Config.REWARD.premiumMultiplier
 	end
+	if Config.FRIENDS.enabled and player:GetAttribute("WithFriends") == true then
+		amount *= Config.FRIENDS.bonus
+	end
 	amount = math.floor(amount + 0.5)
 	profile.tokens += amount
 	Analytics.earned(player, amount, profile.tokens, kind or Enum.AnalyticsEconomyTransactionType.Gameplay.Name)

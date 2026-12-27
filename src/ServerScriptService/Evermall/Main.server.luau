@@ -149,6 +149,9 @@ end
 local function setStatus(player: Player, value: string)
 	status[player] = value
 	player:SetAttribute("Status", value)
+	if value == "Lobby" then
+		player:SetAttribute("WithFriends", nil) -- the friends bonus lasts one dream
+	end
 end
 
 local function rootOf(player: Player): BasePart?
@@ -364,6 +367,52 @@ local function canTarget(player: Player): boolean
 end
 
 -------------------------------------------------------------------------------
+-- Friends: a dream shared with a Roblox friend pays both of them a little more
+-------------------------------------------------------------------------------
+-- Roblox is asked once per pair per server. A failed lookup is not remembered,
+-- so it is asked again next dream.
+local friendPairs: { [string]: boolean } = {}
+local function areFriends(a: Player, b: Player): boolean
+	local low, high = math.min(a.UserId, b.UserId), math.max(a.UserId, b.UserId)
+	local key = tostring(low) .. ":" .. tostring(high)
+	local known = friendPairs[key]
+	if known ~= nil then
+		return known
+	end
+	local ok, result = pcall(function()
+		return a:IsFriendsWithAsync(b.UserId)
+	end)
+	if ok then
+		friendPairs[key] = result == true
+	end
+	return ok and result == true
+end
+
+-- Called as a player enters a dream: mark them and any friend already in it.
+local function markFriends(player: Player, r: Round)
+	if not Config.FRIENDS.enabled then
+		return
+	end
+	task.spawn(function()
+		local percent = math.floor((Config.FRIENDS.bonus - 1) * 100 + 0.5)
+		for other in r.entered do
+			if other ~= player and other.Parent and player.Parent and areFriends(player, other) then
+				if round ~= r then
+					return
+				end
+				for _, who in { player, other } do
+					local value = status[who]
+					if who.Parent and who:GetAttribute("WithFriends") ~= true and (value == "Active" or value == "Lost") then
+						who:SetAttribute("WithFriends", true)
+						toast(who, string.format("Shopping with a friend: +%d%% Mall Tokens this dream.", percent), "good")
+					end
+				end
+			end
+		end
+	end)
+end
+
+-------------------------------------------------------------------------------
 -- Entering and leaving a dream
 -------------------------------------------------------------------------------
 local function enterDream(player: Player, r: Round)
@@ -388,6 +437,7 @@ local function enterDream(player: Player, r: Round)
 			end
 		end
 	end
+	markFriends(player, r)
 	Data.badge(player, "FirstDream")
 	Data.funnel(player, 2, "Entered first dream")
 	progressTask(player, "dreams")
