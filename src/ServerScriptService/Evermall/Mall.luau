@@ -594,6 +594,22 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 		end
 		-- Clients turn the sign and its frame slowly (the "Turning" tag).
 		CollectionService:AddTag(cube, "Turning")
+		-- The mall's music comes from the sign: loud in the atrium, gone a few
+		-- corridors away. It starts somewhere different every dream.
+		if Config.Sounds.Muzak > 0 then
+			local muzak = Instance.new("Sound")
+			muzak.Name = "Muzak"
+			muzak.SoundId = "rbxassetid://" .. tostring(Config.Sounds.Muzak)
+			muzak.Looped = true
+			muzak.Volume = Config.SOUND.muzakVolume
+			muzak.PlaybackSpeed = Config.SOUND.muzakSpeed
+			muzak.RollOffMode = Enum.RollOffMode.InverseTapered
+			muzak.RollOffMinDistance = Config.SOUND.muzakNear
+			muzak.RollOffMaxDistance = Config.SOUND.muzakFar
+			muzak.TimePosition = dressRng:NextNumber(0, 120)
+			muzak.Playing = true
+			muzak.Parent = cube
+		end
 		-- A thin glowing frame under the sign (four bars, not a plate, so the sign stays readable from below).
 		for _, way in { -1, 1 } do
 			CollectionService:AddTag(Build.neon(folder, "AtriumTrim", Vector3.new(11.6, 0.25, 0.25), CFrame.new(a + Vector3.new(0, 11.2, way * 5.7)), pink), "Turning")

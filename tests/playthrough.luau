@@ -390,6 +390,8 @@ for seed = 1, SEEDS do
 	local wantPosters = math.min(available, Config.LOOK.signs + level * Config.LOOK.signsPerLevel)
 	expect(posters == wantPosters, tag .. "level " .. level .. " should show " .. wantPosters .. " strange signs, shows " .. posters)
 	expect(count("Ticker") == 1, tag .. "one ticker by the atrium")
+	local music = built.folder:FindFirstChild("AtriumSign"):FindFirstChild("Muzak")
+	expect(music ~= nil and music.Looped == true and music.Playing == true and music.RollOffMaxDistance == Config.SOUND.muzakFar, tag .. "the mall's music plays from the atrium sign and fades with distance")
 	expect(count("CaseLight") >= 12 and count("WindowStock") == count("CaseLight") * 3, tag .. "every store window is lit and has three things in it")
 	expect(count("SignGlow") == count("DoorMat") and count("SignGlow") >= #layout.stores, tag .. "every store has a lit sign and a door mat")
 

@@ -1051,11 +1051,12 @@ end
 -------------------------------------------------------------------------------
 local sounds: { [string]: Sound } = {}
 for name, id in Config.Sounds do
-	if id > 0 then
+	-- The mall's music is not one of these: the server hangs it on the atrium sign.
+	if id > 0 and name ~= "Muzak" then
 		local s = Instance.new("Sound")
 		s.Name = name
 		s.SoundId = "rbxassetid://" .. tostring(id)
-		s.Volume = 0.6
+		s.Volume = if name == "Ambience" then Config.SOUND.ambienceVolume else 0.6
 		s.Looped = name == "Ambience" or name == "Heartbeat"
 		s.Parent = SoundService
 		sounds[name] = s

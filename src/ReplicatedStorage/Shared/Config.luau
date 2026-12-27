@@ -341,19 +341,29 @@ Config.Titles = {
 	{ id = "title_member", name = "Lifetime Member", cost = -1, need = 0 },
 }
 
--- SOUND. With nothing filled in, the client makes do with the handful of
--- sounds that ship inside Roblox itself (clicks, a ping, a bass note), which
--- gives flashlight and keypad clicks, a stamp chime, a heartbeat as the Night
--- Manager closes in, and pay phones you can find by ear. Put audio asset IDs
--- you have rights to here to replace them; Ambience has no built-in at all.
+-- SOUND. A slot left at 0 falls back to the handful of sounds that ship inside
+-- Roblox itself (clicks, a ping, a bass note): flashlight and keypad clicks, a
+-- stamp chime, a heartbeat as the Night Manager closes in, and pay phones you
+-- can find by ear. The IDs filled in below are free Creator Store audio from
+-- the two libraries Roblox licenses for every experience (credit in LAUNCH.md).
+-- Only put audio here that you have the rights to.
 local sounds: { [string]: number } = {
-	Ambience = 0, -- looping mall hum / muzak
+	Ambience = 9112823813, -- "Light Bulb Buzz 2 (SFX)", Pro Sound Effects: the hum of the tubes, looping
+	Muzak = 1837070127, -- "Prima Bossa Nova", APM Music: plays from the atrium sign, slowed, fading with distance
 	Shift = 0, -- lights flicker, shutters move
 	Stamp = 0, -- objective complete
-	Caught = 0,
+	Caught = 9047014318, -- "Beautiful Horror - Stinger 1", APM Music
 	Heartbeat = 0, -- loops while the Night Manager is near
 }
 Config.Sounds = sounds
+-- How loud, and how the mall's music carries. All of it is by ear: change freely.
+Config.SOUND = {
+	ambienceVolume = 0.2,
+	muzakVolume = 0.4,
+	muzakSpeed = 0.86, -- a little slow and flat, like a tape that has played too long
+	muzakNear = 18, -- studs from the atrium sign at full volume
+	muzakFar = 130, -- silent beyond this
+}
 
 -- How the place looks. All of it is dressing: none of these change the rules.
 Config.LOOK = {

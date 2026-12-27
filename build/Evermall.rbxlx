@@ -355,19 +355,29 @@ Config.Titles = {
 	{ id = "title_member", name = "Lifetime Member", cost = -1, need = 0 },
 }
 
--- SOUND. With nothing filled in, the client makes do with the handful of
--- sounds that ship inside Roblox itself (clicks, a ping, a bass note), which
--- gives flashlight and keypad clicks, a stamp chime, a heartbeat as the Night
--- Manager closes in, and pay phones you can find by ear. Put audio asset IDs
--- you have rights to here to replace them; Ambience has no built-in at all.
+-- SOUND. A slot left at 0 falls back to the handful of sounds that ship inside
+-- Roblox itself (clicks, a ping, a bass note): flashlight and keypad clicks, a
+-- stamp chime, a heartbeat as the Night Manager closes in, and pay phones you
+-- can find by ear. The IDs filled in below are free Creator Store audio from
+-- the two libraries Roblox licenses for every experience (credit in LAUNCH.md).
+-- Only put audio here that you have the rights to.
 local sounds: { [string]: number } = {
-	Ambience = 0, -- looping mall hum / muzak
+	Ambience = 9112823813, -- "Light Bulb Buzz 2 (SFX)", Pro Sound Effects: the hum of the tubes, looping
+	Muzak = 1837070127, -- "Prima Bossa Nova", APM Music: plays from the atrium sign, slowed, fading with distance
 	Shift = 0, -- lights flicker, shutters move
 	Stamp = 0, -- objective complete
-	Caught = 0,
+	Caught = 9047014318, -- "Beautiful Horror - Stinger 1", APM Music
 	Heartbeat = 0, -- loops while the Night Manager is near
 }
 Config.Sounds = sounds
+-- How loud, and how the mall's music carries. All of it is by ear: change freely.
+Config.SOUND = {
+	ambienceVolume = 0.2,
+	muzakVolume = 0.4,
+	muzakSpeed = 0.86, -- a little slow and flat, like a tape that has played too long
+	muzakNear = 18, -- studs from the atrium sign at full volume
+	muzakFar = 130, -- silent beyond this
+}
 
 -- How the place looks. All of it is dressing: none of these change the rules.
 Config.LOOK = {
@@ -5215,6 +5225,22 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 		end
 		-- Clients turn the sign and its frame slowly (the "Turning" tag).
 		CollectionService:AddTag(cube, "Turning")
+		-- The mall's music comes from the sign: loud in the atrium, gone a few
+		-- corridors away. It starts somewhere different every dream.
+		if Config.Sounds.Muzak > 0 then
+			local muzak = Instance.new("Sound")
+			muzak.Name = "Muzak"
+			muzak.SoundId = "rbxassetid://" .. tostring(Config.Sounds.Muzak)
+			muzak.Looped = true
+			muzak.Volume = Config.SOUND.muzakVolume
+			muzak.PlaybackSpeed = Config.SOUND.muzakSpeed
+			muzak.RollOffMode = Enum.RollOffMode.InverseTapered
+			muzak.RollOffMinDistance = Config.SOUND.muzakNear
+			muzak.RollOffMaxDistance = Config.SOUND.muzakFar
+			muzak.TimePosition = dressRng:NextNumber(0, 120)
+			muzak.Playing = true
+			muzak.Parent = cube
+		end
 		-- A thin glowing frame under the sign (four bars, not a plate, so the sign stays readable from below).
 		for _, way in { -1, 1 } do
 			CollectionService:AddTag(Build.neon(folder, "AtriumTrim", Vector3.new(11.6, 0.25, 0.25), CFrame.new(a + Vector3.new(0, 11.2, way * 5.7)), pink), "Turning")
@@ -7189,11 +7215,12 @@ end
 -------------------------------------------------------------------------------
 local sounds: { [string]: Sound } = {}
 for name, id in Config.Sounds do
-	if id > 0 then
+	-- The mall's music is not one of these: the server hangs it on the atrium sign.
+	if id > 0 and name ~= "Muzak" then
 		local s = Instance.new("Sound")
 		s.Name = name
 		s.SoundId = "rbxassetid://" .. tostring(id)
-		s.Volume = 0.6
+		s.Volume = if name == "Ambience" then Config.SOUND.ambienceVolume else 0.6
 		s.Looped = name == "Ambience" or name == "Heartbeat"
 		s.Parent = SoundService
 		sounds[name] = s
