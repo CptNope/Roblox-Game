@@ -43,7 +43,8 @@ local function buildModel(parent: Instance): Model
 	part("LegR", Vector3.new(0.9, 4, 0.9), Vector3.new(0.6, 2, 0), SUIT)
 	part("ArmL", Vector3.new(0.6, 4.6, 0.6), Vector3.new(-1.6, 4.9, 0), SUIT)
 	part("ArmR", Vector3.new(0.6, 4.6, 0.6), Vector3.new(1.6, 4.9, 0), SUIT)
-	local head = part("Head", Vector3.new(1.5, 1.5, 1.5), Vector3.new(0, 8.1, 0), SKIN)
+	-- The face is in shadow whatever the light: only the eyes and the smile show.
+	local head = part("Head", Vector3.new(1.5, 1.5, 1.5), Vector3.new(0, 8.1, 0), Color3.fromRGB(30, 27, 32))
 	head.Shape = Enum.PartType.Ball
 	-- A manager's uniform: wide shoulders, a dark red tie, pale hands that hang too low.
 	part("Shoulders", Vector3.new(3.3, 0.5, 1.3), Vector3.new(0, 7.2, 0), SUIT)

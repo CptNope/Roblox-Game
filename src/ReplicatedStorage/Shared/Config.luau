@@ -357,12 +357,15 @@ Config.Sounds = sounds
 
 -- How the place looks. All of it is dressing: none of these change the rules.
 Config.LOOK = {
-	-- Haze. Distant corridors fade into a coloured murk instead of plain black.
-	haze = { density = 0.34, color = Color3.fromRGB(120, 96, 150), decay = Color3.fromRGB(40, 70, 90), haze = 1.6 },
-	fogColor = Color3.fromRGB(18, 14, 28), -- used where the haze is not (and behind it)
-	fogEnd = 240,
+	-- What is not lit is deep violet, not black, and far corridors fade into the
+	-- same colour. Raise `ambient` if players cannot find their way; lower it
+	-- and the flashlight matters more.
+	ambient = Color3.fromRGB(64, 52, 92),
+	fogColor = Color3.fromRGB(44, 28, 66),
+	fogStart = 30,
+	fogEnd = 220,
 	-- Neon glows: a lower threshold means more of the picture blooms.
-	bloom = { intensity = 0.85, size = 34, threshold = 1.05 },
+	bloom = { intensity = 0.7, size = 30, threshold = 1.15 },
 	-- Grade: a little more contrast, colour left in so pink and teal read.
 	grade = { saturation = 0.04, contrast = 0.16, brightness = -0.02, tint = Color3.fromRGB(226, 240, 238) },
 	corridorAccent = Color3.fromRGB(70, 214, 200), -- teal trim in the corridors

@@ -82,7 +82,7 @@ local CORNERS = {
 }
 
 local WALL = Color3.fromRGB(176, 170, 160)
-local CEILING = Color3.fromRGB(38, 38, 42)
+local CEILING = Color3.fromRGB(168, 162, 156) -- pale tiles: unlit they pick up the violet of the dark, and the beams show against them
 local DARK = Color3.fromRGB(24, 24, 28)
 local FLUORESCENT = Color3.fromRGB(214, 232, 226)
 
@@ -588,6 +588,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 		local pink = Color3.fromRGB(255, 120, 170)
 		local cube = Build.block(folder, "AtriumSign", Vector3.new(11, 3, 11), CFrame.new(a + Vector3.new(0, 12.8, 0)), DARK)
 		cube.CanCollide = false
+		cube.CastShadow = false -- it hangs right under the atrium's lamp and would put the whole floor in shadow
 		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right } do
 			Build.label(cube, face, Config.GAME_NAME, pink, nil)
 		end
