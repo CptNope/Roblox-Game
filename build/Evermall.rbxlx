@@ -432,8 +432,27 @@ Config.Titles = {
 	{ id = "title_opening", name = "Opening Night Legend", cost = -3, need = 0 },
 }
 
+-- JOBS. One perk each, bought with Mall Tokens and picked out in the parking
+-- lot (not inside a dream). They give a team something to split up: one
+-- listens, one runs the errands, one keeps the lights on, one does the rescues.
+Config.JOB = {
+	enabled = true,
+	stamina = 1.5, -- Runner: a full stamina bar lasts this many times longer
+	battery = 0.7, -- Electrician: the flashlight drains at this fraction of the usual rate
+	hearing = 1.4, -- Lookout: the heartbeat starts this many times further from the Night Manager
+	medicSafe = 2, -- Medic: shoppers they claim are left alone this many times longer
+	medicFee = 20, -- Medic: Mall Tokens per shopper claimed
+}
+Config.Jobs = {
+	{ id = "job_shopper", name = "Shopper", cost = 0, perk = "No perk. Everyone starts here." },
+	{ id = "job_runner", name = "Runner", cost = 300, perk = "Your stamina lasts half as long again." },
+	{ id = "job_electrician", name = "Electrician", cost = 300, perk = "Your flashlight battery drains 30% slower." },
+	{ id = "job_lookout", name = "Lookout", cost = 400, perk = "You hear the Night Manager from 40% further off." },
+	{ id = "job_medic", name = "Medic", cost = 400, perk = "Shoppers you claim are safe twice as long. Each pays you 20." },
+}
+
 function Config.cosmeticName(id: string): string
-	for _, list in { Config.Beams, Config.Trails, Config.Titles } :: { any } do
+	for _, list in { Config.Beams, Config.Trails, Config.Titles, Config.Jobs } :: { any } do
 		for _, entry in list do
 			if entry.id == id then
 				return entry.name
@@ -1415,6 +1434,7 @@ export type Profile = {
 	beam: string,
 	title: string,
 	trail: string,
+	job: string, -- the job in use, one of Config.Jobs
 	escapes: number,
 	dreams: number,
 	deepest: number,
@@ -1470,7 +1490,8 @@ local function defaultProfile(): Profile
 	return {
 		tokens = 0,
 		revives = Config.STARTING_REVIVES,
-		owned = { beam_classic = true, title_shopper = true, trail_none = true },
+		owned = { beam_classic = true, title_shopper = true, trail_none = true, job_shopper = true },
+		job = "job_shopper",
 		beam = "beam_classic",
 		title = "title_shopper",
 		trail = "trail_none",
@@ -1545,6 +1566,9 @@ local function sanitize(raw: any): Profile
 	if type(raw.trail) == "string" then
 		p.trail = raw.trail
 	end
+	if type(raw.job) == "string" and p.owned[raw.job] then
+		p.job = raw.job
+	end
 	if type(raw.codes) == "table" then
 		for code, used in raw.codes do
 			if type(code) == "string" and used == true then
@@ -1602,6 +1626,12 @@ end
 function Data.ownsPass(player: Player, key: string): boolean
 	local cache = passCache[player]
 	return cache ~= nil and cache[key] == true
+end
+
+-- The job in use, or the plain one while jobs are switched off.
+function Data.job(player: Player): string
+	local profile = profiles[player]
+	return if profile and Config.JOB.enabled then profile.job else "job_shopper"
 end
 
 function Data.beamColor(player: Player): Color3
@@ -1736,6 +1766,7 @@ function Data.sync(player: Player)
 	player:SetAttribute("Beam", profile.beam)
 	player:SetAttribute("Title", profile.title)
 	player:SetAttribute("Trail", profile.trail)
+	player:SetAttribute("Job", profile.job)
 	player:SetAttribute("Owned", HttpService:JSONEncode(profile.owned))
 	player:SetAttribute("VIP", Data.ownsPass(player, "VIP"))
 	player:SetAttribute("LightSleeper", Data.ownsPass(player, "LightSleeper"))
@@ -2121,6 +2152,11 @@ function Data.buyCosmetic(player: Player, id: string): string
 			cost = trail.cost
 		end
 	end
+	for _, job in Config.Jobs do
+		if job.id == id and Config.JOB.enabled then
+			cost = job.cost
+		end
+	end
 	if not cost then
 		return "That is not for sale."
 	elseif cost == -1 then
@@ -2152,6 +2188,8 @@ function Data.equip(player: Player, id: string): boolean
 		profile.title = id
 	elseif string.sub(id, 1, 6) == "trail_" then
 		profile.trail = id
+	elseif string.sub(id, 1, 4) == "job_" then
+		profile.job = id
 	else
 		return false
 	end
@@ -4557,13 +4595,17 @@ local function startRound(): Round
 			end
 		end
 		local freed = 0
+		local medic = Data.job(player) == "job_medic"
 		for other, value in status do
 			if value == "Lost" and other.Character then
 				setStatus(other, "Active")
-				r.immuneUntil[other] = os.clock() + Config.MANAGER.reviveImmunity
+				r.immuneUntil[other] = os.clock() + Config.MANAGER.reviveImmunity * (if medic then Config.JOB.medicSafe else 1)
 				teleport(other, mall.lostOutside, 4)
 				freed += 1
 			end
+		end
+		if freed > 0 and medic then
+			pay(player, Config.JOB.medicFee * freed, "RESCUE FEE")
 		end
 		if freed > 0 then
 			Data.badge(player, "Rescuer")
@@ -4613,7 +4655,8 @@ local function update(r: Round, dt: number): string?
 		local level = stamina[player] or 1
 		local before = level
 		if running(player) and not coffeeUntil[player] then
-			level = math.max(0, level - dt / Config.SPRINT.seconds)
+			local wind = if Data.job(player) == "job_runner" then Config.JOB.stamina else 1
+			level = math.max(0, level - dt / (Config.SPRINT.seconds * wind))
 			ranAt[player] = now
 			if level <= 0 then
 				winded[player] = true
@@ -4743,7 +4786,8 @@ local function update(r: Round, dt: number): string?
 			if player:GetAttribute("FlashOn") then
 				local level = player:GetAttribute("Battery")
 				local current = if type(level) == "number" then level else 0
-				current = math.max(0, current - dt * 100 / Config.BATTERY_SECONDS * r.drainScale)
+				local thrift = if Data.job(player) == "job_electrician" then Config.JOB.battery else 1
+				current = math.max(0, current - dt * 100 / Config.BATTERY_SECONDS * r.drainScale * thrift)
 				player:SetAttribute("Battery", current)
 				if current <= 0 then
 					setFlash(player, false)
@@ -5217,7 +5261,12 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		elseif kind == "Buy" then
 			toast(player, Data.buyCosmetic(player, arg))
 		elseif kind == "Equip" then
-			Data.equip(player, arg)
+			-- A job is chosen for the whole dream, out in the lot.
+			if string.sub(arg, 1, 4) == "job_" and (status[player] == "Active" or status[player] == "Lost") then
+				toast(player, "Jobs are picked in the parking lot, before the doors open.")
+			else
+				Data.equip(player, arg)
+			end
 		elseif kind == "Promo" then
 			toast(player, Data.redeem(player, arg))
 		elseif kind == "Product" then
@@ -7752,6 +7801,21 @@ local function rebuildShop()
 			end)
 		end
 	end
+	if Config.JOB.enabled then
+		heading("JOBS  ·  one perk each  ·  picked in the parking lot")
+		for _, job in Config.Jobs do
+			local inUse = attr(player, "Job") == job.id
+			if owned[job.id] then
+				row(job.name, job.perk, if inUse then "ON THE JOB" else "TAKE JOB", INK, not inUse, function()
+					net:FireServer("Equip", job.id)
+				end)
+			else
+				row(job.name, job.perk, string.format("BUY  %d", job.cost), GOLD, balance >= job.cost, function()
+					net:FireServer("Buy", job.id)
+				end)
+			end
+		end
+	end
 	heading("FLASHLIGHT BEAMS")
 	for _, beam in Config.Beams do
 		cosmetic(beam.id, beam.name, beam.cost, 0, attr(player, "Beam") == beam.id)
@@ -9117,7 +9181,7 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()
@@ -9329,7 +9393,8 @@ do
 			if typeof(secondPos) == "Vector3" then
 				distance = math.min(distance, (root.Position - secondPos).Magnitude)
 			end
-			strength = math.clamp(1 - distance / 70, 0, 1)
+			local reach = if Config.JOB.enabled and attr(player, "Job") == "job_lookout" then 70 * Config.JOB.hearing else 70
+			strength = math.clamp(1 - distance / reach, 0, 1)
 		end
 		local pulse = 0.65 + 0.35 * math.sin(os.clock() * (4 + strength * 8))
 		tint.BackgroundTransparency = 1 - 0.32 * strength * pulse

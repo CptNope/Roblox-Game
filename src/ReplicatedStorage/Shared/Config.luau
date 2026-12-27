@@ -418,8 +418,27 @@ Config.Titles = {
 	{ id = "title_opening", name = "Opening Night Legend", cost = -3, need = 0 },
 }
 
+-- JOBS. One perk each, bought with Mall Tokens and picked out in the parking
+-- lot (not inside a dream). They give a team something to split up: one
+-- listens, one runs the errands, one keeps the lights on, one does the rescues.
+Config.JOB = {
+	enabled = true,
+	stamina = 1.5, -- Runner: a full stamina bar lasts this many times longer
+	battery = 0.7, -- Electrician: the flashlight drains at this fraction of the usual rate
+	hearing = 1.4, -- Lookout: the heartbeat starts this many times further from the Night Manager
+	medicSafe = 2, -- Medic: shoppers they claim are left alone this many times longer
+	medicFee = 20, -- Medic: Mall Tokens per shopper claimed
+}
+Config.Jobs = {
+	{ id = "job_shopper", name = "Shopper", cost = 0, perk = "No perk. Everyone starts here." },
+	{ id = "job_runner", name = "Runner", cost = 300, perk = "Your stamina lasts half as long again." },
+	{ id = "job_electrician", name = "Electrician", cost = 300, perk = "Your flashlight battery drains 30% slower." },
+	{ id = "job_lookout", name = "Lookout", cost = 400, perk = "You hear the Night Manager from 40% further off." },
+	{ id = "job_medic", name = "Medic", cost = 400, perk = "Shoppers you claim are safe twice as long. Each pays you 20." },
+}
+
 function Config.cosmeticName(id: string): string
-	for _, list in { Config.Beams, Config.Trails, Config.Titles } :: { any } do
+	for _, list in { Config.Beams, Config.Trails, Config.Titles, Config.Jobs } :: { any } do
 		for _, entry in list do
 			if entry.id == id then
 				return entry.name

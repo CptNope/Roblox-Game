@@ -2288,6 +2288,14 @@ do
 	send(alice, "Product", "StarterPack")
 	Mock.advance(0.2)
 	expect(#Mock.prompts == prompts and ui("Shop/Items/Welcome Pack") == nil, "and is not offered to that player again")
+	-- Jobs for the last dream, set up directly: the shop side is tested after closing time,
+	-- when the lot is known to stay open long enough.
+	for _, hire in { { alice, "job_runner" }, { bob, "job_electrician" }, { dave, "job_medic" } } do
+		send(hire[1], "Debug", "tokens")
+		expect(Data.buyCosmetic(hire[1], hire[2]) == "Purchased." and Data.equip(hire[1], hire[2]) == true, hire[1].Name .. " is hired")
+	end
+	expect(alice:GetAttribute("Job") == "job_runner" and bob:GetAttribute("Job") == "job_electrician" and dave:GetAttribute("Job") == "job_medic", "Alice is the Runner, Bob the Electrician and Dave the Medic")
+	expect(Data.equip(erin, "job_lookout") == false and erin:GetAttribute("Job") == "job_shopper", "a job that has not been bought cannot be taken")
 	click("Side/Wallet/ShopButton")
 	expect(ui("Shop").Visible == false, "the shop is closed again")
 	-- On the receipt: Club Points, and the pack offered to someone who has not bought it.
@@ -2383,6 +2391,30 @@ do
 		Mock.advance(0.2)
 		hide()
 	end
+	-- Jobs inside the dream. Alice is the Runner, Bob the Electrician.
+	send(alice, "Equip", "job_shopper")
+	pause()
+	expect(alice:GetAttribute("Job") == "job_runner", "a job cannot be changed inside a dream")
+	if status(bob) == "Active" then
+		for _, p in { alice, bob } do
+			p:SetAttribute("Battery", 100)
+			p:SetAttribute("FlashOn", true)
+		end
+		for _ = 1, 30 do
+			pause()
+		end
+		local used = { alice = 100 - alice:GetAttribute("Battery"), bob = 100 - bob:GetAttribute("Battery") }
+		expect(used.alice > 1 and math.abs(used.bob / used.alice - Config.JOB.battery) < 0.02, string.format("the Electrician's battery drains at 70%% of the usual rate: %.2f against %.2f", used.bob, used.alice))
+		alice:SetAttribute("FlashOn", false)
+		bob:SetAttribute("FlashOn", false)
+	end
+	send(alice, "Sprint", true)
+	for _ = 1, math.ceil(Config.SPRINT.seconds / 0.2) + 1 do
+		pause()
+	end
+	expect(alice:GetAttribute("Stamina") > 20 and alice:GetAttribute("Running") == true, "the Runner is still running when a Shopper's bar would be empty: " .. tostring(alice:GetAttribute("Stamina")))
+	send(alice, "Sprint", false)
+	pause()
 	if status(bob) == "Active" then
 		send(bob, "Debug", "caught")
 	end
@@ -2416,6 +2448,21 @@ do
 	prompts = #Mock.prompts
 	send(alice, "WakeAll")
 	expect(status(bob) == "Active" and alice:GetAttribute("WakeAll") == 0 and #Mock.prompts == prompts, "a kept charge wakes the team without another purchase")
+	-- The Medic's fee: Dave claims Bob at the desk.
+	send(bob, "Debug", "caught")
+	pause()
+	if status(dave) ~= "Active" then
+		send(alice, "WakeAll") -- nothing left in the pocket: Dave is fetched the ordinary way below if this does nothing
+		pause()
+	end
+	expect(status(bob) == "Lost", "Bob is held once more")
+	local medicReady = status(dave) == "Active"
+	if medicReady then
+		dave:SetAttribute("Hidden", true)
+		use(dave, promptOf(named("ClaimDesk")[1]))
+		pause()
+		expect(status(bob) == "Active", "the Medic claims him")
+	end
 	-- Closing time: real receipts, with Club Points and the Welcome Pack offer.
 	Config.SEASON.id = 3 -- a fresh season, so Alice has tiers left to climb
 	local tier = bob:GetAttribute("SeasonTier")
@@ -2423,6 +2470,7 @@ do
 	send(alice, "Debug", "stamp")
 	mark = #Mock.sent
 	pause()
+	Config.INTERMISSION = 120 -- the lot stays open afterwards for the shop checks below
 	send(alice, "Debug", "close")
 	waitFor(400, function()
 		hide()
@@ -2433,8 +2481,32 @@ do
 	if bobs and alices then
 		expect(type(alices.club) == "table" and alices.club.earned >= Config.SEASON.points["LOYALTY STAMP"] and alices.club.tier == alice:GetAttribute("SeasonTier") and alices.club.per == Config.SEASON.perTier, "the receipt carries the Club Points the dream earned: " .. tostring(alices.club and alices.club.earned))
 		expect(alices.starter == false and bobs.starter == true, "the Welcome Pack is offered to the player who has not bought it")
+		local daves = slips.of(dave, mark)
+		expect(not medicReady or (daves ~= nil and slips.line(daves, "RESCUE FEE").count == 1 and slips.line(daves, "RESCUE FEE").tokens >= Config.JOB.medicFee), "the Medic's receipt has the rescue fee on it")
+		expect(medicReady, "Dave was free to do the rescue (otherwise the fee was not tested)")
+		expect(slips.line(alices, "RESCUE FEE").count == 0, "and nobody else's does")
 		expect(tier == 0 and bob:GetAttribute("SeasonInto") == bobs.club.earned, "Bob's points are the ones his receipt shows: " .. tostring(bob:GetAttribute("SeasonInto")))
 	end
+	-- Back in the lot: the real receipt, then jobs in the shop.
+	waitFor(100, function()
+		return status(alice) == "Lobby"
+	end)
+	Mock.advance(Config.RECEIPT.delay + 0.5)
+	expect(status(alice) == "Lobby" and ui("Receipt").Visible == true and string.find(ui("Receipt/Club").Text, "CLUB POINTS +", 1, true) ~= nil, "the real receipt is on screen in the lot with its Club Points: " .. ui("Receipt/Club").Text)
+	click("Receipt/Keep")
+	if not ui("Shop").Visible then
+		click("Side/Wallet/ShopButton")
+	end
+	Mock.advance(0.2)
+	expect(ui("Shop/Items/Runner/Action").Text == "ON THE JOB" and ui("Shop/Items/Shopper/Action").Text == "TAKE JOB" and ui("Shop/Items/Lookout/Action").Text == "BUY  400", "the shop shows the job in use, the ones owned and the ones for sale")
+	expect(string.find(ui("Shop/Items/Lookout/Detail").Text, "40% further", 1, true) ~= nil, "each job's row says what it does")
+	local wallet = alice:GetAttribute("Tokens")
+	click("Shop/Items/Lookout/Action")
+	Mock.advance(0.2)
+	expect(alice:GetAttribute("Tokens") == wallet - 400 and ui("Shop/Items/Lookout/Action").Text == "TAKE JOB" and alice:GetAttribute("Job") == "job_runner", "buying a job spends the tokens and does not switch to it")
+	click("Shop/Items/Lookout/Action")
+	Mock.advance(0.2)
+	expect(alice:GetAttribute("Job") == "job_lookout" and ui("Shop/Items/Lookout/Action").Text == "ON THE JOB" and ui("Shop/Items/Runner/Action").Text == "TAKE JOB", "taking a job in the lot switches to it")
 end
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))

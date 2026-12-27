@@ -23,6 +23,7 @@ export type Profile = {
 	beam: string,
 	title: string,
 	trail: string,
+	job: string, -- the job in use, one of Config.Jobs
 	escapes: number,
 	dreams: number,
 	deepest: number,
@@ -78,7 +79,8 @@ local function defaultProfile(): Profile
 	return {
 		tokens = 0,
 		revives = Config.STARTING_REVIVES,
-		owned = { beam_classic = true, title_shopper = true, trail_none = true },
+		owned = { beam_classic = true, title_shopper = true, trail_none = true, job_shopper = true },
+		job = "job_shopper",
 		beam = "beam_classic",
 		title = "title_shopper",
 		trail = "trail_none",
@@ -153,6 +155,9 @@ local function sanitize(raw: any): Profile
 	if type(raw.trail) == "string" then
 		p.trail = raw.trail
 	end
+	if type(raw.job) == "string" and p.owned[raw.job] then
+		p.job = raw.job
+	end
 	if type(raw.codes) == "table" then
 		for code, used in raw.codes do
 			if type(code) == "string" and used == true then
@@ -210,6 +215,12 @@ end
 function Data.ownsPass(player: Player, key: string): boolean
 	local cache = passCache[player]
 	return cache ~= nil and cache[key] == true
+end
+
+-- The job in use, or the plain one while jobs are switched off.
+function Data.job(player: Player): string
+	local profile = profiles[player]
+	return if profile and Config.JOB.enabled then profile.job else "job_shopper"
 end
 
 function Data.beamColor(player: Player): Color3
@@ -344,6 +355,7 @@ function Data.sync(player: Player)
 	player:SetAttribute("Beam", profile.beam)
 	player:SetAttribute("Title", profile.title)
 	player:SetAttribute("Trail", profile.trail)
+	player:SetAttribute("Job", profile.job)
 	player:SetAttribute("Owned", HttpService:JSONEncode(profile.owned))
 	player:SetAttribute("VIP", Data.ownsPass(player, "VIP"))
 	player:SetAttribute("LightSleeper", Data.ownsPass(player, "LightSleeper"))
@@ -729,6 +741,11 @@ function Data.buyCosmetic(player: Player, id: string): string
 			cost = trail.cost
 		end
 	end
+	for _, job in Config.Jobs do
+		if job.id == id and Config.JOB.enabled then
+			cost = job.cost
+		end
+	end
 	if not cost then
 		return "That is not for sale."
 	elseif cost == -1 then
@@ -760,6 +777,8 @@ function Data.equip(player: Player, id: string): boolean
 		profile.title = id
 	elseif string.sub(id, 1, 6) == "trail_" then
 		profile.trail = id
+	elseif string.sub(id, 1, 4) == "job_" then
+		profile.job = id
 	else
 		return false
 	end

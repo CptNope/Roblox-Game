@@ -1752,13 +1752,17 @@ local function startRound(): Round
 			end
 		end
 		local freed = 0
+		local medic = Data.job(player) == "job_medic"
 		for other, value in status do
 			if value == "Lost" and other.Character then
 				setStatus(other, "Active")
-				r.immuneUntil[other] = os.clock() + Config.MANAGER.reviveImmunity
+				r.immuneUntil[other] = os.clock() + Config.MANAGER.reviveImmunity * (if medic then Config.JOB.medicSafe else 1)
 				teleport(other, mall.lostOutside, 4)
 				freed += 1
 			end
+		end
+		if freed > 0 and medic then
+			pay(player, Config.JOB.medicFee * freed, "RESCUE FEE")
 		end
 		if freed > 0 then
 			Data.badge(player, "Rescuer")
@@ -1808,7 +1812,8 @@ local function update(r: Round, dt: number): string?
 		local level = stamina[player] or 1
 		local before = level
 		if running(player) and not coffeeUntil[player] then
-			level = math.max(0, level - dt / Config.SPRINT.seconds)
+			local wind = if Data.job(player) == "job_runner" then Config.JOB.stamina else 1
+			level = math.max(0, level - dt / (Config.SPRINT.seconds * wind))
 			ranAt[player] = now
 			if level <= 0 then
 				winded[player] = true
@@ -1938,7 +1943,8 @@ local function update(r: Round, dt: number): string?
 			if player:GetAttribute("FlashOn") then
 				local level = player:GetAttribute("Battery")
 				local current = if type(level) == "number" then level else 0
-				current = math.max(0, current - dt * 100 / Config.BATTERY_SECONDS * r.drainScale)
+				local thrift = if Data.job(player) == "job_electrician" then Config.JOB.battery else 1
+				current = math.max(0, current - dt * 100 / Config.BATTERY_SECONDS * r.drainScale * thrift)
 				player:SetAttribute("Battery", current)
 				if current <= 0 then
 					setFlash(player, false)
@@ -2412,7 +2418,12 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		elseif kind == "Buy" then
 			toast(player, Data.buyCosmetic(player, arg))
 		elseif kind == "Equip" then
-			Data.equip(player, arg)
+			-- A job is chosen for the whole dream, out in the lot.
+			if string.sub(arg, 1, 4) == "job_" and (status[player] == "Active" or status[player] == "Lost") then
+				toast(player, "Jobs are picked in the parking lot, before the doors open.")
+			else
+				Data.equip(player, arg)
+			end
 		elseif kind == "Promo" then
 			toast(player, Data.redeem(player, arg))
 		elseif kind == "Product" then

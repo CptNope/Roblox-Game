@@ -824,6 +824,21 @@ local function rebuildShop()
 			end)
 		end
 	end
+	if Config.JOB.enabled then
+		heading("JOBS  ·  one perk each  ·  picked in the parking lot")
+		for _, job in Config.Jobs do
+			local inUse = attr(player, "Job") == job.id
+			if owned[job.id] then
+				row(job.name, job.perk, if inUse then "ON THE JOB" else "TAKE JOB", INK, not inUse, function()
+					net:FireServer("Equip", job.id)
+				end)
+			else
+				row(job.name, job.perk, string.format("BUY  %d", job.cost), GOLD, balance >= job.cost, function()
+					net:FireServer("Buy", job.id)
+				end)
+			end
+		end
+	end
 	heading("FLASHLIGHT BEAMS")
 	for _, beam in Config.Beams do
 		cosmetic(beam.id, beam.name, beam.cost, 0, attr(player, "Beam") == beam.id)
@@ -2189,7 +2204,7 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()
@@ -2401,7 +2416,8 @@ do
 			if typeof(secondPos) == "Vector3" then
 				distance = math.min(distance, (root.Position - secondPos).Magnitude)
 			end
-			strength = math.clamp(1 - distance / 70, 0, 1)
+			local reach = if Config.JOB.enabled and attr(player, "Job") == "job_lookout" then 70 * Config.JOB.hearing else 70
+			strength = math.clamp(1 - distance / reach, 0, 1)
 		end
 		local pulse = 0.65 + 0.35 * math.sin(os.clock() * (4 + strength * 8))
 		tint.BackgroundTransparency = 1 - 0.32 * strength * pulse
