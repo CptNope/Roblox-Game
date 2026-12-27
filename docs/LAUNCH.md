@@ -17,6 +17,7 @@ back to fix something.
 | Studio MCP | Connected to Claude Desktop 26 Dec. Opening a place through it leaves Studio without its Save and Publish menus, so only use it on a place Jeremy opened himself |
 | Phones and tablets | **Layout done and checked in Studio's HUD preview 26 Dec** (phone sizes 844x390, 667x375, 640x360): thumb buttons for the light and running beside jump, a loyalty card that folds to its three stamps, panels sized to fit. **Not yet tried on a real phone**: touch feel, the notch, and frame rate with the mall's lighting are unknown |
 | Art | **Visual pass 26 Dec, seen in Studio.** Still built from blocks, now dressed: violet dark and fog instead of black, pale ceilings with beams, floor inlays, wall trim and teal cove lights, each store with a lit sign, lit windows with stock and a door mat in its own colour, strange signs on the walls and hung from beams (Chloe's idea; 5 on the ground floor, 3 more per level down), a scrolling ticker, a slowly turning atrium sign, failing ceiling tubes, dust under the lamps, the Night Manager's glowing eyes and smile on a face in shadow, and neon plus a lit canopy on the mall's front. All values are in `Config.LOOK`. On touch screens the ceiling lights cast no shadows and the dust is off. **Frame rate on a real phone not measured** |
+| Chloe's ideas | In the game: arcade puzzle, Dream Soda, her product names, flash floods, restrooms, hospital and school wings, dream map pieces, coins, strange signs, and as of 26 Dec the jump-scare button (60 Mall Tokens each; 45 s cooldown; nobody scared twice inside 90 s; anyone can switch scares off for themselves and then nothing is spent), an overgrown airport gate from level B3 down, and the dream map as a hand-drawn sheet the character holds up. Left out: one product name; a second one is held back |
 | Sound | **First pass 26 Dec, not yet listened to by a person.** Tube hum as ambience ("Light Bulb Buzz 2 (SFX)", Pro Sound Effects), slowed bossa nova from the atrium sign that fades with distance ("Prima Bossa Nova", APM Music), and a stinger when caught ("Beautiful Horror - Stinger 1", APM Music): all free Creator Store audio from the libraries Roblox licenses for experiences, all confirmed to load in Studio. Stamp, mall-shift and heartbeat still use built-in effects. Levels are in `Config.SOUND` |
 | Passes and products | **Created 26 Dec**, on sale at the prices below, IDs in `Config.luau`. Managed pricing is off on all seven |
 | Badges | All nine created (five on 26 Dec, four after the quota reset at midnight GMT); IDs in `Config.luau` |
@@ -47,8 +48,8 @@ transfer for the 50/50 split.
 5. **Sound.** Confirm the placeholder effects play. Add an ambience loop to
    `Config.Sounds` from audio you have rights to. A horror game without a
    soundscape will not hold players.
-6. **Store page.** Icon, thumbnails, description, and the Maturity & Compliance
-   questionnaire (below).
+6. **Store page.** Icon, thumbnails, description, and the content rating
+   (below).
 7. **Phone.** The HUD has a phone layout (`HudLayout.luau`), and the Studio
    test panel's "Preview: phone layout" button shows it at phone sizes without
    a device. Still to do on a real phone, or at least Studio's device
@@ -151,22 +152,86 @@ winter): the sixth badge was free minutes after the reset.
 - `Config.Codes`: `WELCOME` and `MALLWORLD` exist. Put `WELCOME` in the
   description; save `MALLWORLD` for a Discord or TikTok post.
 
-## Maturity & Compliance questionnaire
+## Content rating (drafted 26 Dec 2026, check against the live form)
 
-Answer for what is actually in the game:
+Roblox calls this Content ratings now. A game with no rating cannot be played
+by anyone once it is public, so this comes before the soft launch.
 
-- Fear: yes, repeated scary moments (a pursuer, darkness, flickering lights,
-  a caught screen). Not gory or graphic.
-- Violence, blood, gambling, alcohol, romance: none. The arcade's claw machine
-  is a skill game played with free in-game tokens and gives no prize of value,
-  so it is not gambling and not a paid random item.
-- Crude humour: at most mild. Deeper levels have restrooms (stalls, toilets, a
-  spill on the floor); nothing is shown happening in them.
-- Paid random items: none. Everything in the shop says exactly what you get.
-- Flashing lights: yes (the lights stutter when the mall shifts).
+Where: Creator Hub > EVERMALL > Publish settings > Content ratings > Get a
+rating. Name, description and genre are already filled in, which the form
+needs. Allow 15 minutes to an hour. If the account is not age-verified as 18+
+the result can take a few days to appear.
 
-That should land on a Mild or Moderate label. Do not understate the fear to get
-a lower one; Roblox reviews answers and can pull the label.
+How it goes for a new game:
+
+1. App type: Game.
+2. The age-restricted content question. EVERMALL has none of what Restricted
+   covers (strong violence, realistic blood, alcohol, romance, strong
+   language), so the honest answer is no. Roblox's page says that answer alone
+   makes the game available to players aged 16 and over.
+3. To reach younger players the game also has to meet Roblox's Kids and Select
+   publishing requirements; Roblox's reviewers then look at it and assign the
+   regional (IARC) ratings for you to accept. Minimal and Mild games can be in
+   Kids (5 to 8) and Select (9 to 15); Moderate games in Select and 16+. Plan
+   on launching to 16+ first and the younger audience following review.
+
+Draft answers for the full questionnaire, for what is actually in the game:
+
+| Topic | Answer | Why |
+| --- | --- | --- |
+| Violence, blood | None | Nobody is hit or hurt. Being caught is a fade to a text screen |
+| Fear: scary elements | Yes, very often | Darkness, a pursuer, lights that stutter, strange signs |
+| Fear: horrifying elements | Yes, often | Roblox's page counts jump scares and sustained tension as horrifying, not merely scary. The Night Manager's chase is sustained tension, and the jump-scare button is a jump scare by name. No wounds, gore or disfigurement anywhere |
+| Crude humour | None, or mild at most | Deep levels have restroom stalls; nothing happens in them |
+| Gambling | None | The arcade is a timing game played with free in-game tokens; it pays nothing of value |
+| Paid random items | None | Every shop row says exactly what you get |
+| Alcohol, romance, strong language | None | |
+| Social features | Yes | Any game where players can chat counts. EVERMALL adds nothing beyond Roblox's own chat, blocking and reporting |
+| Social hangout, free-form creation, media sharing | No | It is a round-based escape game |
+| Flashing lights | Yes | The lights stutter when the mall shifts. The jump-scare face swells once and fades; it does not strobe |
+
+Expect Mild or Moderate. Which one decides whether the youngest group (Kids,
+5 to 8) can ever play, so two honest levers exist if Moderate is not wanted:
+`Config.SCARE.enabled = false` removes the jump-scare button, and the
+Night Manager's chase can be made shorter. Do not understate the fear to get a
+lower label: Roblox reviews the answers and can pull the rating.
+
+## The group and the 50/50 split
+
+Do this before going public, in this order. Steps 1 to 3 are Jeremy's; none
+of it can be done from the game's code.
+
+1. **Verify the account's email** (Roblox.com > Settings > Account Info).
+   Transfers need it. Turn on 2-step verification while there.
+2. **Create the group**: Roblox.com > Communities > Create. Costs 100 Robux.
+   Jeremy owns it.
+3. **Chloe joins the group** (she has to request or be invited by her Roblox
+   username, which she has not posted yet). Give her a role. She does not need
+   publish or revenue-management rights to be paid; granting the
+   revenue-management right would also require 2-step verification on her side.
+4. **Transfer EVERMALL to the group**: Creator Hub > EVERMALL > Overview,
+   scroll to Initiate ownership transfer, pick the group, type the game's name
+   to confirm. It is free and it cannot be moved back to a personal account.
+   Saved player data moves with it.
+5. **Check the game after the transfer**: passes, products and badges keep
+   their IDs, but open the shop in a Studio playtest and confirm BUY still
+   opens the right prompts.
+6. **Set the split**: Creator Hub > the group > Finances > Payouts. Add a
+   recurring split for EVERMALL of 50% to Chloe and 50% to Jeremy. The page
+   can be locked on a brand-new group (Roblox cites the group's age or having
+   no funds yet); if so, set it as soon as it unlocks and until then pay out
+   by hand with a one-time payout.
+7. **Put the group's ID in `Config.GROUP_ID`** and republish, so members get
+   the daily bonus the game already supports.
+
+Two things to know about the money:
+
+- Each member's cut of a sale is rounded down to a whole Robux, so on the
+  cheapest item (25 Robux, about 17 after Roblox's share) a 50% split pays 8
+  to each and leaves 1 in the group's balance. It adds up correctly over time
+  only if the leftover is paid out now and then.
+- A split pays members only while they are in the group. If someone leaves,
+  their share goes to the group's balance instead.
 
 ## What to watch after launch
 
@@ -186,3 +251,7 @@ Creator Hub > Analytics, all logged by the game with no extra setup:
 - Icon size: https://create.roblox.com/docs/production/publishing/experience-icons
 - Thumbnail size and limit: https://create.roblox.com/docs/production/promotion/thumbnails
 - Maturity labels: https://create.roblox.com/docs/production/promotion/content-maturity
+- Content ratings, the questionnaire and the 16+ start: https://create.roblox.com/docs/production/promotion/content-ratings
+- Groups, the 100 Robux fee and payouts: https://create.roblox.com/docs/projects/groups
+- Ownership transfer: https://create.roblox.com/docs/projects/experience-ownership-transfer
+- Split rounding: https://devforum.roblox.com/t/recurring-group-payouts-can-pay-0-robux-per-sale-when-automatic-payout-is-less-than-100/4909344
