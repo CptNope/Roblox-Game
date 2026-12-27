@@ -443,7 +443,6 @@ local function touchButton(name: string, label: string): TextButton
 	b.BorderSizePixel = 0
 	b.AutoButtonColor = true
 	b.Visible = false
-	b.ZIndex = 30
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0.5, 0)
 	corner.Parent = b
@@ -1400,6 +1399,14 @@ end
 -- often: it only touches the panels when the screen, the input type or the
 -- card's fold state has changed.
 local appliedKey = ""
+-- The thumb buttons step aside while a panel that fills the screen is open, so
+-- they neither cover its buttons nor get pressed through it.
+local thumbButtons = false
+local function showThumbButtons()
+	local show = thumbButtons and not (shop.Visible or dreamMap.Visible or keypad.Visible)
+	touchLight.Visible = show
+	touchRun.Visible = show
+end
 local function onTouchScreen(): boolean
 	if preview then
 		return true
@@ -1492,12 +1499,12 @@ local function rescale()
 	runButton.Visible = not touch
 	shopButton.Text = if touch then "SHOP" else "SHOP  [B]"
 	mapButton.Text = if touch then "MAP" else "MAP  [M]"
-	touchLight.Visible = layout.light ~= nil
-	touchRun.Visible = layout.run ~= nil
+	thumbButtons = layout.light ~= nil and layout.run ~= nil
 	if layout.light and layout.run then
 		rect(touchLight, layout.light)
 		rect(touchRun, layout.run)
 	end
+	showThumbButtons()
 end
 foldButton.MouseButton1Click:Connect(function()
 	cardOpen = not cardOpen
@@ -1738,6 +1745,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 		elapsed = 0
 		refresh()
 		rescale()
+		showThumbButtons()
 		if os.clock() >= nextRing then
 			for _, lamp in CollectionService:GetTagged("PayPhone") do
 				if lamp:IsA("BasePart") and lamp:GetAttribute("Ringing") == true then

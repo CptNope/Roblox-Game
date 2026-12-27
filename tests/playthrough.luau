@@ -678,6 +678,12 @@ do
 	click("TouchRun")
 	Mock.advance(0.5)
 	expect(alice:GetAttribute("Running") == false, "and stops it")
+	click("Side/Wallet/ShopButton")
+	Mock.advance(0.3)
+	expect(ui("Shop").Visible == true and ui("TouchLight").Visible == false and ui("TouchRun").Visible == false, "the thumb buttons step aside while the shop is open")
+	click("Side/Wallet/ShopButton")
+	Mock.advance(0.3)
+	expect(ui("Shop").Visible == false and ui("TouchLight").Visible == true, "and come back when it closes")
 	local marks = 0
 	for _, child in stageFrame:GetChildren() do
 		if child.Name == "PreviewMark" then
