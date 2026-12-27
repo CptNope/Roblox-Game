@@ -15,6 +15,7 @@ export type Built = {
 	doors: ProximityPrompt,
 	status: TextLabel,
 	board: TextLabel,
+	weekBoard: TextLabel,
 }
 
 function Lobby.build(): Built
@@ -149,7 +150,14 @@ function Lobby.build(): Built
 	spawn.Parent = folder
 
 	folder.Parent = workspace
-	return { spawn = spawnPos, doors = prompt, status = statusLabel, board = boardLabel }
+	-- This week's deepest wake-ups, on the other side of the doors.
+	local weekTitle = Build.block(folder, "DeepestTitle", Vector3.new(30, 3, 0.6), Build.facing(c + Vector3.new(-76, 15.5, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	Build.label(weekTitle, Enum.NormalId.Front, "DEEPEST THIS WEEK", Color3.fromRGB(70, 214, 200), nil)
+	local weekPart = Build.block(folder, "Deepest", Vector3.new(30, 12, 0.6), Build.facing(c + Vector3.new(-76, 8, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	local weekLabel = Build.label(weekPart, Enum.NormalId.Front, "Nobody has woken up this week.", Color3.fromRGB(240, 236, 220), nil)
+	weekLabel.Font = Enum.Font.GothamMedium
+	Build.light(weekPart, Color3.fromRGB(70, 214, 200), 0.7, 24, false)
+	return { spawn = spawnPos, doors = prompt, status = statusLabel, board = boardLabel, weekBoard = weekLabel }
 end
 
 return Lobby

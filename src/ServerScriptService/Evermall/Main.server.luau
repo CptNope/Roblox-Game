@@ -643,7 +643,15 @@ local function escape(player: Player, r: Round)
 		Data.badge(player, "Basement")
 	end
 	local got = pay(player, Config.REWARD.escape * r.rewardScale, "WOKE UP")
-	net:FireClient(player, "Fade", "You wake up in your car.")
+	-- The ending: waking up from the last floor.
+	local finished = Config.ENDING.enabled and r.depth >= Config.DEPTH.max
+	if finished then
+		got += pay(player, Config.ENDING.tokens, "THE LAST FLOOR")
+		Data.ending(player)
+		Data.badge(player, Config.ENDING.badge)
+		toast(nil, player.DisplayName .. " went all the way down, and woke up.", "good")
+	end
+	net:FireClient(player, "Fade", if finished then Config.ENDING.line else "You wake up in your car.")
 	sendReceipt(player, r, "Escaped")
 	task.delay(0.8, function()
 		teleport(player, lobby.spawn, 6)
@@ -1209,7 +1217,7 @@ local function startRound(): Round
 	end
 
 	local managers = { Manager.spawn(mall, "4,0", canTarget, onCaught, speedScale) }
-	if #Players:GetPlayers() >= Config.MANAGER.secondAt or modifier.id == "doubleshift" then
+	if #Players:GetPlayers() >= Config.MANAGER.secondAt or modifier.id == "doubleshift" or level >= Config.DEPTH.finaleAt then
 		table.insert(managers, Manager.spawn(mall, "6,6", canTarget, onCaught, speedScale))
 	end
 
@@ -2086,7 +2094,8 @@ local function finish(r: Round, reason: string)
 
 	-- Somebody woke up: the next dream is one level further down. Nobody did:
 	-- back to the ground floor.
-	depth = if r.anyEscaped then math.min(r.depth + 1, Config.DEPTH.max) else 0
+	-- Past the last floor there is only the ground floor again.
+	depth = if r.anyEscaped and r.depth < Config.DEPTH.max then r.depth + 1 else 0
 	local coming = nextDepth()
 	state:SetAttribute("Depth", coming)
 	if coming > r.depth then
@@ -2472,6 +2481,7 @@ end)
 task.spawn(function()
 	while true do
 		lobby.board.Text = Data.topEscapes()
+		lobby.weekBoard.Text = Data.topDepths()
 		task.wait(Config.LEADERBOARD_REFRESH)
 	end
 end)

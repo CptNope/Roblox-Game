@@ -94,9 +94,10 @@ Config.BATTERY_PICKUP = 50
 -- dream one level further down; a dream nobody wakes from goes back to the
 -- ground floor. Deeper levels pay more and are harder.
 Config.DEPTH = {
-	max = 4, -- B4 is the deepest level
-	-- Ceiling-light colour on B1, B2, B3 and B4: sickly green, sodium amber, emergency red, cold blue.
-	tints = { Color3.fromRGB(190, 255, 215), Color3.fromRGB(255, 200, 120), Color3.fromRGB(255, 120, 110), Color3.fromRGB(140, 150, 255) },
+	max = 5, -- B5 is the deepest level, and the last: waking up from it is the ending (Config.ENDING)
+	finaleAt = 5, -- from this level down two Night Managers are always on the floor
+	-- Ceiling-light colour on B1 to B5: sickly green, sodium amber, emergency red, cold blue, bone white.
+	tints = { Color3.fromRGB(190, 255, 215), Color3.fromRGB(255, 200, 120), Color3.fromRGB(255, 120, 110), Color3.fromRGB(140, 150, 255), Color3.fromRGB(235, 235, 255) },
 	rewardPerLevel = 0.25, -- +25% Mall Tokens per level
 	speedPerLevel = 0.02, -- the Night Manager patrols and chases 2% faster per level (still slower than a player)
 	shiftPerLevel = 0.1, -- the mall rearranges 10% sooner per level
@@ -106,7 +107,21 @@ Config.DEPTH = {
 	wingsAt = 2, -- from this level down two corridors turn into a hospital ward and a school hallway (Chloe's)
 	terminalAt = 3, -- from this level down a third is an overgrown airport gate (Chloe's)
 }
-Config.FORCE_DEPTH = -1 -- 0 to 4 pins every dream to that level (events, testing); -1 is normal play
+Config.FORCE_DEPTH = -1 -- 0 to 5 pins every dream to that level (events, testing); -1 is normal play
+-- THE ENDING. Five dreams in a row that somebody wakes up from bring a server
+-- to level B5. Everyone who wakes up from that one has finished the game: they
+-- are paid, get a title that cannot be had any other way (and the LastFloor
+-- badge once it exists), and the server's next dream is back on the ground floor.
+Config.ENDING = {
+	enabled = true,
+	tokens = 500,
+	title = "title_lastfloor",
+	badge = "LastFloor",
+	line = "You wake up in your own bed. Properly, this time.",
+}
+-- The board on the front of the mall for the deepest level woken up from this
+-- week (UTC). Each week has its own store, named with the week number.
+Config.DEPTH_BOARD_STORE = "Evermall_Depth_v1"
 function Config.levelName(depth: number): string
 	return if depth <= 0 then "GROUND FLOOR" else "LEVEL B" .. tostring(depth)
 end
@@ -204,6 +219,7 @@ local badges: { [string]: number } = {
 	Basement = 3459397922979224, -- woke up from level B2 or deeper
 	Archivist = 1555623751119121, -- found every staff memo
 	Cartographer = 3994500618648241, -- found every piece of the dream map
+	LastFloor = 0, -- woke up from level B5. Not created yet: make it in Creator Hub and paste its ID
 }
 Config.Badges = badges
 
@@ -438,6 +454,7 @@ Config.Titles = {
 	{ id = "title_goldcard", name = "Gold Card Holder", cost = -3, need = 0 },
 	{ id = "title_opening", name = "Opening Night Legend", cost = -3, need = 0 },
 	{ id = "title_clerk", name = "Lost & Found Clerk", cost = -5, need = 0 },
+	{ id = "title_lastfloor", name = "Went All The Way Down", cost = -6, need = 0 }, -- the ending
 	{ id = "title_week_latenight", name = "Late Night Shopper", cost = 500, need = 0, week = 4 },
 }
 
@@ -638,7 +655,7 @@ Config.Signs = {
 	{ text = "REMEMBER WHERE YOU PARKED.\nYOU DID NOT DRIVE HERE.", style = "teal", depth = 2 },
 	{ text = "YOUR RECEIPT IS LONGER\nTHAN YOU REMEMBER", style = "office", depth = 2 },
 	{ text = "WHO IS HOLDING\nYOUR PLACE IN LINE", style = "pink", depth = 2 },
-	{ text = "THERE IS NO LEVEL B5", style = "terminal", depth = 2 },
+	{ text = "THERE IS NO LEVEL B6", style = "terminal", depth = 2 },
 	{ text = "NO REFUNDS\nON TIME", style = "red", depth = 3 },
 	{ text = "IT IS STILL TUESDAY", style = "office", depth = 3 },
 	{ text = "WAKE UP", style = "terminal", depth = 3 },
@@ -1501,6 +1518,10 @@ export type Profile = {
 	trail: string,
 	job: string, -- the job in use, one of Config.Jobs
 	collected: { [string]: { [string]: boolean } }, -- collection id -> entries filled in
+	endings: number, -- times woken up from the last floor
+	weekId: number, -- the week the two below belong to
+	weekBest: number, -- deepest level woken up from that week
+	weekWakes: number, -- wake-ups from that level that week
 	escapes: number,
 	dreams: number,
 	deepest: number,
@@ -1545,6 +1566,23 @@ do
 	end
 end
 
+-- One board per week for the deepest wake-ups (Config.DEPTH_BOARD_STORE).
+local weekBoards: { [number]: OrderedDataStore } = {}
+local function weekBoard(week: number): OrderedDataStore?
+	local found = weekBoards[week]
+	if found then
+		return found
+	end
+	local ok, result = pcall(function()
+		return DataStoreService:GetOrderedDataStore(Config.DEPTH_BOARD_STORE .. "_" .. tostring(week))
+	end)
+	if ok then
+		weekBoards[week] = result
+		return result
+	end
+	return nil
+end
+
 local profiles: { [Player]: Profile } = {}
 local groupMember: { [Player]: boolean } = {}
 local loadedFromStore: { [Player]: boolean } = {}
@@ -1559,6 +1597,10 @@ local function defaultProfile(): Profile
 		owned = { beam_classic = true, title_shopper = true, trail_none = true, job_shopper = true },
 		job = "job_shopper",
 		collected = {},
+		endings = 0,
+		weekId = 0,
+		weekBest = 0,
+		weekWakes = 0,
 		beam = "beam_classic",
 		title = "title_shopper",
 		trail = "trail_none",
@@ -1604,7 +1646,7 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll" } do
+	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
@@ -1885,6 +1927,7 @@ function Data.sync(player: Player)
 	player:SetAttribute("Title", profile.title)
 	player:SetAttribute("Trail", profile.trail)
 	player:SetAttribute("Job", profile.job)
+	player:SetAttribute("Endings", profile.endings)
 	-- Collections as "id=entry|entry;id=entry", in each set's own order.
 	local sets: { string } = {}
 	for _, collection in Config.Collections do
@@ -1947,6 +1990,13 @@ function Data.save(player: Player): boolean
 	if scores and profile.escapes > 0 then
 		pcall(function()
 			scores:SetAsync(tostring(player.UserId), profile.escapes)
+		end)
+	end
+	local week = Config.weekly().week
+	local weekly = if profile.weekId == week and profile.weekWakes > 0 then weekBoard(week) else nil
+	if weekly then
+		pcall(function()
+			weekly:SetAsync(tostring(player.UserId), profile.weekBest * 1000 + math.min(profile.weekWakes, 999))
 		end)
 	end
 	return ok
@@ -2176,10 +2226,69 @@ end
 -- Remember the deepest level this player has woken up from.
 function Data.recordDepth(player: Player, level: number)
 	local profile = profiles[player]
-	if profile and level > profile.deepest then
+	if not profile then
+		return
+	end
+	-- This week's best, for the board: the deepest level, then how many times.
+	local week = Config.weekly().week
+	if profile.weekId ~= week then
+		profile.weekId = week
+		profile.weekBest = 0
+		profile.weekWakes = 0
+	end
+	if level > profile.weekBest or profile.weekWakes == 0 then
+		profile.weekBest = level
+		profile.weekWakes = 1
+	elseif level == profile.weekBest then
+		profile.weekWakes += 1
+	end
+	if level > profile.deepest then
 		profile.deepest = level
+	end
+	Data.sync(player)
+end
+
+-- The ending: the title for waking up from the last floor.
+function Data.ending(player: Player)
+	local profile = profiles[player]
+	if profile then
+		profile.endings += 1
+		profile.owned[Config.ENDING.title] = true
 		Data.sync(player)
 	end
+end
+
+function Data.topDepths(): string
+	local scores = weekBoard(Config.weekly().week)
+	if not scores then
+		return "Publish the game to start the board."
+	end
+	local ok, entries = pcall(function()
+		return scores:GetSortedAsync(false, 8):GetCurrentPage()
+	end)
+	if not ok or type(entries) ~= "table" then
+		return "The board is being updated."
+	end
+	local lines: { string } = {}
+	for rank, entry in entries :: { any } do
+		local name = "Shopper"
+		local id = tonumber(entry.key)
+		if id then
+			local found, result = pcall(function()
+				return Players:GetNameFromUserIdAsync(id)
+			end)
+			if found and type(result) == "string" then
+				name = result
+			end
+		end
+		local level = math.floor(entry.value / 1000)
+		local wakes = entry.value % 1000
+		table.insert(lines, string.format("%d.  %s  ·  %s  x%d", rank, name, if level <= 0 then "GROUND" else "B" .. tostring(level), wakes))
+	end
+	if #lines == 0 then
+		return "Nobody has woken up this week."
+	end
+	return table.concat(lines, "\n")
 end
 
 -- Returns a message for the player if they earned a daily reward.
@@ -2295,6 +2404,8 @@ function Data.buyCosmetic(player: Player, id: string): string
 		return "That one comes in the Welcome Pack."
 	elseif cost == -5 then
 		return "That one is the reward for finishing a collection."
+	elseif cost == -6 then
+		return "That one is for waking up from the last floor."
 	elseif profile.tokens < cost then
 		return "Not enough Mall Tokens."
 	end
@@ -2825,6 +2936,7 @@ export type Built = {
 	doors: ProximityPrompt,
 	status: TextLabel,
 	board: TextLabel,
+	weekBoard: TextLabel,
 }
 
 function Lobby.build(): Built
@@ -2959,7 +3071,14 @@ function Lobby.build(): Built
 	spawn.Parent = folder
 
 	folder.Parent = workspace
-	return { spawn = spawnPos, doors = prompt, status = statusLabel, board = boardLabel }
+	-- This week's deepest wake-ups, on the other side of the doors.
+	local weekTitle = Build.block(folder, "DeepestTitle", Vector3.new(30, 3, 0.6), Build.facing(c + Vector3.new(-76, 15.5, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	Build.label(weekTitle, Enum.NormalId.Front, "DEEPEST THIS WEEK", Color3.fromRGB(70, 214, 200), nil)
+	local weekPart = Build.block(folder, "Deepest", Vector3.new(30, 12, 0.6), Build.facing(c + Vector3.new(-76, 8, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
+	local weekLabel = Build.label(weekPart, Enum.NormalId.Front, "Nobody has woken up this week.", Color3.fromRGB(240, 236, 220), nil)
+	weekLabel.Font = Enum.Font.GothamMedium
+	Build.light(weekPart, Color3.fromRGB(70, 214, 200), 0.7, 24, false)
+	return { spawn = spawnPos, doors = prompt, status = statusLabel, board = boardLabel, weekBoard = weekLabel }
 end
 
 return Lobby
@@ -3614,7 +3733,15 @@ local function escape(player: Player, r: Round)
 		Data.badge(player, "Basement")
 	end
 	local got = pay(player, Config.REWARD.escape * r.rewardScale, "WOKE UP")
-	net:FireClient(player, "Fade", "You wake up in your car.")
+	-- The ending: waking up from the last floor.
+	local finished = Config.ENDING.enabled and r.depth >= Config.DEPTH.max
+	if finished then
+		got += pay(player, Config.ENDING.tokens, "THE LAST FLOOR")
+		Data.ending(player)
+		Data.badge(player, Config.ENDING.badge)
+		toast(nil, player.DisplayName .. " went all the way down, and woke up.", "good")
+	end
+	net:FireClient(player, "Fade", if finished then Config.ENDING.line else "You wake up in your car.")
 	sendReceipt(player, r, "Escaped")
 	task.delay(0.8, function()
 		teleport(player, lobby.spawn, 6)
@@ -4180,7 +4307,7 @@ local function startRound(): Round
 	end
 
 	local managers = { Manager.spawn(mall, "4,0", canTarget, onCaught, speedScale) }
-	if #Players:GetPlayers() >= Config.MANAGER.secondAt or modifier.id == "doubleshift" then
+	if #Players:GetPlayers() >= Config.MANAGER.secondAt or modifier.id == "doubleshift" or level >= Config.DEPTH.finaleAt then
 		table.insert(managers, Manager.spawn(mall, "6,6", canTarget, onCaught, speedScale))
 	end
 
@@ -5057,7 +5184,8 @@ local function finish(r: Round, reason: string)
 
 	-- Somebody woke up: the next dream is one level further down. Nobody did:
 	-- back to the ground floor.
-	depth = if r.anyEscaped then math.min(r.depth + 1, Config.DEPTH.max) else 0
+	-- Past the last floor there is only the ground floor again.
+	depth = if r.anyEscaped and r.depth < Config.DEPTH.max then r.depth + 1 else 0
 	local coming = nextDepth()
 	state:SetAttribute("Depth", coming)
 	if coming > r.depth then
@@ -5443,6 +5571,7 @@ end)
 task.spawn(function()
 	while true do
 		lobby.board.Text = Data.topEscapes()
+		lobby.weekBoard.Text = Data.topDepths()
 		task.wait(Config.LEADERBOARD_REFRESH)
 	end
 end)
@@ -7953,6 +8082,8 @@ local function rebuildShop()
 			row(name, "Comes in the Welcome Pack", "PACK", GOOD, false, function() end)
 		elseif cost == -5 then
 			row(name, "Reward for finishing a collection", "SET", GOOD, false, function() end)
+		elseif cost == -6 then
+			row(name, "Wake up from the last floor, level B5", "ENDING", PINK, false, function() end)
 		else
 			row(name, if limited then string.format("%s  ·  %d Mall Tokens", limited, cost) else string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
 				net:FireServer("Buy", id)

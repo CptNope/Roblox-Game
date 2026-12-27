@@ -245,7 +245,7 @@ local SEEDS = 40
 local partTotal = 0
 local lockerTotal, gurneyTotal, wingMalls = 0, 0, 0
 for seed = 1, SEEDS do
-	local built = Mall.build(seed * 7919, nil, seed % 5) -- every level from the ground floor to B4
+	local built = Mall.build(seed * 7919, nil, seed % 6) -- every level from the ground floor to B5
 	local layout = built.layout
 	local buckets = bucketSolids(built.folder)
 	local tag = "seed " .. seed .. ": "
@@ -265,7 +265,7 @@ for seed = 1, SEEDS do
 	expect(#built.lostItems == #Config.LostItems, tag .. "all lost property is placed")
 	expect(#built.phones == 6 and #built.timeclocks == 4, tag .. "six pay phones and four time clocks")
 	expect(#built.booths >= 5, tag .. "at least five hiding booths, got " .. #built.booths)
-	local level = seed % 5
+	local level = seed % 6
 	local function count(name)
 		local total = 0
 		for _, item in built.folder:GetChildren() do
@@ -2306,7 +2306,7 @@ do
 	end
 	expect(string.find(tostring(line), "complete", 1, true) ~= nil and has(alice, "title_clerk") and alice:GetAttribute("Tokens") == tokens + #catalogue.entries * catalogue.each + catalogue.tokens, "the last entry pays the set's reward and its title: " .. tostring(line))
 	Mock.advance(0.2)
-	expect(ui("Shop/Items/Lost Property Catalogue/Action").Text == "COMPLETE" and ui("Shop/Items/Every Floor/Action").Text == "0 / 5", "the shop marks the finished set, and the others stand where they are")
+	expect(ui("Shop/Items/Lost Property Catalogue/Action").Text == "COMPLETE" and ui("Shop/Items/Every Floor/Action").Text == "0 / 6", "the shop marks the finished set, and the others stand where they are")
 	send(alice, "Buy", "trail_elevator")
 	expect(not has(alice, "trail_elevator"), "a collection reward cannot be bought with tokens")
 	-- The weekly rotation: one special featured, one cosmetic on sale that week only.
@@ -2346,6 +2346,8 @@ do
 	Mock.advance(0.2)
 	expect(ui("Shop/Items/" .. onSale.name .. "/Action") ~= nil and has(alice, onSale.id), "once bought it stays in the shop's list to equip after its week has gone")
 	Config.WEEKLY.shift = 0
+	-- The last dream of this playthrough is pinned to level B5, the last floor.
+	Config.FORCE_DEPTH = Config.DEPTH.max
 	-- Jobs for the last dream, set up directly: the shop side is tested after closing time,
 	-- when the lot is known to stay open long enough.
 	for _, hire in { { alice, "job_runner" }, { bob, "job_electrician" }, { dave, "job_medic" } } do
@@ -2444,6 +2446,7 @@ do
 	end
 	hide()
 	expect(status(alice) == "Active" and (status(bob) == "Active" or status(bob) == "Lost"), "both are in the last dream: " .. status(alice) .. " and " .. status(bob))
+	expect(state:GetAttribute("Depth") == 5 and #named("NightManager") == 2, "it is on level B5, where two Night Managers are always on the floor: " .. #named("NightManager"))
 	-- The server ignores requests that arrive within an eighth of a second of the last one.
 	local function pause()
 		Mock.advance(0.2)
@@ -2535,6 +2538,26 @@ do
 	place(alice, cellCenter("4,7"))
 	named("ExitLight")[1].Touched:Fire(rootOf(alice))
 	expect(status(alice) == "Escaped", "Alice wakes up from the last dream")
+	-- The ending: she woke up from the last floor.
+	expect(alice:GetAttribute("Endings") == 1 and string.find(alice:GetAttribute("Owned"), '"title_lastfloor":true', 1, true) ~= nil and bob:GetAttribute("Endings") == 0, "waking up from level B5 is the ending: she has the title, and nobody still inside does")
+	expect(toasted("went all the way down", mark) and sawMessage("Fade", mark), "everyone is told, and she gets the ending's last line")
+	do
+		local last = nil
+		for i = mark + 1, #Mock.sent do
+			if Mock.sent[i].to == alice and Mock.sent[i].args[1] == "Fade" then
+				last = Mock.sent[i].args[2]
+			end
+		end
+		expect(last == Config.ENDING.line, "the fade reads: " .. tostring(last))
+		local slip = slips.of(alice, mark)
+		expect(slip ~= nil and slips.line(slip, "THE LAST FLOOR").count == 1 and slips.line(slip, "THE LAST FLOOR").tokens >= Config.ENDING.tokens and slip.level == "LEVEL B5", "her receipt has the last floor on it")
+		expect(string.find(alice:GetAttribute("Collected"), "LEVEL B5", 1, true) ~= nil, "and level B5 is in her Every Floor collection")
+		local Data = require(evermall.Data)
+		Data.save(alice)
+		local board = Data.topDepths()
+		expect(string.find(board, "B5  x1", 1, true) ~= nil, "after a save this week's board lists her at B5: " .. board)
+	end
+	Config.FORCE_DEPTH = -1
 	expect(string.match(alice:GetAttribute("Collected"), "floors=([^;]+)") ~= nil and toasted("Every Floor: ", mark), "waking up fills in that floor and she is told: " .. tostring(alice:GetAttribute("Collected")))
 	for _ = 1, math.ceil((Config.RECEIPT.delay + 0.5) / 0.2) do
 		pause()
@@ -2563,6 +2586,7 @@ do
 		return status(alice) == "Lobby"
 	end)
 	expect(status(alice) == "Lobby", "everyone is back in the lot: " .. status(alice))
+	expect(state:GetAttribute("Depth") == 0, "after the last floor the next dream is back on the ground floor: " .. tostring(state:GetAttribute("Depth")))
 	if not ui("Shop").Visible then
 		click("Side/Wallet/ShopButton")
 	end

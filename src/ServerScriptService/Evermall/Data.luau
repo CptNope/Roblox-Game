@@ -25,6 +25,10 @@ export type Profile = {
 	trail: string,
 	job: string, -- the job in use, one of Config.Jobs
 	collected: { [string]: { [string]: boolean } }, -- collection id -> entries filled in
+	endings: number, -- times woken up from the last floor
+	weekId: number, -- the week the two below belong to
+	weekBest: number, -- deepest level woken up from that week
+	weekWakes: number, -- wake-ups from that level that week
 	escapes: number,
 	dreams: number,
 	deepest: number,
@@ -69,6 +73,23 @@ do
 	end
 end
 
+-- One board per week for the deepest wake-ups (Config.DEPTH_BOARD_STORE).
+local weekBoards: { [number]: OrderedDataStore } = {}
+local function weekBoard(week: number): OrderedDataStore?
+	local found = weekBoards[week]
+	if found then
+		return found
+	end
+	local ok, result = pcall(function()
+		return DataStoreService:GetOrderedDataStore(Config.DEPTH_BOARD_STORE .. "_" .. tostring(week))
+	end)
+	if ok then
+		weekBoards[week] = result
+		return result
+	end
+	return nil
+end
+
 local profiles: { [Player]: Profile } = {}
 local groupMember: { [Player]: boolean } = {}
 local loadedFromStore: { [Player]: boolean } = {}
@@ -83,6 +104,10 @@ local function defaultProfile(): Profile
 		owned = { beam_classic = true, title_shopper = true, trail_none = true, job_shopper = true },
 		job = "job_shopper",
 		collected = {},
+		endings = 0,
+		weekId = 0,
+		weekBest = 0,
+		weekWakes = 0,
 		beam = "beam_classic",
 		title = "title_shopper",
 		trail = "trail_none",
@@ -128,7 +153,7 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll" } do
+	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
@@ -409,6 +434,7 @@ function Data.sync(player: Player)
 	player:SetAttribute("Title", profile.title)
 	player:SetAttribute("Trail", profile.trail)
 	player:SetAttribute("Job", profile.job)
+	player:SetAttribute("Endings", profile.endings)
 	-- Collections as "id=entry|entry;id=entry", in each set's own order.
 	local sets: { string } = {}
 	for _, collection in Config.Collections do
@@ -471,6 +497,13 @@ function Data.save(player: Player): boolean
 	if scores and profile.escapes > 0 then
 		pcall(function()
 			scores:SetAsync(tostring(player.UserId), profile.escapes)
+		end)
+	end
+	local week = Config.weekly().week
+	local weekly = if profile.weekId == week and profile.weekWakes > 0 then weekBoard(week) else nil
+	if weekly then
+		pcall(function()
+			weekly:SetAsync(tostring(player.UserId), profile.weekBest * 1000 + math.min(profile.weekWakes, 999))
 		end)
 	end
 	return ok
@@ -700,10 +733,69 @@ end
 -- Remember the deepest level this player has woken up from.
 function Data.recordDepth(player: Player, level: number)
 	local profile = profiles[player]
-	if profile and level > profile.deepest then
+	if not profile then
+		return
+	end
+	-- This week's best, for the board: the deepest level, then how many times.
+	local week = Config.weekly().week
+	if profile.weekId ~= week then
+		profile.weekId = week
+		profile.weekBest = 0
+		profile.weekWakes = 0
+	end
+	if level > profile.weekBest or profile.weekWakes == 0 then
+		profile.weekBest = level
+		profile.weekWakes = 1
+	elseif level == profile.weekBest then
+		profile.weekWakes += 1
+	end
+	if level > profile.deepest then
 		profile.deepest = level
+	end
+	Data.sync(player)
+end
+
+-- The ending: the title for waking up from the last floor.
+function Data.ending(player: Player)
+	local profile = profiles[player]
+	if profile then
+		profile.endings += 1
+		profile.owned[Config.ENDING.title] = true
 		Data.sync(player)
 	end
+end
+
+function Data.topDepths(): string
+	local scores = weekBoard(Config.weekly().week)
+	if not scores then
+		return "Publish the game to start the board."
+	end
+	local ok, entries = pcall(function()
+		return scores:GetSortedAsync(false, 8):GetCurrentPage()
+	end)
+	if not ok or type(entries) ~= "table" then
+		return "The board is being updated."
+	end
+	local lines: { string } = {}
+	for rank, entry in entries :: { any } do
+		local name = "Shopper"
+		local id = tonumber(entry.key)
+		if id then
+			local found, result = pcall(function()
+				return Players:GetNameFromUserIdAsync(id)
+			end)
+			if found and type(result) == "string" then
+				name = result
+			end
+		end
+		local level = math.floor(entry.value / 1000)
+		local wakes = entry.value % 1000
+		table.insert(lines, string.format("%d.  %s  ·  %s  x%d", rank, name, if level <= 0 then "GROUND" else "B" .. tostring(level), wakes))
+	end
+	if #lines == 0 then
+		return "Nobody has woken up this week."
+	end
+	return table.concat(lines, "\n")
 end
 
 -- Returns a message for the player if they earned a daily reward.
@@ -819,6 +911,8 @@ function Data.buyCosmetic(player: Player, id: string): string
 		return "That one comes in the Welcome Pack."
 	elseif cost == -5 then
 		return "That one is the reward for finishing a collection."
+	elseif cost == -6 then
+		return "That one is for waking up from the last floor."
 	elseif profile.tokens < cost then
 		return "Not enough Mall Tokens."
 	end

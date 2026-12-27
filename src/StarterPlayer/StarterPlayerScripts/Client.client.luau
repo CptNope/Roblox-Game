@@ -820,6 +820,8 @@ local function rebuildShop()
 			row(name, "Comes in the Welcome Pack", "PACK", GOOD, false, function() end)
 		elseif cost == -5 then
 			row(name, "Reward for finishing a collection", "SET", GOOD, false, function() end)
+		elseif cost == -6 then
+			row(name, "Wake up from the last floor, level B5", "ENDING", PINK, false, function() end)
 		else
 			row(name, if limited then string.format("%s  ·  %d Mall Tokens", limited, cost) else string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
 				net:FireServer("Buy", id)

@@ -80,9 +80,10 @@ Config.BATTERY_PICKUP = 50
 -- dream one level further down; a dream nobody wakes from goes back to the
 -- ground floor. Deeper levels pay more and are harder.
 Config.DEPTH = {
-	max = 4, -- B4 is the deepest level
-	-- Ceiling-light colour on B1, B2, B3 and B4: sickly green, sodium amber, emergency red, cold blue.
-	tints = { Color3.fromRGB(190, 255, 215), Color3.fromRGB(255, 200, 120), Color3.fromRGB(255, 120, 110), Color3.fromRGB(140, 150, 255) },
+	max = 5, -- B5 is the deepest level, and the last: waking up from it is the ending (Config.ENDING)
+	finaleAt = 5, -- from this level down two Night Managers are always on the floor
+	-- Ceiling-light colour on B1 to B5: sickly green, sodium amber, emergency red, cold blue, bone white.
+	tints = { Color3.fromRGB(190, 255, 215), Color3.fromRGB(255, 200, 120), Color3.fromRGB(255, 120, 110), Color3.fromRGB(140, 150, 255), Color3.fromRGB(235, 235, 255) },
 	rewardPerLevel = 0.25, -- +25% Mall Tokens per level
 	speedPerLevel = 0.02, -- the Night Manager patrols and chases 2% faster per level (still slower than a player)
 	shiftPerLevel = 0.1, -- the mall rearranges 10% sooner per level
@@ -92,7 +93,21 @@ Config.DEPTH = {
 	wingsAt = 2, -- from this level down two corridors turn into a hospital ward and a school hallway (Chloe's)
 	terminalAt = 3, -- from this level down a third is an overgrown airport gate (Chloe's)
 }
-Config.FORCE_DEPTH = -1 -- 0 to 4 pins every dream to that level (events, testing); -1 is normal play
+Config.FORCE_DEPTH = -1 -- 0 to 5 pins every dream to that level (events, testing); -1 is normal play
+-- THE ENDING. Five dreams in a row that somebody wakes up from bring a server
+-- to level B5. Everyone who wakes up from that one has finished the game: they
+-- are paid, get a title that cannot be had any other way (and the LastFloor
+-- badge once it exists), and the server's next dream is back on the ground floor.
+Config.ENDING = {
+	enabled = true,
+	tokens = 500,
+	title = "title_lastfloor",
+	badge = "LastFloor",
+	line = "You wake up in your own bed. Properly, this time.",
+}
+-- The board on the front of the mall for the deepest level woken up from this
+-- week (UTC). Each week has its own store, named with the week number.
+Config.DEPTH_BOARD_STORE = "Evermall_Depth_v1"
 function Config.levelName(depth: number): string
 	return if depth <= 0 then "GROUND FLOOR" else "LEVEL B" .. tostring(depth)
 end
@@ -190,6 +205,7 @@ local badges: { [string]: number } = {
 	Basement = 3459397922979224, -- woke up from level B2 or deeper
 	Archivist = 1555623751119121, -- found every staff memo
 	Cartographer = 3994500618648241, -- found every piece of the dream map
+	LastFloor = 0, -- woke up from level B5. Not created yet: make it in Creator Hub and paste its ID
 }
 Config.Badges = badges
 
@@ -424,6 +440,7 @@ Config.Titles = {
 	{ id = "title_goldcard", name = "Gold Card Holder", cost = -3, need = 0 },
 	{ id = "title_opening", name = "Opening Night Legend", cost = -3, need = 0 },
 	{ id = "title_clerk", name = "Lost & Found Clerk", cost = -5, need = 0 },
+	{ id = "title_lastfloor", name = "Went All The Way Down", cost = -6, need = 0 }, -- the ending
 	{ id = "title_week_latenight", name = "Late Night Shopper", cost = 500, need = 0, week = 4 },
 }
 
@@ -624,7 +641,7 @@ Config.Signs = {
 	{ text = "REMEMBER WHERE YOU PARKED.\nYOU DID NOT DRIVE HERE.", style = "teal", depth = 2 },
 	{ text = "YOUR RECEIPT IS LONGER\nTHAN YOU REMEMBER", style = "office", depth = 2 },
 	{ text = "WHO IS HOLDING\nYOUR PLACE IN LINE", style = "pink", depth = 2 },
-	{ text = "THERE IS NO LEVEL B5", style = "terminal", depth = 2 },
+	{ text = "THERE IS NO LEVEL B6", style = "terminal", depth = 2 },
 	{ text = "NO REFUNDS\nON TIME", style = "red", depth = 3 },
 	{ text = "IT IS STILL TUESDAY", style = "office", depth = 3 },
 	{ text = "WAKE UP", style = "terminal", depth = 3 },
