@@ -266,7 +266,7 @@ for seed = 1, SEEDS do
 	expect(count("StallWall") == (if level >= Config.DEPTH.restroomsAt then 5 else 0) and count("Toilet") == (if level >= Config.DEPTH.restroomsAt then 4 else 0), tag .. "restrooms only from level B1 down (level " .. level .. ", " .. count("StallWall") .. " stall walls)")
 	lockerTotal += count("Locker")
 	expect((count("GateSeats") >= 1) == (level >= Config.DEPTH.terminalAt), tag .. "the airport gate is there from level B" .. Config.DEPTH.terminalAt .. " down and nowhere above, level " .. level .. " has " .. count("GateSeats") .. " rows of seats")
-	expect(count("DeparturesBoard") == count("GateSeats") and count("Ivy") == count("GateSeats") * 3, tag .. "each gate wall has its board and its ivy")
+	expect(count("DeparturesBoard") == count("GateSeats") and count("GateLamp") == count("GateSeats") and count("IvyLeaf") == count("GateSeats") * 18, tag .. "each gate wall has its board, its lamp and three strands of ivy")
 	gurneyTotal += count("Gurney")
 	if level >= Config.DEPTH.wingsAt then
 		wingMalls += 1
@@ -706,6 +706,45 @@ do
 	expect(alice.Character:FindFirstChild("HeldMap") == nil, "nobody holds a map to begin with")
 	click("Side/Wallet/MapButton")
 	expect(ui("Map").Visible == true and alice.Character:FindFirstChild("HeldMap") ~= nil, "opening the map puts the sheet in the player's hands")
+	-- Inside a dream it opens on the floor plan, which has drawn the square the player is standing in.
+	local atriumSquare = ui("Map/Plan/Cell_4_4")
+	expect(ui("Map/Plan").Visible == true and ui("Map/Tile1").Visible == false, "in a dream the map opens on the floor plan")
+	expect(atriumSquare.BackgroundTransparency == 0 and atriumSquare.Text == "ATRIUM", "the atrium is inked in because the player has stood there")
+	expect(ui("Map/Plan/Cell_1_0").BackgroundTransparency == 1 and ui("Map/Plan/Cell_7_7").Text == "", "squares the player has not been near stay blank")
+	local dot = ui("Map/Plan/You")
+	expect(dot.Visible == true and math.abs(dot.Position.X.Offset - (atriumSquare.Position.X.Offset + 20)) < 4, "the red dot sits on the player's square")
+	-- Walking into a corridor with shop doors pencils those shops in by name.
+	local startCF = alice.Character:GetPivot()
+	local pencilled = 0
+	-- (East, west and south only, and unseen: the Night Manager starts to the
+	-- north, and the rest of this round counts on him not having spotted anyone yet.)
+	alice:SetAttribute("Hidden", true)
+	for _, step in { { 1, 0 }, { -1, 0 }, { 0, 1 } } do
+		local wx, wz = Layout.center(4 + step[1], 4 + step[2])
+		alice.Character:PivotTo(CFrame.new(wx, 3, wz))
+		Mock.advance(0.25)
+	end
+	alice.Character:PivotTo(startCF)
+	Mock.advance(0.25)
+	alice:SetAttribute("Hidden", nil)
+	local inked = 0
+	for x = 1, 7 do
+		for z = 0, 7 do
+			local square = ui(string.format("Map/Plan/Cell_%d_%d", x, z))
+			if square.BackgroundTransparency == 0 then
+				inked += 1
+				if square.Text ~= "" and square.Text ~= "ATRIUM" then
+					pencilled += 1
+				end
+			end
+		end
+	end
+	expect(inked >= 4, "walking three corridors off the atrium inks them in, " .. inked .. " squares drawn")
+	expect(pencilled >= 1, "and shops along them are pencilled in by name, " .. pencilled .. " named")
+	click("Map/Turn")
+	expect(ui("Map/Plan").Visible == false and ui("Map/Tile1").Visible == true and string.find(ui("Map/Title").Text, "MAPPED", 1, true) ~= nil, "the button turns the sheet over to the torn pieces")
+	click("Map/Turn")
+	expect(ui("Map/Plan").Visible == true, "and back")
 	click("Side/Wallet/MapButton")
 	expect(ui("Map").Visible == false and alice.Character:FindFirstChild("HeldMap") == nil, "and closing it puts it away")
 end

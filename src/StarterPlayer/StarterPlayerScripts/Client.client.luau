@@ -17,6 +17,7 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local HudLayout = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("HudLayout"))
+local Layout = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Layout"))
 local state = ReplicatedStorage:WaitForChild("GameState")
 local net = ReplicatedStorage:WaitForChild("Net") :: RemoteEvent
 
@@ -949,6 +950,16 @@ dreamMap.Rotation = -1.5
 local mapTitle = text(dreamMap, UDim2.new(1, -24, 0, 24), UDim2.fromOffset(12, 10), "THE DREAM, AS FAR AS IT HAS BEEN MAPPED", 18, MAP_INK, Enum.TextXAlignment.Center)
 mapTitle.Name = "Title"
 mapTitle.Font = Enum.Font.PatrickHand
+mapTitle.TextXAlignment = Enum.TextXAlignment.Left
+mapTitle.Size = UDim2.new(1, -160, 0, 24)
+-- The sheet has two sides: the floor plan, which draws itself as the player
+-- walks, and the torn story pieces. This button turns it over.
+local mapView = "pieces"
+local planToggle = button(dreamMap, UDim2.fromOffset(124, 24), UDim2.new(1, -136, 0, 9), "FLOOR PLAN", MAP_INK)
+planToggle.Name = "Turn"
+planToggle.TextColor3 = MAP_PAPER
+planToggle.Font = Enum.Font.PatrickHand
+planToggle.TextSize = 16
 local mapTiles: { { frame: Frame, name: TextLabel, body: TextLabel } } = {}
 for i, _ in Config.MapPieces do
 	local column, row = (i - 1) % 3, math.floor((i - 1) / 3)
@@ -970,6 +981,129 @@ for i, _ in Config.MapPieces do
 	body.TextYAlignment = Enum.TextYAlignment.Top
 	table.insert(mapTiles, { frame = tile, name = name, body = body })
 end
+-- The floor plan. North (the supermarket) is up. A square is inked in once the
+-- player has stood in it, and a shop is pencilled in, with its name, once they
+-- have walked past its door. It starts blank every dream: the mall is never
+-- the same twice.
+local PLAN_COLUMNS, PLAN_ROWS, PLAN_CELL = 7, 8, 43
+local ATRIUM_KEY = "4,4"
+local plan = Instance.new("Frame")
+plan.Name = "Plan"
+plan.BackgroundTransparency = 1
+plan.Position = UDim2.fromOffset(12, 44)
+plan.Size = UDim2.fromOffset(548, 348)
+plan.Visible = false
+plan.Parent = dreamMap
+local planCells: { [string]: TextLabel } = {}
+for x = 1, PLAN_COLUMNS do
+	for z = 0, PLAN_ROWS - 1 do
+		local cell = text(plan, UDim2.fromOffset(PLAN_CELL - 2, PLAN_CELL - 2), UDim2.fromOffset((x - 1) * PLAN_CELL, z * PLAN_CELL), "", 11, MAP_INK, Enum.TextXAlignment.Center)
+		cell.Name = string.format("Cell_%d_%d", x, z)
+		cell.Font = Enum.Font.PatrickHand
+		cell.TextWrapped = true
+		cell.TextScaled = true
+		cell.BackgroundColor3 = MAP_PAPER
+		cell.BackgroundTransparency = 1
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MinTextSize = 7
+		limit.MaxTextSize = 12
+		limit.Parent = cell
+		planCells[Layout.key(x, z)] = cell
+	end
+end
+local planYou = Instance.new("Frame")
+planYou.Name = "You"
+planYou.Size = UDim2.fromOffset(12, 12)
+planYou.AnchorPoint = Vector2.new(0.5, 0.5)
+planYou.BackgroundColor3 = Color3.fromRGB(176, 44, 40)
+planYou.BorderSizePixel = 0
+planYou.ZIndex = 3
+planYou.Visible = false
+round(planYou, 6)
+planYou.Parent = plan
+local planNotes = text(plan, UDim2.fromOffset(226, 340), UDim2.fromOffset(318, 2), "", 16, MAP_INK, Enum.TextXAlignment.Left)
+planNotes.Name = "Notes"
+planNotes.Font = Enum.Font.PatrickHand
+planNotes.TextWrapped = true
+planNotes.TextYAlignment = Enum.TextYAlignment.Top
+local planMall: Instance? = nil
+local planWalked: { [string]: boolean } = {}
+local planKnown: { [string]: boolean } = {}
+local planNames: { [string]: string } = {}
+local planHere = ""
+local function drawPlan()
+	local places = 0
+	for key, cell in planCells do
+		local name = planNames[key]
+		if planWalked[key] then
+			places += 1
+			cell.BackgroundTransparency = 0
+			cell.BackgroundColor3 = MAP_PAPER:Lerp(Color3.new(1, 1, 1), 0.45)
+			cell.TextColor3 = MAP_INK
+			cell.Text = if key == ATRIUM_KEY then "ATRIUM" else name or ""
+		elseif planKnown[key] then
+			places += 1
+			cell.BackgroundTransparency = 0
+			cell.BackgroundColor3 = MAP_PAPER:Lerp(MAP_INK, 0.14)
+			cell.TextColor3 = MAP_INK:Lerp(MAP_PAPER, 0.25)
+			cell.Text = name or ""
+		else
+			cell.BackgroundTransparency = 1
+			cell.Text = ""
+		end
+	end
+	local here = planCells[planHere]
+	planYou.Visible = here ~= nil
+	if here then
+		planYou.Position = UDim2.fromOffset(here.Position.X.Offset + PLAN_CELL / 2 - 1, here.Position.Y.Offset + PLAN_CELL - 9)
+	end
+	planNotes.Text = string.format("North is up.\n\nThe red dot is you.\n\nA square is inked in once you have stood in it. A shop is pencilled in once you have passed its door.\n\nThe shutters move. The rooms stay where they are, until you wake up.\n\nPlaces on the sheet so far: %d", places)
+end
+-- Five times a second: note where the player is standing, and which shop
+-- doors that square has.
+local function trackPlan()
+	local mall = workspace:FindFirstChild("Mall")
+	if mall ~= planMall then
+		planMall = mall
+		table.clear(planWalked)
+		table.clear(planKnown)
+		table.clear(planNames)
+		planHere = ""
+		drawPlan()
+	end
+	local character = player.Character
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	if not mall or attr(player, "Status") ~= "Active" or not (root and root:IsA("BasePart")) then
+		return
+	end
+	local x, z = Layout.cellAt(root.Position.X, root.Position.Z)
+	local key = Layout.key(x, z)
+	if key == planHere or planCells[key] == nil then
+		return
+	end
+	planHere = key
+	planWalked[key] = true
+	-- A store's sign hangs on the corridor side of its door, facing the corridor:
+	-- ten studs behind the sign is inside the store.
+	for _, item in mall:GetChildren() do
+		if item.Name == "StoreSign" and item:IsA("BasePart") then
+			local gui = item:FindFirstChild("Sign")
+			local label = if gui then gui:FindFirstChild("Text") else nil
+			if label and label:IsA("TextLabel") then
+				local behind = item.Position - item.CFrame.LookVector * 10
+				local sx, sz = Layout.cellAt(behind.X, behind.Z)
+				planNames[Layout.key(sx, sz)] = label.Text
+			end
+		end
+	end
+	for _, d in Layout.DIRS do
+		local beside = Layout.key(x + d[1], z + d[2])
+		if planNames[beside] then
+			planKnown[beside] = true
+		end
+	end
+	drawPlan()
+end
 local function refreshMap()
 	local held = attr(player, "Maps")
 	local found: { [string]: boolean } = {}
@@ -989,11 +1123,25 @@ local function refreshMap()
 		tile.name.TextColor3 = if have then MAP_INK else MAP_INK:Lerp(MAP_PAPER, 0.4)
 		tile.body.TextColor3 = if have then MAP_INK else MAP_INK:Lerp(MAP_PAPER, 0.4)
 	end
-	mapTitle.Text = string.format("THE DREAM, AS FAR AS IT HAS BEEN MAPPED   %d / %d", total, #Config.MapPieces)
+	local showPlan = mapView == "plan"
+	plan.Visible = showPlan
+	for _, tile in mapTiles do
+		tile.frame.Visible = not showPlan
+	end
+	planToggle.Text = if showPlan then "TORN PIECES" else "FLOOR PLAN"
+	mapTitle.Text = if showPlan
+		then string.format("THE MALL, AS FAR AS YOU HAVE WALKED IT  ·  pieces %d / %d", total, #Config.MapPieces)
+		else string.format("THE DREAM, AS FAR AS IT HAS BEEN MAPPED   %d / %d", total, #Config.MapPieces)
 end
+planToggle.MouseButton1Click:Connect(function()
+	mapView = if mapView == "plan" then "pieces" else "plan"
+	refreshMap()
+end)
 local function toggleMap()
 	dreamMap.Visible = not dreamMap.Visible
 	if dreamMap.Visible then
+		-- Inside a dream the sheet opens on the floor plan; in the lot, on the pieces.
+		mapView = if attr(player, "Status") == "Active" then "plan" else "pieces"
 		refreshMap()
 	end
 	-- The character holds the map up while it is open, for everyone to see.
@@ -2014,6 +2162,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 		rescale()
 		showThumbButtons()
 		showScareButton()
+		trackPlan()
 		if os.clock() >= nextRing then
 			for _, lamp in CollectionService:GetTagged("PayPhone") do
 				if lamp:IsA("BasePart") and lamp:GetAttribute("Ringing") == true then

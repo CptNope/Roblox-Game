@@ -728,7 +728,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 			}
 			-- Deeper still: an airport gate nobody has flown from in years, with the plants winning (Chloe's).
 			if deep >= Config.DEPTH.terminalAt then
-				table.insert(wings, { name = "Terminal", sign = "GATE C17\nDEPARTURES", floor = Color3.fromRGB(44, 70, 88), material = Enum.Material.Fabric, accent = Color3.fromRGB(120, 235, 200) })
+				table.insert(wings, { name = "Terminal", sign = "GATE C17\nDEPARTURES", floor = Color3.fromRGB(150, 140, 170), material = Enum.Material.Fabric, accent = Color3.fromRGB(120, 235, 200) })
 			end
 			-- Which sides of a corridor cell are solid wall (no opening, no door).
 			local function wallSides(c: Layout.Cell): { Vector3 }
@@ -765,22 +765,33 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 							stripe.CanCollide = false
 							if wing.name == "Terminal" then
 								-- A row of gate seats, a departures board that has given up, and ivy up the wall.
-								local leaf = Color3.fromRGB(58, 120, 70)
-								Build.block(folder, "GateSeats", Vector3.new(7, 1.6, 2.6), Build.facing(o + dir * (HALF - 2.2) + tangent * 3 + Vector3.new(0, 0.8, 0), -dir), Color3.fromRGB(36, 52, 92), Enum.Material.Fabric)
-								local back = Build.block(folder, "GateSeatBack", Vector3.new(7, 2.2, 0.4), Build.facing(o + dir * (HALF - 1.1) + tangent * 3 + Vector3.new(0, 2.6, 0), -dir), Color3.fromRGB(30, 44, 80), Enum.Material.Fabric)
+								Build.block(folder, "GateSeats", Vector3.new(7, 1.6, 2.6), Build.facing(o + dir * (HALF - 2.2) + tangent * 3 + Vector3.new(0, 0.8, 0), -dir), Color3.fromRGB(96, 104, 160), Enum.Material.Fabric)
+								local back = Build.block(folder, "GateSeatBack", Vector3.new(7, 2.2, 0.4), Build.facing(o + dir * (HALF - 1.1) + tangent * 3 + Vector3.new(0, 2.6, 0), -dir), Color3.fromRGB(80, 88, 140), Enum.Material.Fabric)
 								back.CanCollide = false
 								local board = Build.block(folder, "DeparturesBoard", Vector3.new(7, 4, 0.3), Build.facing(o + dir * (HALF - 0.7) - tangent * 9 + Vector3.new(0, 6.2, 0), -dir), DARK)
 								board.CanCollide = false
 								local times = Build.label(board, Enum.NormalId.Front, "DEPARTURES\nNOWHERE  ·  DELAYED\nYESTERDAY  ·  BOARDING\nHOME  ·  CANCELLED\nGATE C17  ·  NOW", Color3.fromRGB(255, 190, 70), nil)
 								times.Font = Enum.Font.Code
+								-- The gate has a lamp of its own, so it shows even where the corridor's light is out.
+								local lamp = Build.neon(folder, "GateLamp", Vector3.new(4, 0.25, 0.8), Build.facing(o + dir * (HALF - 6) + Vector3.new(0, H - 0.3, 0), -dir), Color3.fromRGB(200, 255, 235))
+								Build.light(lamp, Color3.fromRGB(200, 255, 235), 1, 23, false)
+								-- Ivy: strands of leaf clumps hanging from the ceiling, each a little
+								-- out of line with the last. Pale greens, so they still read as
+								-- plants under the red and amber lights of the deep levels.
 								for _, at in { -13, 8.5, 14 } do
-									-- Each strand hangs from the ceiling and stops somewhere short of the floor.
-									local length = dressRng:NextNumber(6, H - 2)
-									local ivy = Build.block(folder, "Ivy", Vector3.new(dressRng:NextNumber(0.7, 1.4), length, 0.2), Build.facing(o + dir * (HALF - 0.62) + tangent * at + Vector3.new(0, H - 0.2 - length / 2, 0), -dir), leaf, Enum.Material.Grass)
-									ivy.CanCollide = false
-									ivy.CastShadow = false
+									local drop = 1.2
+									for _ = 1, 6 do
+										local wide, tall = dressRng:NextNumber(0.8, 1.6), dressRng:NextNumber(1.1, 2.1)
+										local sway = dressRng:NextNumber(-0.6, 0.6)
+										local green = if dressRng:NextNumber() < 0.5 then Color3.fromRGB(128, 190, 112) else Color3.fromRGB(96, 158, 98)
+										local clump = Build.block(folder, "IvyLeaf", Vector3.new(wide, tall, 0.25), Build.facing(o + dir * (HALF - 0.64) + tangent * (at + sway) + Vector3.new(0, H - drop, 0), -dir) * CFrame.Angles(0, 0, dressRng:NextNumber(-0.6, 0.6)), green, Enum.Material.Grass)
+										clump.CanCollide = false
+										clump.CanQuery = false
+										clump.CastShadow = false
+										drop += tall * dressRng:NextNumber(0.75, 1.05)
+									end
 								end
-								local bush = Build.block(folder, "Overgrowth", Vector3.new(3, 3, 3), CFrame.new(o + dir * (HALF - 2) - tangent * 9 + Vector3.new(0, 1.3, 0)), leaf, Enum.Material.Grass)
+								local bush = Build.block(folder, "Overgrowth", Vector3.new(3, 3, 3), CFrame.new(o + dir * (HALF - 2) - tangent * 9 + Vector3.new(0, 1.3, 0)), Color3.fromRGB(120, 176, 96), Enum.Material.Grass)
 								bush.Shape = Enum.PartType.Ball
 								bush.CanCollide = false
 							elseif wing.name == "School" then
