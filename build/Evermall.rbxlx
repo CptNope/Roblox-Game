@@ -388,7 +388,9 @@ Config.ProductOrder = { "Revive1", "Revive5", "Tokens250", "Tokens1000", "Tokens
 Config.PassOrder = { "VIP", "LightSleeper" }
 
 -- Cosmetics bought with Mall Tokens. cost = -1 means VIP only, cost = -2 means
--- earned, cost = -3 means a Rewards Club reward, cost = -4 means it comes in a pack.
+-- earned, cost = -3 means a Rewards Club reward, cost = -4 means it comes in a
+-- pack, cost = -5 means it is the reward for finishing a collection. An entry
+-- with `week = n` is on sale only in the nth week of Config.WEEKLY's rotation.
 Config.Beams = {
 	{ id = "beam_classic", name = "Classic", cost = 0, color = Color3.fromRGB(255, 244, 214) },
 	{ id = "beam_ice", name = "Ice", cost = 100, color = Color3.fromRGB(170, 215, 255) },
@@ -403,6 +405,9 @@ Config.Beams = {
 	{ id = "beam_club", name = "Club Teal", cost = -3, color = Color3.fromRGB(70, 214, 200) },
 	{ id = "beam_champagne", name = "Champagne", cost = -3, color = Color3.fromRGB(255, 232, 170) },
 	{ id = "beam_welcome", name = "Welcome", cost = -4, color = Color3.fromRGB(190, 255, 120) },
+	{ id = "beam_special", name = "Tonight's Special", cost = -5, color = Color3.fromRGB(255, 150, 60) },
+	{ id = "beam_week_neon", name = "Open Late", cost = 450, color = Color3.fromRGB(255, 60, 140), week = 1 },
+	{ id = "beam_week_pool", name = "Fountain Blue", cost = 450, color = Color3.fromRGB(60, 150, 255), week = 3 },
 }
 -- Trails follow the player and are visible to everyone in the mall.
 Config.Trails = {
@@ -415,6 +420,8 @@ Config.Trails = {
 	{ id = "trail_gilded", name = "Gilded Trail", cost = -1, color = Color3.fromRGB(255, 205, 90) },
 	{ id = "trail_season1", name = "Grand Reopening Trail", cost = -3, color = Color3.fromRGB(255, 120, 170) },
 	{ id = "trail_ribbon", name = "Ribbon-Cutting Trail", cost = -3, color = Color3.fromRGB(255, 70, 60) },
+	{ id = "trail_elevator", name = "Elevator Trail", cost = -5, color = Color3.fromRGB(230, 230, 240) },
+	{ id = "trail_week_receipt", name = "Receipt Tape Trail", cost = 700, color = Color3.fromRGB(244, 241, 232), week = 2 },
 }
 Config.Titles = {
 	{ id = "title_shopper", name = "Shopper", cost = 0, need = 0 },
@@ -430,7 +437,10 @@ Config.Titles = {
 	{ id = "title_club", name = "Club Member", cost = -3, need = 0 },
 	{ id = "title_goldcard", name = "Gold Card Holder", cost = -3, need = 0 },
 	{ id = "title_opening", name = "Opening Night Legend", cost = -3, need = 0 },
+	{ id = "title_clerk", name = "Lost & Found Clerk", cost = -5, need = 0 },
+	{ id = "title_week_latenight", name = "Late Night Shopper", cost = 500, need = 0, week = 4 },
 }
+
 
 -- JOBS. One perk each, bought with Mall Tokens and picked out in the parking
 -- lot (not inside a dream). They give a team something to split up: one
@@ -732,6 +742,61 @@ Config.Announcements = {
 	"If you recognise this hallway, please keep that to yourself.",
 	"Shoppers are reminded not to turn their backs on the displays.",
 }
+
+-- COLLECTIONS. Sets a player fills in by playing; each new entry pays a little
+-- and a finished set pays its reward once. Nothing is random or bought.
+--   lost      an item the team returned to Lost & Found (everyone inside is credited)
+--   floors    a level the player woke up from
+--   specials  a "tonight's special" the player woke up from
+export type Collection = { id: string, name: string, entries: { string }, each: number, tokens: number, item: string }
+local lostNames: { string } = {}
+for _, item in Config.LostItems do
+	table.insert(lostNames, item.name)
+end
+local floorNames: { string } = {}
+for depth = 0, Config.DEPTH.max do
+	table.insert(floorNames, Config.levelName(depth))
+end
+local specialNames: { string } = {}
+for _, m in Config.Modifiers do
+	if m.name ~= "" then
+		table.insert(specialNames, m.name)
+	end
+end
+Config.Collections = {
+	{ id = "lost", name = "Lost Property Catalogue", entries = lostNames, each = 15, tokens = 300, item = "title_clerk" },
+	{ id = "floors", name = "Every Floor", entries = floorNames, each = 25, tokens = 400, item = "trail_elevator" },
+	{ id = "specials", name = "Tonight's Specials", entries = specialNames, each = 20, tokens = 300, item = "beam_special" },
+} :: { Collection }
+Config.COLLECTIONS_ENABLED = true
+
+-- THE WEEKLY ROTATION. Each week (UTC, counted from 1 January 1970) one of
+-- tonight's specials is featured: it comes up more often, and a dream running
+-- it earns extra Club Points. One cosmetic is also on sale that week only; it
+-- comes round again when the rotation does, and the shop says how many days
+-- are left. `shift` moves the rotation on by whole weeks (events, testing).
+Config.WEEKLY = {
+	enabled = true,
+	specials = { "blackout", "doubleshift", "clearance", "stocktake" },
+	weight = 3, -- the featured special's weight in the draw this week (usually 1)
+	points = 1.5, -- Club Points multiplier in a dream running the featured special
+	weeks = 4, -- length of the cosmetic rotation: entries carry week = 1..weeks
+	shift = 0,
+}
+function Config.weekly(): { week: number, special: string, slot: number, daysLeft: number }
+	local seconds = os.time() + Config.WEEKLY.shift * 604800
+	local week = math.floor(seconds / 604800)
+	return {
+		week = week,
+		special = Config.WEEKLY.specials[week % #Config.WEEKLY.specials + 1],
+		slot = week % Config.WEEKLY.weeks + 1,
+		daysLeft = math.max(1, math.ceil(((week + 1) * 604800 - seconds) / 86400)),
+	}
+end
+-- Whether a cosmetic entry can be bought right now (weekly ones only in their week).
+function Config.onSale(entry: { week: number? }): boolean
+	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
+end
 
 return Config
 ]]></ProtectedString>
@@ -1435,6 +1500,7 @@ export type Profile = {
 	title: string,
 	trail: string,
 	job: string, -- the job in use, one of Config.Jobs
+	collected: { [string]: { [string]: boolean } }, -- collection id -> entries filled in
 	escapes: number,
 	dreams: number,
 	deepest: number,
@@ -1492,6 +1558,7 @@ local function defaultProfile(): Profile
 		revives = Config.STARTING_REVIVES,
 		owned = { beam_classic = true, title_shopper = true, trail_none = true, job_shopper = true },
 		job = "job_shopper",
+		collected = {},
 		beam = "beam_classic",
 		title = "title_shopper",
 		trail = "trail_none",
@@ -1569,6 +1636,19 @@ local function sanitize(raw: any): Profile
 	if type(raw.job) == "string" and p.owned[raw.job] then
 		p.job = raw.job
 	end
+	if type(raw.collected) == "table" then
+		for id, set in raw.collected do
+			if type(id) == "string" and type(set) == "table" then
+				local kept: { [string]: boolean } = {}
+				for entry, has in set do
+					if type(entry) == "string" and has == true then
+						kept[entry] = true
+					end
+				end
+				p.collected[id] = kept
+			end
+		end
+	end
 	if type(raw.codes) == "table" then
 		for code, used in raw.codes do
 			if type(code) == "string" and used == true then
@@ -1626,6 +1706,44 @@ end
 function Data.ownsPass(player: Player, key: string): boolean
 	local cache = passCache[player]
 	return cache ~= nil and cache[key] == true
+end
+
+-- Fill in one entry of a collection. Pays the entry's tokens the first time,
+-- and the set's reward when that entry completes it. Returns a line for the
+-- player when the entry was new to them.
+function Data.collect(player: Player, id: string, entry: string): string?
+	local profile = profiles[player]
+	if not profile or not Config.COLLECTIONS_ENABLED then
+		return nil
+	end
+	for _, collection in Config.Collections do
+		if collection.id == id and table.find(collection.entries, entry) then
+			local set = profile.collected[id] or {}
+			if set[entry] then
+				return nil
+			end
+			set[entry] = true
+			profile.collected[id] = set
+			local have = 0
+			for _, name in collection.entries do
+				if set[name] then
+					have += 1
+				end
+			end
+			profile.tokens += collection.each
+			Analytics.earned(player, collection.each, profile.tokens, "Collection", id)
+			local line = string.format("%s: %s (%d of %d). +%d Mall Tokens.", collection.name, entry, have, #collection.entries, collection.each)
+			if have == #collection.entries then
+				profile.tokens += collection.tokens
+				profile.owned[collection.item] = true
+				Analytics.earned(player, collection.tokens, profile.tokens, "Collection", id .. " complete")
+				line = string.format("%s complete: %d Mall Tokens and %s.", collection.name, collection.tokens + collection.each, Config.cosmeticName(collection.item))
+			end
+			Data.sync(player)
+			return line
+		end
+	end
+	return nil
 end
 
 -- The job in use, or the plain one while jobs are switched off.
@@ -1767,6 +1885,19 @@ function Data.sync(player: Player)
 	player:SetAttribute("Title", profile.title)
 	player:SetAttribute("Trail", profile.trail)
 	player:SetAttribute("Job", profile.job)
+	-- Collections as "id=entry|entry;id=entry", in each set's own order.
+	local sets: { string } = {}
+	for _, collection in Config.Collections do
+		local set = profile.collected[collection.id]
+		local names: { string } = {}
+		for _, entry in collection.entries do
+			if set and set[entry] then
+				table.insert(names, entry)
+			end
+		end
+		table.insert(sets, collection.id .. "=" .. table.concat(names, "|"))
+	end
+	player:SetAttribute("Collected", table.concat(sets, ";"))
 	player:SetAttribute("Owned", HttpService:JSONEncode(profile.owned))
 	player:SetAttribute("VIP", Data.ownsPass(player, "VIP"))
 	player:SetAttribute("LightSleeper", Data.ownsPass(player, "LightSleeper"))
@@ -2137,19 +2268,14 @@ function Data.buyCosmetic(player: Player, id: string): string
 		return "You already own that."
 	end
 	local cost: number? = nil
-	for _, beam in Config.Beams do
-		if beam.id == id then
-			cost = beam.cost
-		end
-	end
-	for _, title in Config.Titles do
-		if title.id == id then
-			cost = title.cost
-		end
-	end
-	for _, trail in Config.Trails do
-		if trail.id == id then
-			cost = trail.cost
+	for _, list in { Config.Beams, Config.Titles, Config.Trails } :: { any } do
+		for _, entry in list do
+			if entry.id == id then
+				if not Config.onSale(entry) then
+					return "That one is not on sale this week."
+				end
+				cost = entry.cost
+			end
 		end
 	end
 	for _, job in Config.Jobs do
@@ -2167,6 +2293,8 @@ function Data.buyCosmetic(player: Player, id: string): string
 		return "That one is a Rewards Club reward."
 	elseif cost == -4 then
 		return "That one comes in the Welcome Pack."
+	elseif cost == -5 then
+		return "That one is the reward for finishing a collection."
 	elseif profile.tokens < cost then
 		return "Not enough Mall Tokens."
 	end
@@ -2968,9 +3096,18 @@ local function pickModifier(): Config.Modifier
 	for _, m in list do
 		total += m.weight
 	end
+	-- This week's featured special comes up more often.
+	local featured = if Config.WEEKLY.enabled then Config.weekly().special else ""
+	local function weightOf(m: Config.Modifier): number
+		return if m.id == featured then math.max(m.weight, Config.WEEKLY.weight) else m.weight
+	end
+	total = 0
+	for _, m in list do
+		total += weightOf(m)
+	end
 	local roll = rng:NextNumber(0, total)
 	for _, m in list do
-		roll -= m.weight
+		roll -= weightOf(m)
 		if roll <= 0 then
 			return m
 		end
@@ -3319,6 +3456,11 @@ local function pay(player: Player, base: number, label: string): number
 	-- The same things earn Rewards Club points; a tier reached pays at once.
 	local points = if Config.SEASON.enabled then Config.SEASON.points[label] else nil
 	if points then
+		-- A dream running this week's featured special earns more of them.
+		local r = round
+		if r and Config.WEEKLY.enabled and r.modifier == Config.weekly().special then
+			points = math.floor(points * Config.WEEKLY.points + 0.5)
+		end
 		tally.points += points
 		for _, line in Data.seasonPoints(player, points) do
 			toast(player, line, "good")
@@ -3458,6 +3600,16 @@ local function escape(player: Player, r: Round)
 		Data.badge(player, "Sleepwalker")
 	end
 	Data.recordDepth(player, r.depth)
+	-- Collections: the floor woken up from, and tonight's special if there was one.
+	local notes = { Data.collect(player, "floors", Config.levelName(r.depth)) }
+	for _, m in Config.Modifiers do
+		if m.id == r.modifier and m.name ~= "" then
+			table.insert(notes, Data.collect(player, "specials", m.name))
+		end
+	end
+	for _, line in notes do
+		toast(player, line, "good")
+	end
 	if r.depth >= Config.DEPTH.badgeAt then
 		Data.badge(player, "Basement")
 	end
@@ -4582,6 +4734,10 @@ local function startRound(): Round
 				for other, value in status do
 					if value == "Active" then
 						pay(other, Config.REWARD.lostItem * r.rewardScale, "LOST PROPERTY")
+						local line = Data.collect(other, "lost", carried.name)
+						if line then
+							toast(other, line, "good")
+						end
 					end
 				end
 				toast(nil, string.format("%s returned the %s. Lost & Found pays everyone a finder's fee.", player.DisplayName, carried.name), "good")
@@ -7782,7 +7938,7 @@ local function rebuildShop()
 		end
 	end
 
-	local function cosmetic(id: string, name: string, cost: number, need: number, equipped: boolean)
+	local function cosmetic(id: string, name: string, cost: number, need: number, equipped: boolean, limited: string?)
 		if owned[id] then
 			row(name, if equipped then "In use" else "Owned", if equipped then "EQUIPPED" else "EQUIP", INK, not equipped, function()
 				net:FireServer("Equip", id)
@@ -7795,12 +7951,67 @@ local function rebuildShop()
 			row(name, "Rewards Club reward", "CLUB", GOLD, false, function() end)
 		elseif cost == -4 then
 			row(name, "Comes in the Welcome Pack", "PACK", GOOD, false, function() end)
+		elseif cost == -5 then
+			row(name, "Reward for finishing a collection", "SET", GOOD, false, function() end)
 		else
-			row(name, string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
+			row(name, if limited then string.format("%s  ·  %d Mall Tokens", limited, cost) else string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
 				net:FireServer("Buy", id)
 			end)
 		end
 	end
+	-- This week: the featured special and the cosmetic on sale until the week turns.
+	if Config.WEEKLY.enabled then
+		local week = Config.weekly()
+		local days = string.format("%d day%s left", week.daysLeft, if week.daysLeft == 1 then "" else "s")
+		heading("THIS WEEK  ·  " .. days)
+		for _, m in Config.Modifiers do
+			if m.id == week.special then
+				row("Featured: " .. m.name, string.format("Comes up more often. +%d%% Club Points in that dream.", math.floor((Config.WEEKLY.points - 1) * 100 + 0.5)), "FEATURED", PINK, false, function() end)
+			end
+		end
+		for _, list in { Config.Beams, Config.Titles, Config.Trails } :: { any } do
+			for _, entry in list do
+				if entry.week == week.slot and not owned[entry.id] then
+					cosmetic(entry.id, entry.name, entry.cost, 0, false, "This week only  ·  " .. days)
+				end
+			end
+		end
+	end
+
+	-- Collections: how far along each set is and what is still missing.
+	if Config.COLLECTIONS_ENABLED then
+		-- Sent as "id=entry|entry;id=entry".
+		local have: { [string]: { [string]: boolean } } = {}
+		local raw = attr(player, "Collected")
+		if type(raw) == "string" then
+			for _, part in string.split(raw, ";") do
+				local cut = string.find(part, "=", 1, true)
+				if cut then
+					local set: { [string]: boolean } = {}
+					for _, entry in string.split(string.sub(part, cut + 1), "|") do
+						set[entry] = true
+					end
+					have[string.sub(part, 1, cut - 1)] = set
+				end
+			end
+		end
+		heading("COLLECTIONS  ·  finish a set for its reward")
+		for _, collection in Config.Collections do
+			local set = have[collection.id] or {}
+			local count = 0
+			local missing: string? = nil
+			for _, entry in collection.entries do
+				if set[entry] then
+					count += 1
+				elseif not missing then
+					missing = entry
+				end
+			end
+			local done = count == #collection.entries
+			row(collection.name, if done then "Complete. " .. Config.cosmeticName(collection.item) .. " is yours." else string.format("Still missing: %s  ·  set pays %d + %s", missing or "", collection.tokens, Config.cosmeticName(collection.item)), if done then "COMPLETE" else string.format("%d / %d", count, #collection.entries), if done then GOOD else DIM, false, function() end)
+		end
+	end
+
 	if Config.JOB.enabled then
 		heading("JOBS  ·  one perk each  ·  picked in the parking lot")
 		for _, job in Config.Jobs do
@@ -7816,17 +8027,28 @@ local function rebuildShop()
 			end
 		end
 	end
+	-- A weekly cosmetic is listed with the others only once it is owned; while
+	-- it is on sale it has a row of its own under THIS WEEK, above.
+	local function listed(entry: any): boolean
+		return entry.week == nil or owned[entry.id] == true
+	end
 	heading("FLASHLIGHT BEAMS")
 	for _, beam in Config.Beams do
-		cosmetic(beam.id, beam.name, beam.cost, 0, attr(player, "Beam") == beam.id)
+		if listed(beam) then
+			cosmetic(beam.id, beam.name, beam.cost, 0, attr(player, "Beam") == beam.id)
+		end
 	end
 	heading("TITLES  ·  shown over your head")
 	for _, title in Config.Titles do
-		cosmetic(title.id, title.name, title.cost, title.need, attr(player, "Title") == title.id)
+		if listed(title) then
+			cosmetic(title.id, title.name, title.cost, title.need, attr(player, "Title") == title.id)
+		end
 	end
 	heading("TRAILS  ·  everyone in the mall sees these")
 	for _, trail in Config.Trails do
-		cosmetic(trail.id, trail.name, trail.cost, 0, attr(player, "Trail") == trail.id)
+		if listed(trail) then
+			cosmetic(trail.id, trail.name, trail.cost, 0, attr(player, "Trail") == trail.id)
+		end
 	end
 end
 
@@ -9181,7 +9403,7 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()

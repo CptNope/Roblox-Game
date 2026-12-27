@@ -24,6 +24,7 @@ export type Profile = {
 	title: string,
 	trail: string,
 	job: string, -- the job in use, one of Config.Jobs
+	collected: { [string]: { [string]: boolean } }, -- collection id -> entries filled in
 	escapes: number,
 	dreams: number,
 	deepest: number,
@@ -81,6 +82,7 @@ local function defaultProfile(): Profile
 		revives = Config.STARTING_REVIVES,
 		owned = { beam_classic = true, title_shopper = true, trail_none = true, job_shopper = true },
 		job = "job_shopper",
+		collected = {},
 		beam = "beam_classic",
 		title = "title_shopper",
 		trail = "trail_none",
@@ -158,6 +160,19 @@ local function sanitize(raw: any): Profile
 	if type(raw.job) == "string" and p.owned[raw.job] then
 		p.job = raw.job
 	end
+	if type(raw.collected) == "table" then
+		for id, set in raw.collected do
+			if type(id) == "string" and type(set) == "table" then
+				local kept: { [string]: boolean } = {}
+				for entry, has in set do
+					if type(entry) == "string" and has == true then
+						kept[entry] = true
+					end
+				end
+				p.collected[id] = kept
+			end
+		end
+	end
 	if type(raw.codes) == "table" then
 		for code, used in raw.codes do
 			if type(code) == "string" and used == true then
@@ -215,6 +230,44 @@ end
 function Data.ownsPass(player: Player, key: string): boolean
 	local cache = passCache[player]
 	return cache ~= nil and cache[key] == true
+end
+
+-- Fill in one entry of a collection. Pays the entry's tokens the first time,
+-- and the set's reward when that entry completes it. Returns a line for the
+-- player when the entry was new to them.
+function Data.collect(player: Player, id: string, entry: string): string?
+	local profile = profiles[player]
+	if not profile or not Config.COLLECTIONS_ENABLED then
+		return nil
+	end
+	for _, collection in Config.Collections do
+		if collection.id == id and table.find(collection.entries, entry) then
+			local set = profile.collected[id] or {}
+			if set[entry] then
+				return nil
+			end
+			set[entry] = true
+			profile.collected[id] = set
+			local have = 0
+			for _, name in collection.entries do
+				if set[name] then
+					have += 1
+				end
+			end
+			profile.tokens += collection.each
+			Analytics.earned(player, collection.each, profile.tokens, "Collection", id)
+			local line = string.format("%s: %s (%d of %d). +%d Mall Tokens.", collection.name, entry, have, #collection.entries, collection.each)
+			if have == #collection.entries then
+				profile.tokens += collection.tokens
+				profile.owned[collection.item] = true
+				Analytics.earned(player, collection.tokens, profile.tokens, "Collection", id .. " complete")
+				line = string.format("%s complete: %d Mall Tokens and %s.", collection.name, collection.tokens + collection.each, Config.cosmeticName(collection.item))
+			end
+			Data.sync(player)
+			return line
+		end
+	end
+	return nil
 end
 
 -- The job in use, or the plain one while jobs are switched off.
@@ -356,6 +409,19 @@ function Data.sync(player: Player)
 	player:SetAttribute("Title", profile.title)
 	player:SetAttribute("Trail", profile.trail)
 	player:SetAttribute("Job", profile.job)
+	-- Collections as "id=entry|entry;id=entry", in each set's own order.
+	local sets: { string } = {}
+	for _, collection in Config.Collections do
+		local set = profile.collected[collection.id]
+		local names: { string } = {}
+		for _, entry in collection.entries do
+			if set and set[entry] then
+				table.insert(names, entry)
+			end
+		end
+		table.insert(sets, collection.id .. "=" .. table.concat(names, "|"))
+	end
+	player:SetAttribute("Collected", table.concat(sets, ";"))
 	player:SetAttribute("Owned", HttpService:JSONEncode(profile.owned))
 	player:SetAttribute("VIP", Data.ownsPass(player, "VIP"))
 	player:SetAttribute("LightSleeper", Data.ownsPass(player, "LightSleeper"))
@@ -726,19 +792,14 @@ function Data.buyCosmetic(player: Player, id: string): string
 		return "You already own that."
 	end
 	local cost: number? = nil
-	for _, beam in Config.Beams do
-		if beam.id == id then
-			cost = beam.cost
-		end
-	end
-	for _, title in Config.Titles do
-		if title.id == id then
-			cost = title.cost
-		end
-	end
-	for _, trail in Config.Trails do
-		if trail.id == id then
-			cost = trail.cost
+	for _, list in { Config.Beams, Config.Titles, Config.Trails } :: { any } do
+		for _, entry in list do
+			if entry.id == id then
+				if not Config.onSale(entry) then
+					return "That one is not on sale this week."
+				end
+				cost = entry.cost
+			end
 		end
 	end
 	for _, job in Config.Jobs do
@@ -756,6 +817,8 @@ function Data.buyCosmetic(player: Player, id: string): string
 		return "That one is a Rewards Club reward."
 	elseif cost == -4 then
 		return "That one comes in the Welcome Pack."
+	elseif cost == -5 then
+		return "That one is the reward for finishing a collection."
 	elseif profile.tokens < cost then
 		return "Not enough Mall Tokens."
 	end

@@ -805,7 +805,7 @@ local function rebuildShop()
 		end
 	end
 
-	local function cosmetic(id: string, name: string, cost: number, need: number, equipped: boolean)
+	local function cosmetic(id: string, name: string, cost: number, need: number, equipped: boolean, limited: string?)
 		if owned[id] then
 			row(name, if equipped then "In use" else "Owned", if equipped then "EQUIPPED" else "EQUIP", INK, not equipped, function()
 				net:FireServer("Equip", id)
@@ -818,12 +818,67 @@ local function rebuildShop()
 			row(name, "Rewards Club reward", "CLUB", GOLD, false, function() end)
 		elseif cost == -4 then
 			row(name, "Comes in the Welcome Pack", "PACK", GOOD, false, function() end)
+		elseif cost == -5 then
+			row(name, "Reward for finishing a collection", "SET", GOOD, false, function() end)
 		else
-			row(name, string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
+			row(name, if limited then string.format("%s  ·  %d Mall Tokens", limited, cost) else string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
 				net:FireServer("Buy", id)
 			end)
 		end
 	end
+	-- This week: the featured special and the cosmetic on sale until the week turns.
+	if Config.WEEKLY.enabled then
+		local week = Config.weekly()
+		local days = string.format("%d day%s left", week.daysLeft, if week.daysLeft == 1 then "" else "s")
+		heading("THIS WEEK  ·  " .. days)
+		for _, m in Config.Modifiers do
+			if m.id == week.special then
+				row("Featured: " .. m.name, string.format("Comes up more often. +%d%% Club Points in that dream.", math.floor((Config.WEEKLY.points - 1) * 100 + 0.5)), "FEATURED", PINK, false, function() end)
+			end
+		end
+		for _, list in { Config.Beams, Config.Titles, Config.Trails } :: { any } do
+			for _, entry in list do
+				if entry.week == week.slot and not owned[entry.id] then
+					cosmetic(entry.id, entry.name, entry.cost, 0, false, "This week only  ·  " .. days)
+				end
+			end
+		end
+	end
+
+	-- Collections: how far along each set is and what is still missing.
+	if Config.COLLECTIONS_ENABLED then
+		-- Sent as "id=entry|entry;id=entry".
+		local have: { [string]: { [string]: boolean } } = {}
+		local raw = attr(player, "Collected")
+		if type(raw) == "string" then
+			for _, part in string.split(raw, ";") do
+				local cut = string.find(part, "=", 1, true)
+				if cut then
+					local set: { [string]: boolean } = {}
+					for _, entry in string.split(string.sub(part, cut + 1), "|") do
+						set[entry] = true
+					end
+					have[string.sub(part, 1, cut - 1)] = set
+				end
+			end
+		end
+		heading("COLLECTIONS  ·  finish a set for its reward")
+		for _, collection in Config.Collections do
+			local set = have[collection.id] or {}
+			local count = 0
+			local missing: string? = nil
+			for _, entry in collection.entries do
+				if set[entry] then
+					count += 1
+				elseif not missing then
+					missing = entry
+				end
+			end
+			local done = count == #collection.entries
+			row(collection.name, if done then "Complete. " .. Config.cosmeticName(collection.item) .. " is yours." else string.format("Still missing: %s  ·  set pays %d + %s", missing or "", collection.tokens, Config.cosmeticName(collection.item)), if done then "COMPLETE" else string.format("%d / %d", count, #collection.entries), if done then GOOD else DIM, false, function() end)
+		end
+	end
+
 	if Config.JOB.enabled then
 		heading("JOBS  ·  one perk each  ·  picked in the parking lot")
 		for _, job in Config.Jobs do
@@ -839,17 +894,28 @@ local function rebuildShop()
 			end
 		end
 	end
+	-- A weekly cosmetic is listed with the others only once it is owned; while
+	-- it is on sale it has a row of its own under THIS WEEK, above.
+	local function listed(entry: any): boolean
+		return entry.week == nil or owned[entry.id] == true
+	end
 	heading("FLASHLIGHT BEAMS")
 	for _, beam in Config.Beams do
-		cosmetic(beam.id, beam.name, beam.cost, 0, attr(player, "Beam") == beam.id)
+		if listed(beam) then
+			cosmetic(beam.id, beam.name, beam.cost, 0, attr(player, "Beam") == beam.id)
+		end
 	end
 	heading("TITLES  ·  shown over your head")
 	for _, title in Config.Titles do
-		cosmetic(title.id, title.name, title.cost, title.need, attr(player, "Title") == title.id)
+		if listed(title) then
+			cosmetic(title.id, title.name, title.cost, title.need, attr(player, "Title") == title.id)
+		end
 	end
 	heading("TRAILS  ·  everyone in the mall sees these")
 	for _, trail in Config.Trails do
-		cosmetic(trail.id, trail.name, trail.cost, 0, attr(player, "Trail") == trail.id)
+		if listed(trail) then
+			cosmetic(trail.id, trail.name, trail.cost, 0, attr(player, "Trail") == trail.id)
+		end
 	end
 end
 
@@ -2204,7 +2270,7 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()

@@ -583,6 +583,10 @@ Config.FORCE_OBJECTIVES = { "groceries", "security", "fuses" }
 -- The Rewards Club pays tokens at moments of its own, which would land in the
 -- middle of exact balance checks below. It is switched on and tested near the end.
 Config.SEASON.enabled = false
+-- The same goes for collections (they pay tokens) and the weekly rotation (it
+-- changes which special is drawn): both are switched on and tested near the end.
+Config.COLLECTIONS_ENABLED = false
+Config.WEEKLY.enabled = false
 Config.Badges.FirstEscape = 777
 Config.Badges.Rescuer = 778
 local alice, respawnAlice = addBot("Alice")
@@ -2288,6 +2292,60 @@ do
 	send(alice, "Product", "StarterPack")
 	Mock.advance(0.2)
 	expect(#Mock.prompts == prompts and ui("Shop/Items/Welcome Pack") == nil, "and is not offered to that player again")
+	-- Collections: each new entry pays once, the last one pays the set's reward.
+	Config.COLLECTIONS_ENABLED = true
+	local catalogue = Config.Collections[1]
+	tokens = alice:GetAttribute("Tokens")
+	local line = Data.collect(alice, "lost", catalogue.entries[1])
+	expect(line ~= nil and string.find(line, "(1 of 5)", 1, true) ~= nil and alice:GetAttribute("Tokens") == tokens + catalogue.each, "a new catalogue entry pays its tokens and says how far along the set is: " .. tostring(line))
+	expect(Data.collect(alice, "lost", catalogue.entries[1]) == nil and Data.collect(alice, "lost", "A Thing That Does Not Exist") == nil and alice:GetAttribute("Tokens") == tokens + catalogue.each, "the same entry twice, or one that is not in the set, pays nothing")
+	Mock.advance(0.2)
+	expect(ui("Shop/Items/Lost Property Catalogue/Action").Text == "1 / 5" and string.find(ui("Shop/Items/Lost Property Catalogue/Detail").Text, "Still missing: " .. catalogue.entries[2], 1, true) ~= nil, "the shop shows the count and what is missing: " .. ui("Shop/Items/Lost Property Catalogue/Detail").Text)
+	for i = 2, #catalogue.entries do
+		line = Data.collect(alice, "lost", catalogue.entries[i])
+	end
+	expect(string.find(tostring(line), "complete", 1, true) ~= nil and has(alice, "title_clerk") and alice:GetAttribute("Tokens") == tokens + #catalogue.entries * catalogue.each + catalogue.tokens, "the last entry pays the set's reward and its title: " .. tostring(line))
+	Mock.advance(0.2)
+	expect(ui("Shop/Items/Lost Property Catalogue/Action").Text == "COMPLETE" and ui("Shop/Items/Every Floor/Action").Text == "0 / 5", "the shop marks the finished set, and the others stand where they are")
+	send(alice, "Buy", "trail_elevator")
+	expect(not has(alice, "trail_elevator"), "a collection reward cannot be bought with tokens")
+	-- The weekly rotation: one special featured, one cosmetic on sale that week only.
+	Config.WEEKLY.enabled = true
+	local thisWeek = Config.weekly()
+	expect(table.find(Config.WEEKLY.specials, thisWeek.special) ~= nil and thisWeek.slot >= 1 and thisWeek.slot <= Config.WEEKLY.weeks and thisWeek.daysLeft >= 1 and thisWeek.daysLeft <= 7, "this week has a featured special, a slot in the rotation and a number of days left")
+	Config.WEEKLY.shift = 1
+	local nextWeek = Config.weekly()
+	expect(nextWeek.week == thisWeek.week + 1 and nextWeek.special ~= thisWeek.special and nextWeek.slot ~= thisWeek.slot, "next week features a different special and a different cosmetic")
+	Config.WEEKLY.shift = 0
+	local onSale, notOnSale
+	for _, list in { Config.Beams, Config.Titles, Config.Trails } do
+		for _, entry in list do
+			if entry.week == thisWeek.slot then
+				onSale = entry
+			elseif entry.week ~= nil then
+				notOnSale = entry
+			end
+		end
+	end
+	expect(onSale ~= nil and notOnSale ~= nil and Config.onSale(onSale) and not Config.onSale(notOnSale), "exactly the cosmetics for this week's slot are on sale")
+	Data.sync(alice)
+	Mock.advance(0.2)
+	expect(ui("Shop/Items/" .. onSale.name .. "/Action").Text == "BUY" and string.find(ui("Shop/Items/" .. onSale.name .. "/Detail").Text, "This week only", 1, true) ~= nil and ui("Shop/Items/" .. notOnSale.name) == nil, "the shop lists this week's cosmetic with its deadline and not the other weeks': " .. ui("Shop/Items/" .. onSale.name .. "/Detail").Text)
+	local featuredName = ""
+	for _, m in Config.Modifiers do
+		if m.id == thisWeek.special then
+			featuredName = m.name
+		end
+	end
+	expect(ui("Shop/Items/Featured: " .. featuredName .. "/Action").Text == "FEATURED", "and names the featured special")
+	expect(Data.buyCosmetic(alice, notOnSale.id) == "That one is not on sale this week." and not has(alice, notOnSale.id), "another week's cosmetic cannot be bought")
+	tokens = alice:GetAttribute("Tokens")
+	expect(Data.buyCosmetic(alice, onSale.id) == "Purchased." and has(alice, onSale.id) and alice:GetAttribute("Tokens") == tokens - onSale.cost, "this week's can, at its price")
+	Config.WEEKLY.shift = 1
+	Data.sync(alice)
+	Mock.advance(0.2)
+	expect(ui("Shop/Items/" .. onSale.name .. "/Action") ~= nil and has(alice, onSale.id), "once bought it stays in the shop's list to equip after its week has gone")
+	Config.WEEKLY.shift = 0
 	-- Jobs for the last dream, set up directly: the shop side is tested after closing time,
 	-- when the lot is known to stay open long enough.
 	for _, hire in { { alice, "job_runner" }, { bob, "job_electrician" }, { dave, "job_medic" } } do
@@ -2467,11 +2525,24 @@ do
 	Config.SEASON.id = 3 -- a fresh season, so Alice has tiers left to climb
 	local tier = bob:GetAttribute("SeasonTier")
 	pause()
-	send(alice, "Debug", "stamp")
 	mark = #Mock.sent
-	pause()
+	-- Alice fills the card and walks out, which is what fills in her collections.
+	for _ = 1, 3 do
+		send(alice, "Debug", "stamp")
+		pause()
+	end
+	expect(string.match(alice:GetAttribute("Collected"), "floors=([^;]+)") == nil, "no floor is in her collection before she wakes up")
+	place(alice, cellCenter("4,7"))
+	named("ExitLight")[1].Touched:Fire(rootOf(alice))
+	expect(status(alice) == "Escaped", "Alice wakes up from the last dream")
+	expect(string.match(alice:GetAttribute("Collected"), "floors=([^;]+)") ~= nil and toasted("Every Floor: ", mark), "waking up fills in that floor and she is told: " .. tostring(alice:GetAttribute("Collected")))
+	for _ = 1, math.ceil((Config.RECEIPT.delay + 0.5) / 0.2) do
+		pause()
+	end
+	expect(ui("Receipt").Visible == true and string.find(ui("Receipt/Club").Text, "CLUB POINTS +", 1, true) ~= nil, "her real receipt is on screen with its Club Points: " .. ui("Receipt/Club").Text)
+	click("Receipt/Keep")
 	Config.INTERMISSION = 120 -- the lot stays open afterwards for the shop checks below
-	send(alice, "Debug", "close")
+	send(bob, "Debug", "close")
 	waitFor(400, function()
 		hide()
 		return slips.of(bob, mark) ~= nil and slips.of(alice, mark) ~= nil
@@ -2491,9 +2562,7 @@ do
 	waitFor(100, function()
 		return status(alice) == "Lobby"
 	end)
-	Mock.advance(Config.RECEIPT.delay + 0.5)
-	expect(status(alice) == "Lobby" and ui("Receipt").Visible == true and string.find(ui("Receipt/Club").Text, "CLUB POINTS +", 1, true) ~= nil, "the real receipt is on screen in the lot with its Club Points: " .. ui("Receipt/Club").Text)
-	click("Receipt/Keep")
+	expect(status(alice) == "Lobby", "everyone is back in the lot: " .. status(alice))
 	if not ui("Shop").Visible then
 		click("Side/Wallet/ShopButton")
 	end

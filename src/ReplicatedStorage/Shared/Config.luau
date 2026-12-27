@@ -374,7 +374,9 @@ Config.ProductOrder = { "Revive1", "Revive5", "Tokens250", "Tokens1000", "Tokens
 Config.PassOrder = { "VIP", "LightSleeper" }
 
 -- Cosmetics bought with Mall Tokens. cost = -1 means VIP only, cost = -2 means
--- earned, cost = -3 means a Rewards Club reward, cost = -4 means it comes in a pack.
+-- earned, cost = -3 means a Rewards Club reward, cost = -4 means it comes in a
+-- pack, cost = -5 means it is the reward for finishing a collection. An entry
+-- with `week = n` is on sale only in the nth week of Config.WEEKLY's rotation.
 Config.Beams = {
 	{ id = "beam_classic", name = "Classic", cost = 0, color = Color3.fromRGB(255, 244, 214) },
 	{ id = "beam_ice", name = "Ice", cost = 100, color = Color3.fromRGB(170, 215, 255) },
@@ -389,6 +391,9 @@ Config.Beams = {
 	{ id = "beam_club", name = "Club Teal", cost = -3, color = Color3.fromRGB(70, 214, 200) },
 	{ id = "beam_champagne", name = "Champagne", cost = -3, color = Color3.fromRGB(255, 232, 170) },
 	{ id = "beam_welcome", name = "Welcome", cost = -4, color = Color3.fromRGB(190, 255, 120) },
+	{ id = "beam_special", name = "Tonight's Special", cost = -5, color = Color3.fromRGB(255, 150, 60) },
+	{ id = "beam_week_neon", name = "Open Late", cost = 450, color = Color3.fromRGB(255, 60, 140), week = 1 },
+	{ id = "beam_week_pool", name = "Fountain Blue", cost = 450, color = Color3.fromRGB(60, 150, 255), week = 3 },
 }
 -- Trails follow the player and are visible to everyone in the mall.
 Config.Trails = {
@@ -401,6 +406,8 @@ Config.Trails = {
 	{ id = "trail_gilded", name = "Gilded Trail", cost = -1, color = Color3.fromRGB(255, 205, 90) },
 	{ id = "trail_season1", name = "Grand Reopening Trail", cost = -3, color = Color3.fromRGB(255, 120, 170) },
 	{ id = "trail_ribbon", name = "Ribbon-Cutting Trail", cost = -3, color = Color3.fromRGB(255, 70, 60) },
+	{ id = "trail_elevator", name = "Elevator Trail", cost = -5, color = Color3.fromRGB(230, 230, 240) },
+	{ id = "trail_week_receipt", name = "Receipt Tape Trail", cost = 700, color = Color3.fromRGB(244, 241, 232), week = 2 },
 }
 Config.Titles = {
 	{ id = "title_shopper", name = "Shopper", cost = 0, need = 0 },
@@ -416,7 +423,10 @@ Config.Titles = {
 	{ id = "title_club", name = "Club Member", cost = -3, need = 0 },
 	{ id = "title_goldcard", name = "Gold Card Holder", cost = -3, need = 0 },
 	{ id = "title_opening", name = "Opening Night Legend", cost = -3, need = 0 },
+	{ id = "title_clerk", name = "Lost & Found Clerk", cost = -5, need = 0 },
+	{ id = "title_week_latenight", name = "Late Night Shopper", cost = 500, need = 0, week = 4 },
 }
+
 
 -- JOBS. One perk each, bought with Mall Tokens and picked out in the parking
 -- lot (not inside a dream). They give a team something to split up: one
@@ -718,5 +728,60 @@ Config.Announcements = {
 	"If you recognise this hallway, please keep that to yourself.",
 	"Shoppers are reminded not to turn their backs on the displays.",
 }
+
+-- COLLECTIONS. Sets a player fills in by playing; each new entry pays a little
+-- and a finished set pays its reward once. Nothing is random or bought.
+--   lost      an item the team returned to Lost & Found (everyone inside is credited)
+--   floors    a level the player woke up from
+--   specials  a "tonight's special" the player woke up from
+export type Collection = { id: string, name: string, entries: { string }, each: number, tokens: number, item: string }
+local lostNames: { string } = {}
+for _, item in Config.LostItems do
+	table.insert(lostNames, item.name)
+end
+local floorNames: { string } = {}
+for depth = 0, Config.DEPTH.max do
+	table.insert(floorNames, Config.levelName(depth))
+end
+local specialNames: { string } = {}
+for _, m in Config.Modifiers do
+	if m.name ~= "" then
+		table.insert(specialNames, m.name)
+	end
+end
+Config.Collections = {
+	{ id = "lost", name = "Lost Property Catalogue", entries = lostNames, each = 15, tokens = 300, item = "title_clerk" },
+	{ id = "floors", name = "Every Floor", entries = floorNames, each = 25, tokens = 400, item = "trail_elevator" },
+	{ id = "specials", name = "Tonight's Specials", entries = specialNames, each = 20, tokens = 300, item = "beam_special" },
+} :: { Collection }
+Config.COLLECTIONS_ENABLED = true
+
+-- THE WEEKLY ROTATION. Each week (UTC, counted from 1 January 1970) one of
+-- tonight's specials is featured: it comes up more often, and a dream running
+-- it earns extra Club Points. One cosmetic is also on sale that week only; it
+-- comes round again when the rotation does, and the shop says how many days
+-- are left. `shift` moves the rotation on by whole weeks (events, testing).
+Config.WEEKLY = {
+	enabled = true,
+	specials = { "blackout", "doubleshift", "clearance", "stocktake" },
+	weight = 3, -- the featured special's weight in the draw this week (usually 1)
+	points = 1.5, -- Club Points multiplier in a dream running the featured special
+	weeks = 4, -- length of the cosmetic rotation: entries carry week = 1..weeks
+	shift = 0,
+}
+function Config.weekly(): { week: number, special: string, slot: number, daysLeft: number }
+	local seconds = os.time() + Config.WEEKLY.shift * 604800
+	local week = math.floor(seconds / 604800)
+	return {
+		week = week,
+		special = Config.WEEKLY.specials[week % #Config.WEEKLY.specials + 1],
+		slot = week % Config.WEEKLY.weeks + 1,
+		daysLeft = math.max(1, math.ceil(((week + 1) * 604800 - seconds) / 86400)),
+	}
+end
+-- Whether a cosmetic entry can be bought right now (weekly ones only in their week).
+function Config.onSale(entry: { week: number? }): boolean
+	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
+end
 
 return Config

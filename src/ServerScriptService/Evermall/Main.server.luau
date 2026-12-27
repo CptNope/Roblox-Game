@@ -125,9 +125,18 @@ local function pickModifier(): Config.Modifier
 	for _, m in list do
 		total += m.weight
 	end
+	-- This week's featured special comes up more often.
+	local featured = if Config.WEEKLY.enabled then Config.weekly().special else ""
+	local function weightOf(m: Config.Modifier): number
+		return if m.id == featured then math.max(m.weight, Config.WEEKLY.weight) else m.weight
+	end
+	total = 0
+	for _, m in list do
+		total += weightOf(m)
+	end
 	local roll = rng:NextNumber(0, total)
 	for _, m in list do
-		roll -= m.weight
+		roll -= weightOf(m)
 		if roll <= 0 then
 			return m
 		end
@@ -476,6 +485,11 @@ local function pay(player: Player, base: number, label: string): number
 	-- The same things earn Rewards Club points; a tier reached pays at once.
 	local points = if Config.SEASON.enabled then Config.SEASON.points[label] else nil
 	if points then
+		-- A dream running this week's featured special earns more of them.
+		local r = round
+		if r and Config.WEEKLY.enabled and r.modifier == Config.weekly().special then
+			points = math.floor(points * Config.WEEKLY.points + 0.5)
+		end
 		tally.points += points
 		for _, line in Data.seasonPoints(player, points) do
 			toast(player, line, "good")
@@ -615,6 +629,16 @@ local function escape(player: Player, r: Round)
 		Data.badge(player, "Sleepwalker")
 	end
 	Data.recordDepth(player, r.depth)
+	-- Collections: the floor woken up from, and tonight's special if there was one.
+	local notes = { Data.collect(player, "floors", Config.levelName(r.depth)) }
+	for _, m in Config.Modifiers do
+		if m.id == r.modifier and m.name ~= "" then
+			table.insert(notes, Data.collect(player, "specials", m.name))
+		end
+	end
+	for _, line in notes do
+		toast(player, line, "good")
+	end
 	if r.depth >= Config.DEPTH.badgeAt then
 		Data.badge(player, "Basement")
 	end
@@ -1739,6 +1763,10 @@ local function startRound(): Round
 				for other, value in status do
 					if value == "Active" then
 						pay(other, Config.REWARD.lostItem * r.rewardScale, "LOST PROPERTY")
+						local line = Data.collect(other, "lost", carried.name)
+						if line then
+							toast(other, line, "good")
+						end
 					end
 				end
 				toast(nil, string.format("%s returned the %s. Lost & Found pays everyone a finder's fee.", player.DisplayName, carried.name), "good")
