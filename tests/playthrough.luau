@@ -1166,8 +1166,90 @@ exitLight.Touched:Fire(rootOf(alice))
 expect(status(alice) == "Active", "a faked exit touch from across the mall is ignored")
 place(alice, cellCenter("4,7"))
 place(bob, cellCenter("4,7"))
+-- The newest receipt handed to a player since a point in the message log.
+local slips = {}
+function slips.of(p, sinceIndex)
+	local found = nil
+	for i = sinceIndex + 1, #Mock.sent do
+		local m = Mock.sent[i]
+		if m.to == p and m.args[1] == "Receipt" then
+			found = m.args[2]
+		end
+	end
+	return found
+end
+function slips.line(slip, label)
+	for _, line in slip.lines do
+		if line.label == label then
+			return line
+		end
+	end
+	return { count = 0, tokens = 0 }
+end
+slips.mark = #Mock.sent
 exitLight.Touched:Fire(rootOf(alice))
 expect(status(alice) == "Escaped", "touching the exit light wakes the player")
+do
+	-- The receipt: what the dream paid, line by line, handed over on waking.
+	local slip = slips.of(alice, slips.mark)
+	expect(slip ~= nil and slip.outcome == "Escaped" and slip.level == "GROUND FLOOR", "waking up hands the player a receipt for the dream")
+	if slip then
+		local sum = 0
+		for _, line in slip.lines do
+			sum += line.tokens
+		end
+		expect(sum == slip.total and slip.total > 0, "the receipt's lines add up to its total: " .. sum .. " and " .. tostring(slip.total))
+		expect(slips.line(slip, "WOKE UP").tokens == Config.REWARD.escape and slips.line(slip, "WOKE UP").count == 1, "waking up is on it once, at the escape reward")
+		expect(slips.line(slip, "LOYALTY STAMP").count == 3 and slips.line(slip, "LOYALTY STAMP").tokens == 3 * Config.REWARD.stamp, "three stamps are one line, counted: " .. slips.line(slip, "LOYALTY STAMP").count)
+		expect(slip.member == 0 and slip.friends == false, "with no pass on sale there is no member price, and no friends line for strangers")
+		expect(ui("Receipt").Visible == false, "the receipt waits for the fade to lift")
+		Mock.advance(Config.RECEIPT.delay + 0.3)
+		expect(ui("Receipt").Visible == true and ui("Receipt/Total").Text == tostring(slip.total), "then it is on screen with the total: " .. ui("Receipt/Total").Text)
+		expect(string.find(ui("Receipt/Sub").Text, "GROUND FLOOR - YOU WOKE UP", 1, true) ~= nil, "headed with the level and how it ended: " .. ui("Receipt/Sub").Text)
+		expect(ui("Receipt/Member").Visible == false and ui("Receipt/Join").Visible == false and ui("Receipt/Friends").Visible == false, "no member price or friends line on this one")
+		local printed = 0
+		for i = 1, 9 do
+			if ui("Receipt/Item" .. i).Visible then
+				printed += 1
+			end
+		end
+		expect(printed == #slip.lines, "one printed row per line: " .. printed .. " of " .. #slip.lines)
+		local keep = ui("Receipt/Keep")
+		expect(keep.Position.Y.Offset + keep.Size.Y.Offset <= ui("Receipt").Size.Y.Offset and ui("Receipt").Size.Y.Offset <= 460, "the paper is cut to fit what is printed, and fits where the shop fits")
+		click("Receipt/Keep")
+		expect(ui("Receipt").Visible == false, "KEEP THE RECEIPT puts it away")
+	end
+end
+do
+	-- A receipt with a member price, as a player sees it when the pass is on sale.
+	-- Alice has woken up and Bob is safe by the exit, so there is time; the waits are shortened anyway.
+	local keepTimes = { delay = Config.RECEIPT.delay, seconds = Config.RECEIPT.seconds }
+	Config.RECEIPT.delay = 0.2
+	Config.RECEIPT.seconds = 1.5
+	local slip = { level = "LEVEL B1", outcome = "Lost", total = 105, member = 210, friends = true, lines = { { label = "LOYALTY STAMP", count = 3, tokens = 45 }, { label = "WOKE UP", count = 1, tokens = 60 } } }
+	net:FireClient(alice, "Receipt", slip)
+	Mock.advance(Config.RECEIPT.delay + 0.3)
+	expect(ui("Receipt").Visible == true and ui("Receipt/Item1").Text == "LOYALTY STAMP x3" and ui("Receipt/Paid1").Text == "45" and ui("Receipt/Item2").Text == "WOKE UP", "rows read item, count and tokens: " .. ui("Receipt/Item1").Text)
+	expect(ui("Receipt/Member").Visible == true and string.find(ui("Receipt/Member").Text, "210", 1, true) ~= nil and ui("Receipt/Join").Visible == true, "a non-member is shown what a member would have been paid")
+	expect(ui("Receipt/Friends").Visible == true and string.find(ui("Receipt/Friends").Text, "+15%", 1, true) ~= nil, "and the friends bonus is noted")
+	expect(string.find(ui("Receipt/Sub").Text, "HELD AT LOST & FOUND", 1, true) ~= nil, "a player who never got out is told so")
+	click("Receipt/Join")
+	expect(ui("Receipt").Visible == false and ui("Shop").Visible == true, "SEE MEMBERSHIP swaps the receipt for the shop")
+	click("Side/Wallet/ShopButton")
+	expect(ui("Shop").Visible == false, "and the shop closes again")
+	net:FireClient(alice, "Receipt", slip)
+	Mock.advance(Config.RECEIPT.delay + 0.3)
+	expect(ui("Receipt").Visible == true, "a second receipt shows like the first")
+	Mock.advance(Config.RECEIPT.seconds + 0.5)
+	expect(ui("Receipt").Visible == false, "left alone, the receipt puts itself away")
+	slip.member = 105
+	net:FireClient(alice, "Receipt", slip)
+	Mock.advance(Config.RECEIPT.delay + 0.3)
+	expect(ui("Receipt").Visible == true and ui("Receipt/Join").Visible == false, "no offer when membership would have paid no more")
+	click("Receipt/Keep")
+	Config.RECEIPT.delay = keepTimes.delay
+	Config.RECEIPT.seconds = keepTimes.seconds
+end
 expect(plays("Wake") == 1 and plays("Rumble") >= 1 and plays("Take") >= 2, "escape, shift and pick-up sounds have played")
 expect(alice:GetAttribute("Escapes") == 1 and alice:GetAttribute("Tokens") == tokensBefore + Config.REWARD.escape, "escape is recorded and paid")
 exitLight.Touched:Fire(rootOf(bob))
@@ -1542,16 +1624,16 @@ send(alice, "Flash")
 send(bob, "Flash")
 mark = #Mock.sent
 local strongestFear, loudestPulse, fastestPulse = 1, 0, 0
-local keyRing = named("NightManager")[1]:FindFirstChild("Keys")
-local jingle = keyRing and keyRing:FindFirstChild("KeysJingle")
-expect(jingle ~= nil and jingle.Looped == true and jingle.Playing == true and jingle.RollOffMaxDistance == Config.SOUND.keysFar, "the Night Manager's keys jingle from his belt and fade with distance")
-local loudestKeys, quietestKeys, fastestKeys, slowestKeys = 0, 1, 0, 9
+local keys = { loudest = 0, quietest = 1, fastest = 0, slowest = 9 }
+keys.ring = named("NightManager")[1]:FindFirstChild("Keys")
+keys.jingle = keys.ring and keys.ring:FindFirstChild("KeysJingle")
+expect(keys.jingle ~= nil and keys.jingle.Looped == true and keys.jingle.Playing == true and keys.jingle.RollOffMaxDistance == Config.SOUND.keysFar, "the Night Manager's keys jingle from his belt and fade with distance")
 expect(waitFor(400, function()
-	if jingle and jingle.Parent then
-		loudestKeys = math.max(loudestKeys, jingle.Volume)
-		quietestKeys = math.min(quietestKeys, jingle.Volume)
-		fastestKeys = math.max(fastestKeys, jingle.PlaybackSpeed or 1)
-		slowestKeys = math.min(slowestKeys, jingle.PlaybackSpeed or 1)
+	if keys.jingle and keys.jingle.Parent then
+		keys.loudest = math.max(keys.loudest, keys.jingle.Volume)
+		keys.quietest = math.min(keys.quietest, keys.jingle.Volume)
+		keys.fastest = math.max(keys.fastest, keys.jingle.PlaybackSpeed or 1)
+		keys.slowest = math.min(keys.slowest, keys.jingle.PlaybackSpeed or 1)
 	end
 	strongestFear = math.min(strongestFear, ui("Fear").BackgroundTransparency)
 	local pulse = SoundService:FindFirstChild("Heartbeat")
@@ -1562,8 +1644,8 @@ expect(waitFor(400, function()
 	return status(alice) == "Lost" and status(bob) == "Lost"
 end) ~= nil, "two players standing still in the atrium are both caught")
 expect(strongestFear < 0.9, "the screen reddens as the Night Manager closes in")
-expect(loudestKeys == Config.SOUND.keysVolume and fastestKeys == Config.SOUND.keysChaseSpeed, string.format("the keys are loud while he walks and quick while he hunts: loudest %.2f, fastest %.2f", loudestKeys, fastestKeys))
-expect(slowestKeys == 1 or quietestKeys < Config.SOUND.keysVolume, string.format("the keys are slower on patrol or quiet when he stops: slowest %.2f, quietest %.2f", slowestKeys, quietestKeys))
+expect(keys.loudest == Config.SOUND.keysVolume and keys.fastest == Config.SOUND.keysChaseSpeed, string.format("the keys are loud while he walks and quick while he hunts: loudest %.2f, fastest %.2f", keys.loudest, keys.fastest))
+expect(keys.slowest == 1 or keys.quietest < Config.SOUND.keysVolume, string.format("the keys are slower on patrol or quiet when he stops: slowest %.2f, quietest %.2f", keys.slowest, keys.quietest))
 expect(SoundService:FindFirstChild("Keys") == nil, "the keys are heard from his belt only, not everywhere at once")
 expect(plays("Heartbeat") >= 1 and loudestPulse > 0.3 and fastestPulse > 1, string.format("the heartbeat plays, louder and faster, as it closes in: %d plays, loudest %.2f, fastest %.2f", plays("Heartbeat"), loudestPulse, fastestPulse))
 Mock.advance(1) -- let the server notice nobody is left and the HUD refresh
@@ -1775,6 +1857,13 @@ expect(waitFor(20, function()
 end) ~= nil, "back to intermission after closing time")
 expect(status(bob) == "Lobby" and rootOf(bob).Position.Z < -1000, "players still inside are sent back to the lot")
 expect(dave:GetAttribute("WithFriends") == nil and erin:GetAttribute("WithFriends") == nil, "the friends bonus ends with the dream")
+do
+	local slip = slips.of(bob, mark)
+	expect(slip ~= nil and (slip.outcome == "Active" or slip.outcome == "Lost") and slips.line(slip, "FOR YOUR TROUBLE").tokens == Config.REWARD.consolation, "players still inside at closing time get a receipt too, with the consolation on it")
+	local davesSlip = slips.of(dave, mark)
+	expect(davesSlip ~= nil and davesSlip.friends == true and slip ~= nil and slip.friends == false, "the receipt says who was shopping with a friend")
+	expect(slips.of(erin, mark) == nil, "a player who already woke up is not handed a second receipt")
+end
 
 -- The global board has caught up with round 1.
 local boardLabel = workspace.ParkingLot:FindFirstChild("TopShoppers"):FindFirstChild("Text", true)
@@ -2050,6 +2139,8 @@ do
 	local before = alice:GetAttribute("Tokens")
 	send(alice, "Debug", "tokens")
 	expect(alice:GetAttribute("Tokens") == before + 500, "without the pass a 500 token reward pays 500")
+	local Data = require(evermall.Data)
+	expect(Data.quote(alice, 500) == 500 and Data.quote(alice, 500, true) == 500 * Config.REWARD.vipMultiplier, "the receipt's member price is the pass's multiplier on the same reward")
 	expect(alice:GetAttribute("VIP") ~= true, "nobody owns the pass before buying it")
 	market.PromptGamePassPurchaseFinished:Fire(alice, 9201, false)
 	Mock.advance(0.25)

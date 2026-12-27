@@ -831,333 +831,344 @@ end)
 -- one a cabinet runs; while one is open its sound covers the heartbeat.
 --   sweep and claw: a marker runs along a bar; stop it inside the target.
 --   react: a lamp turns green after a wait; press before it goes out, not before it comes on.
-local arcade = panel(stage, UDim2.fromOffset(340, 150), UDim2.new(0.5, 0, 1, -170), Vector2.new(0.5, 1), true)
-arcade.Name = "Arcade"
-arcade.Visible = false
-local arcadeTitle = text(arcade, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "HIGH SCORE", 14, PINK, Enum.TextXAlignment.Center)
-arcadeTitle.Name = "Title"
-local arcadeBar = Instance.new("Frame")
-arcadeBar.Name = "Bar"
-arcadeBar.Size = UDim2.new(1, -24, 0, 26)
-arcadeBar.Position = UDim2.fromOffset(12, 42)
-arcadeBar.BackgroundColor3 = Color3.fromRGB(34, 34, 44)
-arcadeBar.BorderSizePixel = 0
-arcadeBar.Parent = arcade
-local arcadeZoneFrame = Instance.new("TextLabel")
-arcadeZoneFrame.Name = "Zone"
-arcadeZoneFrame.Size = UDim2.fromScale(0.2, 1)
-arcadeZoneFrame.BackgroundColor3 = Color3.fromRGB(110, 255, 150)
-arcadeZoneFrame.BorderSizePixel = 0
-arcadeZoneFrame.Text = ""
-arcadeZoneFrame.TextSize = 11
-arcadeZoneFrame.Font = Enum.Font.GothamBold
-arcadeZoneFrame.TextColor3 = Color3.fromRGB(16, 16, 20)
-arcadeZoneFrame.Parent = arcadeBar
-local arcadeMarker = Instance.new("Frame")
-arcadeMarker.Name = "Marker"
-arcadeMarker.Size = UDim2.new(0, 5, 1, 10)
-arcadeMarker.AnchorPoint = Vector2.new(0.5, 0.5)
-arcadeMarker.Position = UDim2.fromScale(0, 0.5)
-arcadeMarker.BackgroundColor3 = INK
-arcadeMarker.BorderSizePixel = 0
-arcadeMarker.Parent = arcadeBar
-local arcadeLamp = Instance.new("TextLabel")
-arcadeLamp.Name = "Lamp"
-arcadeLamp.Size = UDim2.new(1, -24, 0, 40)
-arcadeLamp.Position = UDim2.fromOffset(12, 36)
-arcadeLamp.BorderSizePixel = 0
-arcadeLamp.Font = Enum.Font.GothamBlack
-arcadeLamp.TextSize = 20
-arcadeLamp.TextColor3 = Color3.fromRGB(16, 16, 20)
-arcadeLamp.Text = "WAIT"
-arcadeLamp.Visible = false
-arcadeLamp.Parent = arcade
-local arcadeHit = button(arcade, UDim2.new(1, -24, 0, 46), UDim2.fromOffset(12, 90), "STOP  (Space)", PINK)
-arcadeHit.Name = "Hit"
+local arcade: Frame
 local arcadeOpen = false
-local arcadeKind = "sweep"
-local arcadeZone = 0.5 -- centre of the target on the bar
-local arcadeWidth = 0.2 -- width of the target
-local arcadePeriod = 1.3 -- seconds for the marker to cross the bar
-local arcadeStart = 0
-local arcadeGreenAt = 0 -- react: when the lamp turns green
-local arcadeWindow = 0.7 -- react: how long it stays green
--- Where the marker is now, 0 to 1: it runs to the end of the bar and back.
-local function arcadeMarkerAt(): number
-	local t = ((os.clock() - arcadeStart) / math.max(arcadePeriod, 0.1)) % 2
-	return if t <= 1 then t else 2 - t
-end
-local function arcadeGreen(): boolean
-	local now = os.clock()
-	return now >= arcadeGreenAt and now <= arcadeGreenAt + arcadeWindow
-end
-local function arcadePress()
-	if not arcadeOpen then
-		return
+local arcadePress: () -> ()
+local updateArcade: () -> ()
+local showArcade: (info: any) -> ()
+do
+	arcade = panel(stage, UDim2.fromOffset(340, 150), UDim2.new(0.5, 0, 1, -170), Vector2.new(0.5, 1), true)
+	arcade.Name = "Arcade"
+	arcade.Visible = false
+	local arcadeTitle = text(arcade, UDim2.new(1, -24, 0, 22), UDim2.fromOffset(12, 8), "HIGH SCORE", 14, PINK, Enum.TextXAlignment.Center)
+	arcadeTitle.Name = "Title"
+	local arcadeBar = Instance.new("Frame")
+	arcadeBar.Name = "Bar"
+	arcadeBar.Size = UDim2.new(1, -24, 0, 26)
+	arcadeBar.Position = UDim2.fromOffset(12, 42)
+	arcadeBar.BackgroundColor3 = Color3.fromRGB(34, 34, 44)
+	arcadeBar.BorderSizePixel = 0
+	arcadeBar.Parent = arcade
+	local arcadeZoneFrame = Instance.new("TextLabel")
+	arcadeZoneFrame.Name = "Zone"
+	arcadeZoneFrame.Size = UDim2.fromScale(0.2, 1)
+	arcadeZoneFrame.BackgroundColor3 = Color3.fromRGB(110, 255, 150)
+	arcadeZoneFrame.BorderSizePixel = 0
+	arcadeZoneFrame.Text = ""
+	arcadeZoneFrame.TextSize = 11
+	arcadeZoneFrame.Font = Enum.Font.GothamBold
+	arcadeZoneFrame.TextColor3 = Color3.fromRGB(16, 16, 20)
+	arcadeZoneFrame.Parent = arcadeBar
+	local arcadeMarker = Instance.new("Frame")
+	arcadeMarker.Name = "Marker"
+	arcadeMarker.Size = UDim2.new(0, 5, 1, 10)
+	arcadeMarker.AnchorPoint = Vector2.new(0.5, 0.5)
+	arcadeMarker.Position = UDim2.fromScale(0, 0.5)
+	arcadeMarker.BackgroundColor3 = INK
+	arcadeMarker.BorderSizePixel = 0
+	arcadeMarker.Parent = arcadeBar
+	local arcadeLamp = Instance.new("TextLabel")
+	arcadeLamp.Name = "Lamp"
+	arcadeLamp.Size = UDim2.new(1, -24, 0, 40)
+	arcadeLamp.Position = UDim2.fromOffset(12, 36)
+	arcadeLamp.BorderSizePixel = 0
+	arcadeLamp.Font = Enum.Font.GothamBlack
+	arcadeLamp.TextSize = 20
+	arcadeLamp.TextColor3 = Color3.fromRGB(16, 16, 20)
+	arcadeLamp.Text = "WAIT"
+	arcadeLamp.Visible = false
+	arcadeLamp.Parent = arcade
+	local arcadeHit = button(arcade, UDim2.new(1, -24, 0, 46), UDim2.fromOffset(12, 90), "STOP  (Space)", PINK)
+	arcadeHit.Name = "Hit"
+	arcadeOpen = false
+	local arcadeKind = "sweep"
+	local arcadeZone = 0.5 -- centre of the target on the bar
+	local arcadeWidth = 0.2 -- width of the target
+	local arcadePeriod = 1.3 -- seconds for the marker to cross the bar
+	local arcadeStart = 0
+	local arcadeGreenAt = 0 -- react: when the lamp turns green
+	local arcadeWindow = 0.7 -- react: how long it stays green
+	-- Where the marker is now, 0 to 1: it runs to the end of the bar and back.
+	local function arcadeMarkerAt(): number
+		local t = ((os.clock() - arcadeStart) / math.max(arcadePeriod, 0.1)) % 2
+		return if t <= 1 then t else 2 - t
 	end
-	if arcadeKind == "react" then
-		net:FireServer("ArcadeHit", arcadeGreen())
-	else
-		net:FireServer("ArcadeHit", math.abs(arcadeMarkerAt() - arcadeZone) <= arcadeWidth / 2)
+	local function arcadeGreen(): boolean
+		local now = os.clock()
+		return now >= arcadeGreenAt and now <= arcadeGreenAt + arcadeWindow
 	end
-end
-arcadeHit.MouseButton1Click:Connect(arcadePress)
--- Called every frame while a game is open.
-local function updateArcade()
-	if arcadeKind == "react" then
-		if os.clock() > arcadeGreenAt + arcadeWindow then
-			-- Missed the green: it comes round again after another wait.
-			arcadeGreenAt = os.clock() + 1 + math.random() * 1.6
+	function arcadePress()
+		if not arcadeOpen then
+			return
 		end
-		local green = arcadeGreen()
-		arcadeLamp.Text = if green then "NOW!" else "WAIT"
-		arcadeLamp.BackgroundColor3 = if green then Color3.fromRGB(110, 255, 150) else Color3.fromRGB(200, 70, 70)
-	else
-		arcadeMarker.Position = UDim2.fromScale(arcadeMarkerAt(), 0.5)
-	end
-end
--- The server started a game, or a hit landed and the target moved.
-local function showArcade(info: any)
-	local function num(value: any, fallback: number): number
-		return if type(value) == "number" then value else fallback
-	end
-	arcadeKind = if type(info.kind) == "string" then info.kind else "sweep"
-	arcadeZone = num(info.zone, 0.5)
-	arcadeWidth = num(info.width, 0.2)
-	arcadePeriod = num(info.period, 1.3)
-	arcadeWindow = num(info.window, 0.7)
-	arcadeGreenAt = os.clock() + num(info.delay, 1.5)
-	local react = arcadeKind == "react"
-	arcadeBar.Visible = not react
-	arcadeLamp.Visible = react
-	arcadeZoneFrame.Size = UDim2.fromScale(arcadeWidth, 1)
-	arcadeZoneFrame.Position = UDim2.fromScale(arcadeZone - arcadeWidth / 2, 0)
-	arcadeZoneFrame.Text = if arcadeKind == "claw" then "PRIZE" else ""
-	arcadeHit.Text = if arcadeKind == "claw" then "DROP THE CLAW  (Space)" elseif react then "PRESS ON GREEN  (Space)" else "STOP  (Space)"
-	arcadeTitle.Text = string.format("%s   %d / %d", if type(info.name) == "string" then info.name else "HIGH SCORE", num(info.hits, 0), num(info.need, 3))
-	if not arcadeOpen then
-		arcadeStart = os.clock()
-	end
-	arcadeOpen = true
-	arcade.Visible = true
-	updateArcade()
-end
-
--- The dream map (Chloe's idea): a three-by-three map that fills in as torn
--- pieces are found. Config.MapPieces is in reading order.
-local dreamMap = panel(stage, UDim2.fromOffset(572, 404), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
-dreamMap.Name = "Map"
-dreamMap.Visible = false
-dreamMap.BackgroundTransparency = 0.04
--- It is a hand-drawn sheet of paper (Chloe's idea): cream, brown ink, handwriting.
-local MAP_PAPER = Color3.fromRGB(236, 226, 200)
-local MAP_INK = Color3.fromRGB(58, 44, 36)
-dreamMap.BackgroundColor3 = MAP_PAPER
-dreamMap.BackgroundTransparency = 0
-dreamMap.Rotation = -1.5
-local mapTitle = text(dreamMap, UDim2.new(1, -24, 0, 24), UDim2.fromOffset(12, 10), "THE DREAM, AS FAR AS IT HAS BEEN MAPPED", 18, MAP_INK, Enum.TextXAlignment.Center)
-mapTitle.Name = "Title"
-mapTitle.Font = Enum.Font.PatrickHand
-mapTitle.TextXAlignment = Enum.TextXAlignment.Left
-mapTitle.Size = UDim2.new(1, -160, 0, 24)
--- The sheet has two sides: the floor plan, which draws itself as the player
--- walks, and the torn story pieces. This button turns it over.
-local mapView = "pieces"
-local planToggle = button(dreamMap, UDim2.fromOffset(124, 24), UDim2.new(1, -136, 0, 9), "FLOOR PLAN", MAP_INK)
-planToggle.Name = "Turn"
-planToggle.TextColor3 = MAP_PAPER
-planToggle.Font = Enum.Font.PatrickHand
-planToggle.TextSize = 16
-local mapTiles: { { frame: Frame, name: TextLabel, body: TextLabel } } = {}
-for i, _ in Config.MapPieces do
-	local column, row = (i - 1) % 3, math.floor((i - 1) / 3)
-	local tile = Instance.new("Frame")
-	tile.Name = "Tile" .. tostring(i)
-	tile.Size = UDim2.fromOffset(176, 112)
-	tile.Position = UDim2.fromOffset(12 + column * 186, 44 + row * 118)
-	tile.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
-	tile.BorderSizePixel = 0
-	round(tile, 6)
-	tile.Parent = dreamMap
-	local name = text(tile, UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 8), "?", 13, PALE, Enum.TextXAlignment.Center)
-	name.Name = "Name"
-	name.Font = Enum.Font.PatrickHand
-	name.TextSize = 17
-	local body = text(tile, UDim2.new(1, -16, 1, -40), UDim2.fromOffset(8, 32), "", 15, INK, Enum.TextXAlignment.Center)
-	body.Name = "Text"
-	body.Font = Enum.Font.PatrickHand
-	body.TextYAlignment = Enum.TextYAlignment.Top
-	table.insert(mapTiles, { frame = tile, name = name, body = body })
-end
--- The floor plan. North (the supermarket) is up. A square is inked in once the
--- player has stood in it, and a shop is pencilled in, with its name, once they
--- have walked past its door. It starts blank every dream: the mall is never
--- the same twice.
-local PLAN_COLUMNS, PLAN_ROWS, PLAN_CELL = 7, 8, 43
-local ATRIUM_KEY = "4,4"
-local plan = Instance.new("Frame")
-plan.Name = "Plan"
-plan.BackgroundTransparency = 1
-plan.Position = UDim2.fromOffset(12, 44)
-plan.Size = UDim2.fromOffset(548, 348)
-plan.Visible = false
-plan.Parent = dreamMap
-local planCells: { [string]: TextLabel } = {}
-for x = 1, PLAN_COLUMNS do
-	for z = 0, PLAN_ROWS - 1 do
-		local cell = text(plan, UDim2.fromOffset(PLAN_CELL - 2, PLAN_CELL - 2), UDim2.fromOffset((x - 1) * PLAN_CELL, z * PLAN_CELL), "", 11, MAP_INK, Enum.TextXAlignment.Center)
-		cell.Name = string.format("Cell_%d_%d", x, z)
-		cell.Font = Enum.Font.PatrickHand
-		cell.TextWrapped = true
-		cell.TextScaled = true
-		cell.BackgroundColor3 = MAP_PAPER
-		cell.BackgroundTransparency = 1
-		local limit = Instance.new("UITextSizeConstraint")
-		limit.MinTextSize = 7
-		limit.MaxTextSize = 12
-		limit.Parent = cell
-		planCells[Layout.key(x, z)] = cell
-	end
-end
-local planYou = Instance.new("Frame")
-planYou.Name = "You"
-planYou.Size = UDim2.fromOffset(12, 12)
-planYou.AnchorPoint = Vector2.new(0.5, 0.5)
-planYou.BackgroundColor3 = Color3.fromRGB(176, 44, 40)
-planYou.BorderSizePixel = 0
-planYou.ZIndex = 3
-planYou.Visible = false
-round(planYou, 6)
-planYou.Parent = plan
-local planNotes = text(plan, UDim2.fromOffset(226, 340), UDim2.fromOffset(318, 2), "", 16, MAP_INK, Enum.TextXAlignment.Left)
-planNotes.Name = "Notes"
-planNotes.Font = Enum.Font.PatrickHand
-planNotes.TextWrapped = true
-planNotes.TextYAlignment = Enum.TextYAlignment.Top
-local planMall: Instance? = nil
-local planWalked: { [string]: boolean } = {}
-local planKnown: { [string]: boolean } = {}
-local planNames: { [string]: string } = {}
-local planHere = ""
-local function drawPlan()
-	local places = 0
-	for key, cell in planCells do
-		local name = planNames[key]
-		if planWalked[key] then
-			places += 1
-			cell.BackgroundTransparency = 0
-			cell.BackgroundColor3 = MAP_PAPER:Lerp(Color3.new(1, 1, 1), 0.45)
-			cell.TextColor3 = MAP_INK
-			cell.Text = if key == ATRIUM_KEY then "ATRIUM" else name or ""
-		elseif planKnown[key] then
-			places += 1
-			cell.BackgroundTransparency = 0
-			cell.BackgroundColor3 = MAP_PAPER:Lerp(MAP_INK, 0.14)
-			cell.TextColor3 = MAP_INK:Lerp(MAP_PAPER, 0.25)
-			cell.Text = name or ""
+		if arcadeKind == "react" then
+			net:FireServer("ArcadeHit", arcadeGreen())
 		else
-			cell.BackgroundTransparency = 1
-			cell.Text = ""
+			net:FireServer("ArcadeHit", math.abs(arcadeMarkerAt() - arcadeZone) <= arcadeWidth / 2)
 		end
 	end
-	local here = planCells[planHere]
-	planYou.Visible = here ~= nil
-	if here then
-		planYou.Position = UDim2.fromOffset(here.Position.X.Offset + PLAN_CELL / 2 - 1, here.Position.Y.Offset + PLAN_CELL - 9)
+	arcadeHit.MouseButton1Click:Connect(arcadePress)
+	-- Called every frame while a game is open.
+	function updateArcade()
+		if arcadeKind == "react" then
+			if os.clock() > arcadeGreenAt + arcadeWindow then
+				-- Missed the green: it comes round again after another wait.
+				arcadeGreenAt = os.clock() + 1 + math.random() * 1.6
+			end
+			local green = arcadeGreen()
+			arcadeLamp.Text = if green then "NOW!" else "WAIT"
+			arcadeLamp.BackgroundColor3 = if green then Color3.fromRGB(110, 255, 150) else Color3.fromRGB(200, 70, 70)
+		else
+			arcadeMarker.Position = UDim2.fromScale(arcadeMarkerAt(), 0.5)
+		end
 	end
-	planNotes.Text = string.format("North is up.\n\nThe red dot is you.\n\nA square is inked in once you have stood in it. A shop is pencilled in once you have passed its door.\n\nThe shutters move. The rooms stay where they are, until you wake up.\n\nPlaces on the sheet so far: %d", places)
+	-- The server started a game, or a hit landed and the target moved.
+	function showArcade(info: any)
+		local function num(value: any, fallback: number): number
+			return if type(value) == "number" then value else fallback
+		end
+		arcadeKind = if type(info.kind) == "string" then info.kind else "sweep"
+		arcadeZone = num(info.zone, 0.5)
+		arcadeWidth = num(info.width, 0.2)
+		arcadePeriod = num(info.period, 1.3)
+		arcadeWindow = num(info.window, 0.7)
+		arcadeGreenAt = os.clock() + num(info.delay, 1.5)
+		local react = arcadeKind == "react"
+		arcadeBar.Visible = not react
+		arcadeLamp.Visible = react
+		arcadeZoneFrame.Size = UDim2.fromScale(arcadeWidth, 1)
+		arcadeZoneFrame.Position = UDim2.fromScale(arcadeZone - arcadeWidth / 2, 0)
+		arcadeZoneFrame.Text = if arcadeKind == "claw" then "PRIZE" else ""
+		arcadeHit.Text = if arcadeKind == "claw" then "DROP THE CLAW  (Space)" elseif react then "PRESS ON GREEN  (Space)" else "STOP  (Space)"
+		arcadeTitle.Text = string.format("%s   %d / %d", if type(info.name) == "string" then info.name else "HIGH SCORE", num(info.hits, 0), num(info.need, 3))
+		if not arcadeOpen then
+			arcadeStart = os.clock()
+		end
+		arcadeOpen = true
+		arcade.Visible = true
+		updateArcade()
+	end
 end
--- Five times a second: note where the player is standing, and which shop
--- doors that square has.
-local function trackPlan()
-	local mall = workspace:FindFirstChild("Mall")
-	if mall ~= planMall then
-		planMall = mall
-		table.clear(planWalked)
-		table.clear(planKnown)
-		table.clear(planNames)
-		planHere = ""
-		drawPlan()
+-- The dream map keeps its many names to itself (see tools/check_compile.py).
+local dreamMap: Frame
+local trackPlan: () -> ()
+local toggleMap: () -> ()
+do
+	-- The dream map (Chloe's idea): a three-by-three map that fills in as torn
+	-- pieces are found. Config.MapPieces is in reading order.
+	dreamMap = panel(stage, UDim2.fromOffset(572, 404), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+	dreamMap.Name = "Map"
+	dreamMap.Visible = false
+	dreamMap.BackgroundTransparency = 0.04
+	-- It is a hand-drawn sheet of paper (Chloe's idea): cream, brown ink, handwriting.
+	local MAP_PAPER = Color3.fromRGB(236, 226, 200)
+	local MAP_INK = Color3.fromRGB(58, 44, 36)
+	dreamMap.BackgroundColor3 = MAP_PAPER
+	dreamMap.BackgroundTransparency = 0
+	dreamMap.Rotation = -1.5
+	local mapTitle = text(dreamMap, UDim2.new(1, -24, 0, 24), UDim2.fromOffset(12, 10), "THE DREAM, AS FAR AS IT HAS BEEN MAPPED", 18, MAP_INK, Enum.TextXAlignment.Center)
+	mapTitle.Name = "Title"
+	mapTitle.Font = Enum.Font.PatrickHand
+	mapTitle.TextXAlignment = Enum.TextXAlignment.Left
+	mapTitle.Size = UDim2.new(1, -160, 0, 24)
+	-- The sheet has two sides: the floor plan, which draws itself as the player
+	-- walks, and the torn story pieces. This button turns it over.
+	local mapView = "pieces"
+	local planToggle = button(dreamMap, UDim2.fromOffset(124, 24), UDim2.new(1, -136, 0, 9), "FLOOR PLAN", MAP_INK)
+	planToggle.Name = "Turn"
+	planToggle.TextColor3 = MAP_PAPER
+	planToggle.Font = Enum.Font.PatrickHand
+	planToggle.TextSize = 16
+	local mapTiles: { { frame: Frame, name: TextLabel, body: TextLabel } } = {}
+	for i, _ in Config.MapPieces do
+		local column, row = (i - 1) % 3, math.floor((i - 1) / 3)
+		local tile = Instance.new("Frame")
+		tile.Name = "Tile" .. tostring(i)
+		tile.Size = UDim2.fromOffset(176, 112)
+		tile.Position = UDim2.fromOffset(12 + column * 186, 44 + row * 118)
+		tile.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+		tile.BorderSizePixel = 0
+		round(tile, 6)
+		tile.Parent = dreamMap
+		local name = text(tile, UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 8), "?", 13, PALE, Enum.TextXAlignment.Center)
+		name.Name = "Name"
+		name.Font = Enum.Font.PatrickHand
+		name.TextSize = 17
+		local body = text(tile, UDim2.new(1, -16, 1, -40), UDim2.fromOffset(8, 32), "", 15, INK, Enum.TextXAlignment.Center)
+		body.Name = "Text"
+		body.Font = Enum.Font.PatrickHand
+		body.TextYAlignment = Enum.TextYAlignment.Top
+		table.insert(mapTiles, { frame = tile, name = name, body = body })
 	end
-	local character = player.Character
-	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
-	if not mall or attr(player, "Status") ~= "Active" or not (root and root:IsA("BasePart")) then
-		return
+	-- The floor plan. North (the supermarket) is up. A square is inked in once the
+	-- player has stood in it, and a shop is pencilled in, with its name, once they
+	-- have walked past its door. It starts blank every dream: the mall is never
+	-- the same twice.
+	local PLAN_COLUMNS, PLAN_ROWS, PLAN_CELL = 7, 8, 43
+	local ATRIUM_KEY = "4,4"
+	local plan = Instance.new("Frame")
+	plan.Name = "Plan"
+	plan.BackgroundTransparency = 1
+	plan.Position = UDim2.fromOffset(12, 44)
+	plan.Size = UDim2.fromOffset(548, 348)
+	plan.Visible = false
+	plan.Parent = dreamMap
+	local planCells: { [string]: TextLabel } = {}
+	for x = 1, PLAN_COLUMNS do
+		for z = 0, PLAN_ROWS - 1 do
+			local cell = text(plan, UDim2.fromOffset(PLAN_CELL - 2, PLAN_CELL - 2), UDim2.fromOffset((x - 1) * PLAN_CELL, z * PLAN_CELL), "", 11, MAP_INK, Enum.TextXAlignment.Center)
+			cell.Name = string.format("Cell_%d_%d", x, z)
+			cell.Font = Enum.Font.PatrickHand
+			cell.TextWrapped = true
+			cell.TextScaled = true
+			cell.BackgroundColor3 = MAP_PAPER
+			cell.BackgroundTransparency = 1
+			local limit = Instance.new("UITextSizeConstraint")
+			limit.MinTextSize = 7
+			limit.MaxTextSize = 12
+			limit.Parent = cell
+			planCells[Layout.key(x, z)] = cell
+		end
 	end
-	local x, z = Layout.cellAt(root.Position.X, root.Position.Z)
-	local key = Layout.key(x, z)
-	if key == planHere or planCells[key] == nil then
-		return
-	end
-	planHere = key
-	planWalked[key] = true
-	-- A store's sign hangs on the corridor side of its door, facing the corridor:
-	-- ten studs behind the sign is inside the store.
-	for _, item in mall:GetChildren() do
-		if item.Name == "StoreSign" and item:IsA("BasePart") then
-			local gui = item:FindFirstChild("Sign")
-			local label = if gui then gui:FindFirstChild("Text") else nil
-			if label and label:IsA("TextLabel") then
-				local behind = item.Position - item.CFrame.LookVector * 10
-				local sx, sz = Layout.cellAt(behind.X, behind.Z)
-				planNames[Layout.key(sx, sz)] = label.Text
+	local planYou = Instance.new("Frame")
+	planYou.Name = "You"
+	planYou.Size = UDim2.fromOffset(12, 12)
+	planYou.AnchorPoint = Vector2.new(0.5, 0.5)
+	planYou.BackgroundColor3 = Color3.fromRGB(176, 44, 40)
+	planYou.BorderSizePixel = 0
+	planYou.ZIndex = 3
+	planYou.Visible = false
+	round(planYou, 6)
+	planYou.Parent = plan
+	local planNotes = text(plan, UDim2.fromOffset(226, 340), UDim2.fromOffset(318, 2), "", 16, MAP_INK, Enum.TextXAlignment.Left)
+	planNotes.Name = "Notes"
+	planNotes.Font = Enum.Font.PatrickHand
+	planNotes.TextWrapped = true
+	planNotes.TextYAlignment = Enum.TextYAlignment.Top
+	local planMall: Instance? = nil
+	local planWalked: { [string]: boolean } = {}
+	local planKnown: { [string]: boolean } = {}
+	local planNames: { [string]: string } = {}
+	local planHere = ""
+	local function drawPlan()
+		local places = 0
+		for key, cell in planCells do
+			local name = planNames[key]
+			if planWalked[key] then
+				places += 1
+				cell.BackgroundTransparency = 0
+				cell.BackgroundColor3 = MAP_PAPER:Lerp(Color3.new(1, 1, 1), 0.45)
+				cell.TextColor3 = MAP_INK
+				cell.Text = if key == ATRIUM_KEY then "ATRIUM" else name or ""
+			elseif planKnown[key] then
+				places += 1
+				cell.BackgroundTransparency = 0
+				cell.BackgroundColor3 = MAP_PAPER:Lerp(MAP_INK, 0.14)
+				cell.TextColor3 = MAP_INK:Lerp(MAP_PAPER, 0.25)
+				cell.Text = name or ""
+			else
+				cell.BackgroundTransparency = 1
+				cell.Text = ""
 			end
 		end
-	end
-	for _, d in Layout.DIRS do
-		local beside = Layout.key(x + d[1], z + d[2])
-		if planNames[beside] then
-			planKnown[beside] = true
+		local here = planCells[planHere]
+		planYou.Visible = here ~= nil
+		if here then
+			planYou.Position = UDim2.fromOffset(here.Position.X.Offset + PLAN_CELL / 2 - 1, here.Position.Y.Offset + PLAN_CELL - 9)
 		end
+		planNotes.Text = string.format("North is up.\n\nThe red dot is you.\n\nA square is inked in once you have stood in it. A shop is pencilled in once you have passed its door.\n\nThe shutters move. The rooms stay where they are, until you wake up.\n\nPlaces on the sheet so far: %d", places)
 	end
-	drawPlan()
-end
-local function refreshMap()
-	local held = attr(player, "Maps")
-	local found: { [string]: boolean } = {}
-	local total = 0
-	if type(held) == "string" then
-		for id in string.gmatch(held, "[^,]+") do
-			found[id] = true
-			total += 1
+	-- Five times a second: note where the player is standing, and which shop
+	-- doors that square has.
+	function trackPlan()
+		local mall = workspace:FindFirstChild("Mall")
+		if mall ~= planMall then
+			planMall = mall
+			table.clear(planWalked)
+			table.clear(planKnown)
+			table.clear(planNames)
+			planHere = ""
+			drawPlan()
 		end
+		local character = player.Character
+		local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+		if not mall or attr(player, "Status") ~= "Active" or not (root and root:IsA("BasePart")) then
+			return
+		end
+		local x, z = Layout.cellAt(root.Position.X, root.Position.Z)
+		local key = Layout.key(x, z)
+		if key == planHere or planCells[key] == nil then
+			return
+		end
+		planHere = key
+		planWalked[key] = true
+		-- A store's sign hangs on the corridor side of its door, facing the corridor:
+		-- ten studs behind the sign is inside the store.
+		for _, item in mall:GetChildren() do
+			if item.Name == "StoreSign" and item:IsA("BasePart") then
+				local gui = item:FindFirstChild("Sign")
+				local label = if gui then gui:FindFirstChild("Text") else nil
+				if label and label:IsA("TextLabel") then
+					local behind = item.Position - item.CFrame.LookVector * 10
+					local sx, sz = Layout.cellAt(behind.X, behind.Z)
+					planNames[Layout.key(sx, sz)] = label.Text
+				end
+			end
+		end
+		for _, d in Layout.DIRS do
+			local beside = Layout.key(x + d[1], z + d[2])
+			if planNames[beside] then
+				planKnown[beside] = true
+			end
+		end
+		drawPlan()
 	end
-	for i, piece in Config.MapPieces do
-		local tile = mapTiles[i]
-		local have = found[piece.id] == true
-		tile.name.Text = if have then piece.name else "?"
-		tile.body.Text = if have then piece.text else "A piece is missing here."
-		tile.frame.BackgroundColor3 = if have then MAP_PAPER:Lerp(Color3.new(1, 1, 1), 0.25) else MAP_PAPER:Lerp(MAP_INK, 0.22)
-		tile.name.TextColor3 = if have then MAP_INK else MAP_INK:Lerp(MAP_PAPER, 0.4)
-		tile.body.TextColor3 = if have then MAP_INK else MAP_INK:Lerp(MAP_PAPER, 0.4)
+	local function refreshMap()
+		local held = attr(player, "Maps")
+		local found: { [string]: boolean } = {}
+		local total = 0
+		if type(held) == "string" then
+			for id in string.gmatch(held, "[^,]+") do
+				found[id] = true
+				total += 1
+			end
+		end
+		for i, piece in Config.MapPieces do
+			local tile = mapTiles[i]
+			local have = found[piece.id] == true
+			tile.name.Text = if have then piece.name else "?"
+			tile.body.Text = if have then piece.text else "A piece is missing here."
+			tile.frame.BackgroundColor3 = if have then MAP_PAPER:Lerp(Color3.new(1, 1, 1), 0.25) else MAP_PAPER:Lerp(MAP_INK, 0.22)
+			tile.name.TextColor3 = if have then MAP_INK else MAP_INK:Lerp(MAP_PAPER, 0.4)
+			tile.body.TextColor3 = if have then MAP_INK else MAP_INK:Lerp(MAP_PAPER, 0.4)
+		end
+		local showPlan = mapView == "plan"
+		plan.Visible = showPlan
+		for _, tile in mapTiles do
+			tile.frame.Visible = not showPlan
+		end
+		planToggle.Text = if showPlan then "TORN PIECES" else "FLOOR PLAN"
+		mapTitle.Text = if showPlan
+			then string.format("THE MALL, AS FAR AS YOU HAVE WALKED IT  ·  pieces %d / %d", total, #Config.MapPieces)
+			else string.format("THE DREAM, AS FAR AS IT HAS BEEN MAPPED   %d / %d", total, #Config.MapPieces)
 	end
-	local showPlan = mapView == "plan"
-	plan.Visible = showPlan
-	for _, tile in mapTiles do
-		tile.frame.Visible = not showPlan
-	end
-	planToggle.Text = if showPlan then "TORN PIECES" else "FLOOR PLAN"
-	mapTitle.Text = if showPlan
-		then string.format("THE MALL, AS FAR AS YOU HAVE WALKED IT  ·  pieces %d / %d", total, #Config.MapPieces)
-		else string.format("THE DREAM, AS FAR AS IT HAS BEEN MAPPED   %d / %d", total, #Config.MapPieces)
-end
-planToggle.MouseButton1Click:Connect(function()
-	mapView = if mapView == "plan" then "pieces" else "plan"
-	refreshMap()
-end)
-local function toggleMap()
-	dreamMap.Visible = not dreamMap.Visible
-	if dreamMap.Visible then
-		-- Inside a dream the sheet opens on the floor plan; in the lot, on the pieces.
-		mapView = if attr(player, "Status") == "Active" then "plan" else "pieces"
+	planToggle.MouseButton1Click:Connect(function()
+		mapView = if mapView == "plan" then "pieces" else "plan"
 		refreshMap()
+	end)
+	function toggleMap()
+		dreamMap.Visible = not dreamMap.Visible
+		if dreamMap.Visible then
+			-- Inside a dream the sheet opens on the floor plan; in the lot, on the pieces.
+			mapView = if attr(player, "Status") == "Active" then "plan" else "pieces"
+			refreshMap()
+		end
+		-- The character holds the map up while it is open, for everyone to see.
+		net:FireServer("Map", dreamMap.Visible)
 	end
-	-- The character holds the map up while it is open, for everyone to see.
-	net:FireServer("Map", dreamMap.Visible)
+	mapButton.MouseButton1Click:Connect(toggleMap)
+	player:GetAttributeChangedSignal("Maps"):Connect(refreshMap)
 end
-mapButton.MouseButton1Click:Connect(toggleMap)
-player:GetAttributeChangedSignal("Maps"):Connect(refreshMap)
-
 local keypad = panel(stage, UDim2.fromOffset(250, 372), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
 keypad.Name = "Keypad"
 keypad.Visible = false
@@ -1368,120 +1379,264 @@ end
 -- Jump scares from teammates (Chloe's idea): the Night Manager's face, once,
 -- with a sting of sound. One swell and a fade, never a strobe.
 -------------------------------------------------------------------------------
-local scareFace = Instance.new("Frame")
-scareFace.Name = "ScareFace"
-scareFace.Size = UDim2.fromScale(1, 1)
-scareFace.BackgroundColor3 = Color3.fromRGB(6, 5, 8)
-scareFace.BackgroundTransparency = 1
-scareFace.BorderSizePixel = 0
-scareFace.ZIndex = 45
-scareFace.Visible = false
-scareFace.Parent = gui
-local faceHolder = Instance.new("Frame")
-faceHolder.Name = "Face"
-faceHolder.AnchorPoint = Vector2.new(0.5, 0.5)
-faceHolder.Position = UDim2.fromScale(0.5, 0.46)
-faceHolder.Size = UDim2.fromOffset(320, 220)
-faceHolder.BackgroundTransparency = 1
-faceHolder.ZIndex = 46
-faceHolder.Parent = scareFace
-local faceScale = Instance.new("UIScale")
-faceScale.Parent = faceHolder
-local faceParts: { Frame } = {}
-local function facePart(size: UDim2, pos: UDim2, corner: number)
-	local f = Instance.new("Frame")
-	f.Size = size
-	f.Position = pos
-	f.AnchorPoint = Vector2.new(0.5, 0.5)
-	f.BackgroundColor3 = Color3.fromRGB(255, 250, 240)
-	f.BorderSizePixel = 0
-	f.ZIndex = 47
-	round(f, corner)
-	f.Parent = faceHolder
-	table.insert(faceParts, f)
-end
-facePart(UDim2.fromOffset(34, 34), UDim2.new(0.5, -74, 0, 50), 17) -- eyes
-facePart(UDim2.fromOffset(34, 34), UDim2.new(0.5, 74, 0, 50), 17)
-facePart(UDim2.fromOffset(210, 16), UDim2.new(0.5, 0, 0, 160), 4) -- the smile
-facePart(UDim2.fromOffset(16, 44), UDim2.new(0.5, -105, 0, 146), 4)
-facePart(UDim2.fromOffset(16, 44), UDim2.new(0.5, 105, 0, 146), 4)
-local scareCaption = text(scareFace, UDim2.new(1, -80, 0, 30), UDim2.new(0, 40, 0.5, 150), "", 20, INK, Enum.TextXAlignment.Center)
-scareCaption.Name = "Caption"
-scareCaption.ZIndex = 47
-local scareToken = 0
-local function showScare(from: string)
-	scareToken += 1
-	local mine = scareToken
-	scareCaption.Text = from .. " says hello."
-	scareCaption.TextTransparency = 0
-	scareFace.BackgroundTransparency = 0.12
-	for _, part in faceParts do
-		part.BackgroundTransparency = 0
+-- Kept in a block so its names do not count toward the script's top level.
+local showScare: (from: string) -> ()
+local showScareButton: () -> ()
+local showInviteButton: () -> ()
+do
+	local scareFace = Instance.new("Frame")
+	scareFace.Name = "ScareFace"
+	scareFace.Size = UDim2.fromScale(1, 1)
+	scareFace.BackgroundColor3 = Color3.fromRGB(6, 5, 8)
+	scareFace.BackgroundTransparency = 1
+	scareFace.BorderSizePixel = 0
+	scareFace.ZIndex = 45
+	scareFace.Visible = false
+	scareFace.Parent = gui
+	local faceHolder = Instance.new("Frame")
+	faceHolder.Name = "Face"
+	faceHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+	faceHolder.Position = UDim2.fromScale(0.5, 0.46)
+	faceHolder.Size = UDim2.fromOffset(320, 220)
+	faceHolder.BackgroundTransparency = 1
+	faceHolder.ZIndex = 46
+	faceHolder.Parent = scareFace
+	local faceScale = Instance.new("UIScale")
+	faceScale.Parent = faceHolder
+	local faceParts: { Frame } = {}
+	local function facePart(size: UDim2, pos: UDim2, corner: number)
+		local f = Instance.new("Frame")
+		f.Size = size
+		f.Position = pos
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.BackgroundColor3 = Color3.fromRGB(255, 250, 240)
+		f.BorderSizePixel = 0
+		f.ZIndex = 47
+		round(f, corner)
+		f.Parent = faceHolder
+		table.insert(faceParts, f)
 	end
-	faceScale.Scale = 0.7
-	scareFace.Visible = true
-	playSound("Caught")
-	TweenService:Create(faceScale, TweenInfo.new(Config.SCARE.seconds), { Scale = 1.2 }):Play()
-	task.delay(Config.SCARE.seconds, function()
-		if mine ~= scareToken then
+	facePart(UDim2.fromOffset(34, 34), UDim2.new(0.5, -74, 0, 50), 17) -- eyes
+	facePart(UDim2.fromOffset(34, 34), UDim2.new(0.5, 74, 0, 50), 17)
+	facePart(UDim2.fromOffset(210, 16), UDim2.new(0.5, 0, 0, 160), 4) -- the smile
+	facePart(UDim2.fromOffset(16, 44), UDim2.new(0.5, -105, 0, 146), 4)
+	facePart(UDim2.fromOffset(16, 44), UDim2.new(0.5, 105, 0, 146), 4)
+	local scareCaption = text(scareFace, UDim2.new(1, -80, 0, 30), UDim2.new(0, 40, 0.5, 150), "", 20, INK, Enum.TextXAlignment.Center)
+	scareCaption.Name = "Caption"
+	scareCaption.ZIndex = 47
+	local scareToken = 0
+	function showScare(from: string)
+		scareToken += 1
+		local mine = scareToken
+		scareCaption.Text = from .. " says hello."
+		scareCaption.TextTransparency = 0
+		scareFace.BackgroundTransparency = 0.12
+		for _, part in faceParts do
+			part.BackgroundTransparency = 0
+		end
+		faceScale.Scale = 0.7
+		scareFace.Visible = true
+		playSound("Caught")
+		TweenService:Create(faceScale, TweenInfo.new(Config.SCARE.seconds), { Scale = 1.2 }):Play()
+		task.delay(Config.SCARE.seconds, function()
+			if mine ~= scareToken then
+				return
+			end
+			TweenService:Create(scareFace, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
+			TweenService:Create(scareCaption, TweenInfo.new(0.4), { TextTransparency = 1 }):Play()
+			for _, part in faceParts do
+				TweenService:Create(part, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
+			end
+			task.wait(0.45)
+			if mine == scareToken then
+				scareFace.Visible = false -- so it never sits on top of buttons
+			end
+		end)
+	end
+	scareButton.MouseButton1Click:Connect(function()
+		net:FireServer("Scare")
+	end)
+	-- The button shows only when it can do something: a scare in the pocket,
+	-- inside a dream, and somebody else here to send it to.
+	function showScareButton()
+		local pocket = attr(player, "Scares")
+		local count = if type(pocket) == "number" then pocket else 0
+		local show = Config.SCARE.enabled and count > 0 and attr(player, "Status") == "Active" and #Players:GetPlayers() > 1
+		local layoutName = stage:GetAttribute("Layout")
+		scareButton.Text = if layoutName == "phone" or layoutName == "tablet" then string.format("SCARE %d", count) else string.format("SCARE %d [G]", count)
+		if scareButton.Visible ~= show then
+			scareButton.Visible = show
+			placeWalletButtons()
+		end
+	end
+	-- Inviting friends: Roblox decides whether this player may send invites at all
+	-- (it says no in Studio and for some account settings), and the button only
+	-- shows out in the lot, where there is time to wait for someone.
+	local canInvite = false
+	task.spawn(function()
+		local ok, can = pcall(function()
+			return SocialService:CanSendGameInviteAsync(player)
+		end)
+		canInvite = ok and can == true
+	end)
+	inviteButton.MouseButton1Click:Connect(function()
+		pcall(function()
+			SocialService:PromptGameInvite(player)
+		end)
+	end)
+	function showInviteButton()
+		local value = attr(player, "Status")
+		local show = Config.FRIENDS.enabled and canInvite and value ~= "Active" and value ~= "Lost"
+		if inviteButton.Visible ~= show then
+			inviteButton.Visible = show
+			placeWalletButtons()
+		end
+	end
+	for _, name in { "Scares", "ScaresOff" } do
+		player:GetAttributeChangedSignal(name):Connect(function()
+			if shop.Visible then
+				rebuildShop()
+			end
+		end)
+	end
+end
+
+-------------------------------------------------------------------------------
+-- The receipt: what the dream paid, on a strip of till paper
+-------------------------------------------------------------------------------
+-- Everything about it lives in this block: Luau allows a script 200 names at its
+-- top level, and a script this long has to spend them carefully
+-- (tools/check_compile.py reports how many are left).
+local receipt: Frame
+local showReceipt: (info: any) -> ()
+local hideReceipt: () -> ()
+do
+	local RECEIPT_PAPER = Color3.fromRGB(244, 241, 232)
+	local RECEIPT_INK = Color3.fromRGB(44, 40, 38)
+	local RECEIPT_ROWS = 9
+	local RECEIPT_RULE = "- - - - - - - - - - - - - - - - - -"
+	receipt = panel(stage, UDim2.fromOffset(300, 300), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+	receipt.Name = "Receipt"
+	receipt.Visible = false
+	receipt.BackgroundColor3 = RECEIPT_PAPER
+	receipt.BackgroundTransparency = 0
+	receipt.Rotation = 1
+	receipt.ZIndex = 30
+	local function receiptLine(name: string, size: number, align: Enum.TextXAlignment): TextLabel
+		local t = text(receipt, UDim2.new(1, -32, 0, size + 6), UDim2.fromOffset(16, 0), "", size, RECEIPT_INK, align)
+		t.Name = name
+		t.Font = Enum.Font.Code
+		t.TextWrapped = false
+		t.ZIndex = 31
+		return t
+	end
+	local receiptHead = receiptLine("Head", 24, Enum.TextXAlignment.Center)
+	receiptHead.Text = Config.GAME_NAME
+	local receiptSub = receiptLine("Sub", 12, Enum.TextXAlignment.Center)
+	local receiptRuleTop = receiptLine("RuleTop", 12, Enum.TextXAlignment.Center)
+	receiptRuleTop.Text = RECEIPT_RULE
+	local receiptRows: { { name: TextLabel, tokens: TextLabel } } = {}
+	for i = 1, RECEIPT_ROWS do
+		local name = receiptLine("Item" .. tostring(i), 13, Enum.TextXAlignment.Left)
+		local tokens = receiptLine("Paid" .. tostring(i), 13, Enum.TextXAlignment.Right)
+		receiptRows[i] = { name = name, tokens = tokens }
+	end
+	local receiptRuleEnd = receiptLine("RuleEnd", 12, Enum.TextXAlignment.Center)
+	receiptRuleEnd.Text = RECEIPT_RULE
+	local receiptTotalName = receiptLine("TotalName", 17, Enum.TextXAlignment.Left)
+	receiptTotalName.Text = "MALL TOKENS"
+	local receiptTotal = receiptLine("Total", 17, Enum.TextXAlignment.Right)
+	local receiptFriends = receiptLine("Friends", 12, Enum.TextXAlignment.Center)
+	local receiptMember = receiptLine("Member", 12, Enum.TextXAlignment.Center)
+	local receiptJoin = button(receipt, UDim2.new(1, -32, 0, 28), UDim2.fromOffset(16, 0), "SEE MEMBERSHIP", GOLD)
+	receiptJoin.Name = "Join"
+	receiptJoin.TextSize = 13
+	receiptJoin.ZIndex = 31
+	local receiptFoot = receiptLine("Foot", 11, Enum.TextXAlignment.Center)
+	receiptFoot.Text = "PLEASE COME AGAIN. YOU WILL."
+	local receiptKeep = button(receipt, UDim2.new(1, -32, 0, 28), UDim2.fromOffset(16, 0), "KEEP THE RECEIPT", PALE)
+	receiptKeep.Name = "Keep"
+	receiptKeep.TextSize = 13
+	receiptKeep.ZIndex = 31
+	local receiptToken = 0
+	function hideReceipt()
+		receiptToken += 1
+		receipt.Visible = false
+	end
+	receiptKeep.MouseButton1Click:Connect(hideReceipt)
+	receiptJoin.MouseButton1Click:Connect(function()
+		hideReceipt()
+		toggleShop(true)
+	end)
+	local RECEIPT_OUTCOMES: { [string]: string } = {
+		Escaped = "YOU WOKE UP",
+		Lost = "HELD AT LOST & FOUND",
+		Active = "CLOSING TIME",
+	}
+	-- Lay the lines out top to bottom and size the paper to what is printed on it.
+	function showReceipt(info: any)
+		if not Config.RECEIPT.enabled or type(info) ~= "table" or type(info.lines) ~= "table" then
 			return
 		end
-		TweenService:Create(scareFace, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
-		TweenService:Create(scareCaption, TweenInfo.new(0.4), { TextTransparency = 1 }):Play()
-		for _, part in faceParts do
-			TweenService:Create(part, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
+		local y = 12
+		local function place(item: GuiObject, gap: number)
+			item.Position = UDim2.fromOffset(16, y)
+			item.Visible = true
+			y += item.Size.Y.Offset + gap
 		end
-		task.wait(0.45)
-		if mine == scareToken then
-			scareFace.Visible = false -- so it never sits on top of buttons
+		place(receiptHead, 0)
+		receiptSub.Text = tostring(info.level or "") .. " - " .. (RECEIPT_OUTCOMES[tostring(info.outcome)] or "CLOSING TIME")
+		place(receiptSub, 2)
+		place(receiptRuleTop, 2)
+		for i, row in receiptRows do
+			local line = info.lines[i]
+			local shown = type(line) == "table"
+			row.name.Visible = shown
+			row.tokens.Visible = shown
+			if shown then
+				local count = if type(line.count) == "number" then line.count else 1
+				row.name.Text = if count > 1 then string.format("%s x%d", tostring(line.label), count) else tostring(line.label)
+				row.tokens.Text = tostring(line.tokens)
+				row.tokens.Position = UDim2.fromOffset(16, y)
+				place(row.name, 0)
+			end
 		end
-	end)
-end
-scareButton.MouseButton1Click:Connect(function()
-	net:FireServer("Scare")
-end)
--- The button shows only when it can do something: a scare in the pocket,
--- inside a dream, and somebody else here to send it to.
-local function showScareButton()
-	local pocket = attr(player, "Scares")
-	local count = if type(pocket) == "number" then pocket else 0
-	local show = Config.SCARE.enabled and count > 0 and attr(player, "Status") == "Active" and #Players:GetPlayers() > 1
-	local layoutName = stage:GetAttribute("Layout")
-	scareButton.Text = if layoutName == "phone" or layoutName == "tablet" then string.format("SCARE %d", count) else string.format("SCARE %d [G]", count)
-	if scareButton.Visible ~= show then
-		scareButton.Visible = show
-		placeWalletButtons()
+		place(receiptRuleEnd, 2)
+		receiptTotal.Text = tostring(info.total)
+		receiptTotal.Position = UDim2.fromOffset(16, y)
+		receiptTotal.Visible = true
+		place(receiptTotalName, 4)
+		receiptFriends.Visible = info.friends == true
+		if info.friends == true then
+			receiptFriends.Text = string.format("WITH A FRIEND: +%d%% INCLUDED", math.floor((Config.FRIENDS.bonus - 1) * 100 + 0.5))
+			place(receiptFriends, 2)
+		end
+		local member = if type(info.member) == "number" then info.member else 0
+		local offer = member > (if type(info.total) == "number" then info.total else 0)
+		receiptMember.Visible = offer
+		receiptJoin.Visible = offer
+		if offer then
+			receiptMember.Text = string.format("MEMBERS WOULD HAVE BEEN PAID %d", member)
+			place(receiptMember, 4)
+			place(receiptJoin, 6)
+		end
+		place(receiptFoot, 6)
+		place(receiptKeep, 0)
+		receipt.Size = UDim2.fromOffset(300, y + 14)
+		receiptToken += 1
+		local mine = receiptToken
+		task.delay(Config.RECEIPT.delay, function()
+			if mine ~= receiptToken or attr(player, "Status") == "Active" then
+				return
+			end
+			receipt.Visible = true
+			task.delay(Config.RECEIPT.seconds, function()
+				if mine == receiptToken then
+					receipt.Visible = false
+				end
+			end)
+		end)
 	end
-end
--- Inviting friends: Roblox decides whether this player may send invites at all
--- (it says no in Studio and for some account settings), and the button only
--- shows out in the lot, where there is time to wait for someone.
-local canInvite = false
-task.spawn(function()
-	local ok, can = pcall(function()
-		return SocialService:CanSendGameInviteAsync(player)
-	end)
-	canInvite = ok and can == true
-end)
-inviteButton.MouseButton1Click:Connect(function()
-	pcall(function()
-		SocialService:PromptGameInvite(player)
-	end)
-end)
-local function showInviteButton()
-	local value = attr(player, "Status")
-	local show = Config.FRIENDS.enabled and canInvite and value ~= "Active" and value ~= "Lost"
-	if inviteButton.Visible ~= show then
-		inviteButton.Visible = show
-		placeWalletButtons()
-	end
-end
-for _, name in { "Scares", "ScaresOff" } do
-	player:GetAttributeChangedSignal(name):Connect(function()
-		if shop.Visible then
-			rebuildShop()
-		end
-	end)
 end
 
 -------------------------------------------------------------------------------
@@ -1492,6 +1647,8 @@ net.OnClientEvent:Connect(function(kind: unknown, a: unknown, b: unknown)
 		showToast(a, if type(b) == "string" then b else nil)
 	elseif kind == "Scare" and type(a) == "string" then
 		showScare(a)
+	elseif kind == "Receipt" then
+		showReceipt(a)
 	elseif kind == "Shift" then
 		flicker()
 		showToast("The mall rearranges itself.", "pa")
@@ -2019,203 +2176,208 @@ end
 -------------------------------------------------------------------------------
 -- Dressing that moves: failing ceiling tubes, the ticker, the turning sign
 -------------------------------------------------------------------------------
-type Tube = { panel: BasePart?, color: Color3, burstUntil: number, nextBurst: number, stepAt: number, on: boolean }
-local tubes: { [Instance]: Tube } = {}
-local tickers: { Instance } = {}
-local turning: { [Instance]: CFrame } = {}
-local turnCenter: Vector3? = nil
-local dressAt = 0
-local lowDetail = false
-local TUBE_OFF = Color3.fromRGB(24, 24, 28)
+do
+	type Tube = { panel: BasePart?, color: Color3, burstUntil: number, nextBurst: number, stepAt: number, on: boolean }
+	local tubes: { [Instance]: Tube } = {}
+	local tickers: { Instance } = {}
+	local turning: { [Instance]: CFrame } = {}
+	local turnCenter: Vector3? = nil
+	local dressAt = 0
+	local lowDetail = false
+	local TUBE_OFF = Color3.fromRGB(24, 24, 28)
 
--- Once a second: pick up whatever the new dream brought, and keep phones light.
-local function findDressing()
-	tickers = CollectionService:GetTagged("Ticker")
-	for light in tubes do
-		if light.Parent == nil then
-			tubes[light] = nil
-		end
-	end
-	for _, light in CollectionService:GetTagged("Faulty") do
-		if tubes[light] == nil then
-			local panel = light.Parent
-			local part = if panel and panel:IsA("BasePart") then panel else nil
-			tubes[light] = { panel = part, color = if part then part.Color else TUBE_OFF, burstUntil = 0, nextBurst = os.clock() + 1 + math.random() * 6, stepAt = 0, on = true }
-		end
-	end
-
-	for part in turning do
-		if part.Parent == nil then
-			turning[part] = nil
-			turnCenter = nil
-		end
-	end
-	for _, part in CollectionService:GetTagged("Turning") do
-		if part:IsA("BasePart") and turning[part] == nil then
-			turning[part] = part.CFrame
-			if part.Name == "AtriumSign" then
-				turnCenter = part.Position
+	-- Once a second: pick up whatever the new dream brought, and keep phones light.
+	local function findDressing()
+		tickers = CollectionService:GetTagged("Ticker")
+		for light in tubes do
+			if light.Parent == nil then
+				tubes[light] = nil
 			end
 		end
-	end
+		for _, light in CollectionService:GetTagged("Faulty") do
+			if tubes[light] == nil then
+				local panel = light.Parent
+				local part = if panel and panel:IsA("BasePart") then panel else nil
+				tubes[light] = { panel = part, color = if part then part.Color else TUBE_OFF, burstUntil = 0, nextBurst = os.clock() + 1 + math.random() * 6, stepAt = 0, on = true }
+			end
+		end
 
-	-- Phones and tablets: no shadows from the ceiling lights, no dust.
-	local low = onTouchScreen()
-	if low or lowDetail then
-		for _, light in CollectionService:GetTagged("MallLight") do
-			if light:IsA("PointLight") then
-				local want = (not low or Config.LOOK.touchShadows) and Config.LIGHT_SHADOWS and light.Range >= 24
-				if light.Shadows ~= want then
-					light.Shadows = want
+		for part in turning do
+			if part.Parent == nil then
+				turning[part] = nil
+				turnCenter = nil
+			end
+		end
+		for _, part in CollectionService:GetTagged("Turning") do
+			if part:IsA("BasePart") and turning[part] == nil then
+				turning[part] = part.CFrame
+				if part.Name == "AtriumSign" then
+					turnCenter = part.Position
 				end
 			end
 		end
-		for _, dust in CollectionService:GetTagged("Dust") do
-			if dust:IsA("ParticleEmitter") then
-				dust.Enabled = not low or Config.LOOK.touchDust
+
+		-- Phones and tablets: no shadows from the ceiling lights, no dust.
+		local low = onTouchScreen()
+		if low or lowDetail then
+			for _, light in CollectionService:GetTagged("MallLight") do
+				if light:IsA("PointLight") then
+					local want = (not low or Config.LOOK.touchShadows) and Config.LIGHT_SHADOWS and light.Range >= 24
+					if light.Shadows ~= want then
+						light.Shadows = want
+					end
+				end
+			end
+			for _, dust in CollectionService:GetTagged("Dust") do
+				if dust:IsA("ParticleEmitter") then
+					dust.Enabled = not low or Config.LOOK.touchDust
+				end
 			end
 		end
+		lowDetail = low
 	end
-	lowDetail = low
-end
 
-local function moveDressing(now: number)
-	-- A failing tube is on most of the time, then stutters for a moment.
-	for light, tube in tubes do
-		if not light:IsA("Light") or light:GetAttribute("Lit") ~= true then
-			continue
-		end
-		if now >= tube.nextBurst then
-			tube.burstUntil = now + 0.3 + math.random() * 1.1
-			tube.nextBurst = tube.burstUntil + 2 + math.random() * 9
-		end
-		local on = true
-		if now < tube.burstUntil then
-			if now < tube.stepAt then
+	local function moveDressing(now: number)
+		-- A failing tube is on most of the time, then stutters for a moment.
+		for light, tube in tubes do
+			if not light:IsA("Light") or light:GetAttribute("Lit") ~= true then
 				continue
 			end
-			tube.stepAt = now + 0.05 + math.random() * 0.08
-			on = math.random() < 0.5
-		end
-		if on ~= tube.on then
-			tube.on = on
-			light.Enabled = on
-			local panel = tube.panel
-			if panel then
-				panel.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
-				panel.Color = if on then tube.color else TUBE_OFF
+			if now >= tube.nextBurst then
+				tube.burstUntil = now + 0.3 + math.random() * 1.1
+				tube.nextBurst = tube.burstUntil + 2 + math.random() * 9
 			end
-		end
-	end
-
-	-- The ticker: one long line, right to left, round and round.
-	for _, item in tickers do
-		if item:IsA("TextLabel") then
-			local span = item:GetAttribute("Span")
-			local window = item:GetAttribute("Window")
-			if type(span) == "number" and type(window) == "number" then
-				item.Position = UDim2.new(0, math.floor(window - (now * 70) % (span + window)), 0, 0)
+			local on = true
+			if now < tube.burstUntil then
+				if now < tube.stepAt then
+					continue
+				end
+				tube.stepAt = now + 0.05 + math.random() * 0.08
+				on = math.random() < 0.5
 			end
-		end
-	end
-
-	-- The atrium sign and its frame turn together, slowly.
-	local center = turnCenter
-	if center then
-		local spin = CFrame.new(center) * CFrame.Angles(0, now * 0.12, 0)
-		for part, home in turning do
-			if part:IsA("BasePart") then
-				part.CFrame = spin * CFrame.new(home.Position - center)
-			end
-		end
-	end
-end
-
-local nextThump = 0
-local ambienceOn = false
-RunService.RenderStepped:Connect(function(dt: number)
-	local frameAt = os.clock()
-	if frameAt >= dressAt then
-		dressAt = frameAt + 1
-		findDressing()
-	end
-	moveDressing(frameAt)
-
-	-- Dream Soda makes the view swim.
-	local camera = workspace.CurrentCamera
-	if camera then
-		camera.FieldOfView = if sodaLeft() > 0 then BASE_FOV + 5 * math.sin(os.clock() * 2.4) else BASE_FOV
-	end
-
-	-- Fear: the screen reddens and pulses as the Night Manager gets close.
-	local strength = 0
-	local status = attr(player, "Status")
-	local managerPos = attr(state, "ManagerPos")
-	local character = player.Character
-	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
-	if status == "Active" and attr(state, "Phase") == "Dream" and typeof(managerPos) == "Vector3" and root and root:IsA("BasePart") then
-		local distance = (root.Position - managerPos).Magnitude
-		local secondPos = attr(state, "ManagerPos2")
-		if typeof(secondPos) == "Vector3" then
-			distance = math.min(distance, (root.Position - secondPos).Magnitude)
-		end
-		strength = math.clamp(1 - distance / 70, 0, 1)
-	end
-	local pulse = 0.65 + 0.35 * math.sin(os.clock() * (4 + strength * 8))
-	tint.BackgroundTransparency = 1 - 0.32 * strength * pulse
-
-	-- An arcade game in progress covers the sound of anything coming.
-	local heard = if arcadeOpen then 0 else strength
-	if arcadeOpen then
-		updateArcade()
-	end
-	local heartbeat = sounds.Heartbeat
-	if heartbeat then
-		heartbeat.Volume = heard * Config.SOUND.heartbeatVolume
-		heartbeat.PlaybackSpeed = 0.85 + 0.45 * heard -- the pulse quickens as he gets closer
-		if heard > 0.05 and not heartbeat.IsPlaying then
-			heartbeat:Play()
-		elseif heard <= 0.05 and heartbeat.IsPlaying then
-			heartbeat:Stop()
-		end
-	elseif heard > 0.08 and os.clock() >= nextThump then
-		-- No heartbeat audio set: thump the built-in bass note, faster as it gets closer.
-		nextThump = os.clock() + 1.2 - 0.8 * heard
-		play("Thump", 0.7, 0.2 + 0.6 * heard)
-	end
-
-	updateGuide()
-
-	elapsed += dt
-	if elapsed >= 0.2 then
-		updateSoda()
-		elapsed = 0
-		refresh()
-		rescale()
-		showThumbButtons()
-		showScareButton()
-		showInviteButton()
-		trackPlan()
-		if os.clock() >= nextRing then
-			for _, lamp in CollectionService:GetTagged("PayPhone") do
-				if lamp:IsA("BasePart") and lamp:GetAttribute("Ringing") == true then
-					nextRing = os.clock() + 2.4
-					ringAt(lamp)
+			if on ~= tube.on then
+				tube.on = on
+				light.Enabled = on
+				local panel = tube.panel
+				if panel then
+					panel.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+					panel.Color = if on then tube.color else TUBE_OFF
 				end
 			end
 		end
-		local ambience = sounds.Ambience
-		local want = status == "Active" or status == "Lost"
-		if ambience and want ~= ambienceOn then
-			ambienceOn = want
-			if want then
-				ambience:Play()
-			else
-				ambience:Stop()
+
+		-- The ticker: one long line, right to left, round and round.
+		for _, item in tickers do
+			if item:IsA("TextLabel") then
+				local span = item:GetAttribute("Span")
+				local window = item:GetAttribute("Window")
+				if type(span) == "number" and type(window) == "number" then
+					item.Position = UDim2.new(0, math.floor(window - (now * 70) % (span + window)), 0, 0)
+				end
+			end
+		end
+
+		-- The atrium sign and its frame turn together, slowly.
+		local center = turnCenter
+		if center then
+			local spin = CFrame.new(center) * CFrame.Angles(0, now * 0.12, 0)
+			for part, home in turning do
+				if part:IsA("BasePart") then
+					part.CFrame = spin * CFrame.new(home.Position - center)
+				end
 			end
 		end
 	end
-end)
 
-refresh()
-rescale()
+	local nextThump = 0
+	local ambienceOn = false
+	RunService.RenderStepped:Connect(function(dt: number)
+		local frameAt = os.clock()
+		if frameAt >= dressAt then
+			dressAt = frameAt + 1
+			findDressing()
+		end
+		moveDressing(frameAt)
+
+		-- Dream Soda makes the view swim.
+		local camera = workspace.CurrentCamera
+		if camera then
+			camera.FieldOfView = if sodaLeft() > 0 then BASE_FOV + 5 * math.sin(os.clock() * 2.4) else BASE_FOV
+		end
+
+		-- Fear: the screen reddens and pulses as the Night Manager gets close.
+		local strength = 0
+		local status = attr(player, "Status")
+		local managerPos = attr(state, "ManagerPos")
+		local character = player.Character
+		local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+		if status == "Active" and attr(state, "Phase") == "Dream" and typeof(managerPos) == "Vector3" and root and root:IsA("BasePart") then
+			local distance = (root.Position - managerPos).Magnitude
+			local secondPos = attr(state, "ManagerPos2")
+			if typeof(secondPos) == "Vector3" then
+				distance = math.min(distance, (root.Position - secondPos).Magnitude)
+			end
+			strength = math.clamp(1 - distance / 70, 0, 1)
+		end
+		local pulse = 0.65 + 0.35 * math.sin(os.clock() * (4 + strength * 8))
+		tint.BackgroundTransparency = 1 - 0.32 * strength * pulse
+
+		-- An arcade game in progress covers the sound of anything coming.
+		local heard = if arcadeOpen then 0 else strength
+		if arcadeOpen then
+			updateArcade()
+		end
+		local heartbeat = sounds.Heartbeat
+		if heartbeat then
+			heartbeat.Volume = heard * Config.SOUND.heartbeatVolume
+			heartbeat.PlaybackSpeed = 0.85 + 0.45 * heard -- the pulse quickens as he gets closer
+			if heard > 0.05 and not heartbeat.IsPlaying then
+				heartbeat:Play()
+			elseif heard <= 0.05 and heartbeat.IsPlaying then
+				heartbeat:Stop()
+			end
+		elseif heard > 0.08 and os.clock() >= nextThump then
+			-- No heartbeat audio set: thump the built-in bass note, faster as it gets closer.
+			nextThump = os.clock() + 1.2 - 0.8 * heard
+			play("Thump", 0.7, 0.2 + 0.6 * heard)
+		end
+
+		updateGuide()
+
+		elapsed += dt
+		if elapsed >= 0.2 then
+			updateSoda()
+			elapsed = 0
+			refresh()
+			rescale()
+			showThumbButtons()
+			showScareButton()
+			showInviteButton()
+			if receipt.Visible and attr(player, "Status") == "Active" then
+				hideReceipt() -- the next dream has started
+			end
+			trackPlan()
+			if os.clock() >= nextRing then
+				for _, lamp in CollectionService:GetTagged("PayPhone") do
+					if lamp:IsA("BasePart") and lamp:GetAttribute("Ringing") == true then
+						nextRing = os.clock() + 2.4
+						ringAt(lamp)
+					end
+				end
+			end
+			local ambience = sounds.Ambience
+			local want = status == "Active" or status == "Lost"
+			if ambience and want ~= ambienceOn then
+				ambienceOn = want
+				if want then
+					ambience:Play()
+				else
+					ambience:Stop()
+				end
+			end
+		end
+	end)
+
+	refresh()
+	rescale()
+end

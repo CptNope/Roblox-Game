@@ -424,14 +424,12 @@ function Data.funnel(player: Player, step: number, name: string)
 	end
 end
 
--- Mall Tokens earned through play get the VIP and Premium multipliers.
-function Data.reward(player: Player, base: number, kind: string?): number
-	local profile = profiles[player]
-	if not profile then
-		return 0
-	end
+-- What a reward of `base` Mall Tokens pays this player once the VIP, Premium
+-- and friends multipliers are applied. With `asMember` it answers "what would a
+-- Lifetime Member have been paid", which the receipt prints for non-members.
+function Data.quote(player: Player, base: number, asMember: boolean?): number
 	local amount = base
-	if Data.ownsPass(player, "VIP") then
+	if asMember or Data.ownsPass(player, "VIP") then
 		amount *= Config.REWARD.vipMultiplier
 	end
 	if player.MembershipType == Enum.MembershipType.Premium then
@@ -440,7 +438,16 @@ function Data.reward(player: Player, base: number, kind: string?): number
 	if Config.FRIENDS.enabled and player:GetAttribute("WithFriends") == true then
 		amount *= Config.FRIENDS.bonus
 	end
-	amount = math.floor(amount + 0.5)
+	return math.floor(amount + 0.5)
+end
+
+-- Mall Tokens earned through play get the VIP and Premium multipliers.
+function Data.reward(player: Player, base: number, kind: string?): number
+	local profile = profiles[player]
+	if not profile then
+		return 0
+	end
+	local amount = Data.quote(player, base)
 	profile.tokens += amount
 	Analytics.earned(player, amount, profile.tokens, kind or Enum.AnalyticsEconomyTransactionType.Gameplay.Name)
 	Data.sync(player)

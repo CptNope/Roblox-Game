@@ -367,6 +367,61 @@ local function canTarget(player: Player): boolean
 end
 
 -------------------------------------------------------------------------------
+-- The receipt: what a dream paid each player, line by line
+-------------------------------------------------------------------------------
+type Tally = { order: { string }, count: { [string]: number }, tokens: { [string]: number }, member: number }
+local tallies: { [Player]: Tally } = {}
+
+-- Pay a reward earned inside a dream and write it on the player's receipt.
+local function pay(player: Player, base: number, label: string): number
+	local asMember = Data.quote(player, base, true)
+	local got = Data.reward(player, base)
+	if got <= 0 then
+		return got
+	end
+	local tally = tallies[player]
+	if not tally then
+		tally = { order = {}, count = {}, tokens = {}, member = 0 }
+		tallies[player] = tally
+	end
+	if tally.count[label] == nil then
+		table.insert(tally.order, label)
+		tally.count[label] = 0
+		tally.tokens[label] = 0
+	end
+	tally.count[label] += 1
+	tally.tokens[label] += got
+	tally.member += asMember
+	return got
+end
+
+-- Hand the receipt over when the dream ends for this player. `member` is what
+-- a Lifetime Member would have been paid, sent only to players who could buy
+-- the pass and have not.
+local function sendReceipt(player: Player, r: Round, outcome: string)
+	local tally = tallies[player]
+	tallies[player] = nil
+	if not Config.RECEIPT.enabled or not tally then
+		return
+	end
+	local lines = {}
+	local total = 0
+	for _, label in tally.order do
+		table.insert(lines, { label = label, count = tally.count[label], tokens = tally.tokens[label] })
+		total += tally.tokens[label]
+	end
+	local offer = Config.Passes.VIP.id > 0 and not Data.ownsPass(player, "VIP")
+	net:FireClient(player, "Receipt", {
+		level = Config.levelName(r.depth),
+		outcome = outcome,
+		lines = lines,
+		total = total,
+		member = if offer then tally.member else 0,
+		friends = player:GetAttribute("WithFriends") == true,
+	})
+end
+
+-------------------------------------------------------------------------------
 -- Friends: a dream shared with a Roblox friend pays both of them a little more
 -------------------------------------------------------------------------------
 -- Roblox is asked once per pair per server. A failed lookup is not remembered,
@@ -467,8 +522,9 @@ local function escape(player: Player, r: Round)
 	if r.depth >= Config.DEPTH.badgeAt then
 		Data.badge(player, "Basement")
 	end
-	local got = Data.reward(player, Config.REWARD.escape * r.rewardScale)
+	local got = pay(player, Config.REWARD.escape * r.rewardScale, "WOKE UP")
 	net:FireClient(player, "Fade", "You wake up in your car.")
+	sendReceipt(player, r, "Escaped")
 	task.delay(0.8, function()
 		teleport(player, lobby.spawn, 6)
 	end)
@@ -583,7 +639,7 @@ local function awardStamp(r: Round, kind: string, text: string)
 	state:SetAttribute("Stamp" .. tostring(index), true)
 	for player, value in status do
 		if value == "Active" then
-			Data.reward(player, Config.REWARD.stamp * r.rewardScale)
+			pay(player, Config.REWARD.stamp * r.rewardScale, "LOYALTY STAMP")
 			Data.funnel(player, 3, "First stamp")
 			progressTask(player, "stamps")
 		end
@@ -1426,7 +1482,7 @@ local function startRound(): Round
 			local root = if player then rootOf(player) else nil
 			if player and root and coin.Parent and active(player) and (root.Position - coin.Position).Magnitude < 9 then
 				coin:Destroy()
-				local got = Data.reward(player, Config.REWARD.coin)
+				local got = pay(player, Config.REWARD.coin, "LOOSE CHANGE")
 				toast(player, string.format("Loose change. (+%d Mall Tokens)", got))
 			end
 		end)
@@ -1445,13 +1501,13 @@ local function startRound(): Round
 				if value == "Active" then
 					local new, complete = Data.mapPiece(other, torn.piece.id)
 					if new then
-						local got = Data.reward(other, Config.REWARD.mapPiece)
+						local got = pay(other, Config.REWARD.mapPiece, "MAP PIECE")
 						local have = other:GetAttribute("MapCount")
 						toast(other, string.format("New piece for your dream map: %d of %d. Press M to look. (+%d Mall Tokens)", if type(have) == "number" then have else 0, #Config.MapPieces, got), "good")
 					end
 					if complete then
 						Data.badge(other, "Cartographer")
-						local bonus = Data.reward(other, Config.REWARD.mapSet)
+						local bonus = pay(other, Config.REWARD.mapSet, "THE WHOLE MAP")
 						toast(nil, string.format("%s has mapped the whole dream. (+%d Mall Tokens)", other.DisplayName, bonus), "good")
 					end
 				end
@@ -1471,13 +1527,13 @@ local function startRound(): Round
 				if value == "Active" then
 					local new, complete = Data.memo(other, sheet.memo.id)
 					if new then
-						local got = Data.reward(other, Config.REWARD.memo)
+						local got = pay(other, Config.REWARD.memo, "STAFF MEMO")
 						local have = other:GetAttribute("Memos")
 						toast(other, string.format("New memo for your collection: %d of %d. (+%d Mall Tokens)", if type(have) == "number" then have else 0, #Config.Memos, got), "good")
 					end
 					if complete then
 						Data.badge(other, "Archivist")
-						local bonus = Data.reward(other, Config.REWARD.memoSet)
+						local bonus = pay(other, Config.REWARD.memoSet, "EVERY MEMO")
 						toast(nil, string.format("%s has read every staff memo. (+%d Mall Tokens)", other.DisplayName, bonus), "good")
 					end
 				end
@@ -1550,7 +1606,7 @@ local function startRound(): Round
 				state:SetAttribute("Wanted", "")
 				for other, value in status do
 					if value == "Active" then
-						Data.reward(other, Config.REWARD.lostItem * r.rewardScale)
+						pay(other, Config.REWARD.lostItem * r.rewardScale, "LOST PROPERTY")
 					end
 				end
 				toast(nil, string.format("%s returned the %s. Lost & Found pays everyone a finder's fee.", player.DisplayName, carried.name), "good")
@@ -1889,8 +1945,9 @@ local function finish(r: Round, reason: string)
 			leaveBooth(player)
 			dropItem(player)
 			setFlash(player, false)
-			Data.reward(player, Config.REWARD.consolation)
+			pay(player, Config.REWARD.consolation, "FOR YOUR TROUBLE")
 			net:FireClient(player, "Fade", "You wake up in your car. Mostly.")
+			sendReceipt(player, r, value)
 		end
 	end
 	task.wait(0.8)
@@ -1908,6 +1965,7 @@ local function finish(r: Round, reason: string)
 	state:SetAttribute("ManagerPos2", nil)
 	r.mall.folder:Destroy()
 	round = nil
+	table.clear(tallies)
 	for _, player in Players:GetPlayers() do
 		task.spawn(Data.save, player)
 	end
@@ -2050,6 +2108,7 @@ for _, player in Players:GetPlayers() do
 end
 
 Players.PlayerRemoving:Connect(function(player: Player)
+	tallies[player] = nil
 	leaveBooth(player)
 	dropItem(player)
 	local r = round
@@ -2255,6 +2314,7 @@ end
 local function abandon(r: Round)
 	r.over = true
 	round = nil
+	table.clear(tallies)
 	for _, manager in r.managers do
 		pcall(manager.destroy)
 	end

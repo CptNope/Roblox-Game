@@ -198,6 +198,16 @@ Config.LEADERBOARD_STORE = "Evermall_Escapes_v1"
 Config.LEADERBOARD_REFRESH = 90
 Config.REVIVE_TOKEN_COST = 150 -- Mall Tokens for one wake-up token
 
+-- The receipt. When a dream ends for a player (they wake up, or the mall
+-- closes) a till receipt lists what the dream paid them, line by line. Anyone
+-- who does not own the Lifetime Member pass also sees what a member would have
+-- been paid for the same dream, with a button to the shop.
+Config.RECEIPT = {
+	enabled = true,
+	delay = 3, -- seconds after the dream ends, so it appears once the fade has lifted
+	seconds = 16, -- then it puts itself away
+}
+
 -- Friends. A dream shared with someone on your Roblox friends list pays a
 -- little more for both of you, and the lot has an INVITE button that opens
 -- Roblox's own invite window. Co-op games grow through friends bringing friends.
