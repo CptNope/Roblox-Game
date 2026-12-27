@@ -16,9 +16,9 @@ back to fix something.
 | Art | Plain blocks |
 | Sound | Placeholder built-in effects, unconfirmed; no ambience or music |
 | Passes and products | **Created 26 Dec**, on sale at the prices below, IDs in `Config.luau`. Managed pricing is off on all seven |
-| Badges | Five of nine created 26 Dec (IDs in `Config.luau`); the other four wait for the next free daily quota |
+| Badges | All nine created (five on 26 Dec, four after the quota reset at midnight GMT); IDs in `Config.luau` |
 | Store page | Description saved. Genre set to Survival > Escape on 26 Dec (Roblox shows it locked until 25 Jan 2027). Studio access to API services is on. No icon, thumbnails or content rating yet |
-| Purchases in the real engine | **Not tested.** The receipt and pass code is covered by the bot playthrough only. Needs a Studio run with the build that carries the IDs |
+| Purchases and saves in the real engine | **Partly tested 26 Dec on a live private server:** the shop offers the Robux items, BUY opens Roblox's purchase prompt for the right item and price, and tokens and wake-ups survive leaving and rejoining. A purchase carried through to the end is still untested (free in Studio, real Robux on a live server) |
 
 So it is not launch ready yet. Gates 1 and 3 are passed. Still open before
 going public: republish the build with the IDs, test a purchase and a save in
@@ -121,9 +121,9 @@ Prices are starting points, not research. Change them after a week of data.
 
 ### Badges
 
-Roblox allows five free badges per experience per 24 hours (GMT); more than
-that cost 100 Robux each. There are nine, so create five one day and four the
-next.
+Roblox allows five free badges per experience per GMT calendar day; more than
+that cost 100 Robux each. The quota resets at midnight GMT (7 PM Eastern in
+winter): the sixth badge was free minutes after the reset.
 
 | Config key | Name | Description | ID |
 | --- | --- | --- | --- |
@@ -132,10 +132,10 @@ next.
 | `FirstEscape` | Woke Up | Reached the exit. | 1344018645959089 |
 | `Sleepwalker` | Sleepwalker | Reached the exit ten times. | 1853322518055405 |
 | `Rescuer` | Claimed | Collected a teammate from Lost & Found. | 992424473116811 |
-| `CustomerService` | Customer Service | Was helped by the Night Manager. | not created yet |
-| `Basement` | Basement Level | Reached the exit on level B2 or deeper. | not created yet |
-| `Archivist` | Read And Understood | Found every staff memo. | not created yet |
-| `Cartographer` | Cartographer | Found every piece of the dream map. | not created yet |
+| `CustomerService` | Customer Service | Was helped by the Night Manager. | 3872735587002055 |
+| `Basement` | Basement Level | Reached the exit on level B2 or deeper. | 3459397922979224 |
+| `Archivist` | Read And Understood | Found every staff memo. | 1555623751119121 |
+| `Cartographer` | Cartographer | Found every piece of the dream map. | 3994500618648241 |
 
 ### Other settings
 

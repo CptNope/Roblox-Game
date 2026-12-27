@@ -185,10 +185,10 @@ local badges: { [string]: number } = {
 	FirstEscape = 1344018645959089, -- woke up
 	Sleepwalker = 1853322518055405, -- woke up 10 times
 	Rescuer = 992424473116811, -- claimed someone from Lost & Found
-	CustomerService = 0, -- was helped by the Night Manager
-	Basement = 0, -- woke up from level B2 or deeper
-	Archivist = 0, -- found every staff memo
-	Cartographer = 0, -- found every piece of the dream map
+	CustomerService = 3872735587002055, -- was helped by the Night Manager
+	Basement = 3459397922979224, -- woke up from level B2 or deeper
+	Archivist = 1555623751119121, -- found every staff memo
+	Cartographer = 3994500618648241, -- found every piece of the dream map
 }
 Config.Badges = badges
 
