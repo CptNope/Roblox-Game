@@ -688,6 +688,33 @@ do
 	local stageFrame = ui("Stage")
 	expect(stageFrame:GetAttribute("Layout") == "phone" and stageFrame.Size.X.Offset == 844 and stageFrame.Size.Y.Offset == 390, "the phone preview shrinks the HUD to a phone screen")
 	expect(ui("TouchLight").Visible == true and ui("TouchRun").Visible == true, "the phone layout has thumb buttons for the light and running")
+	-- On a touch screen the ceiling lights stop casting shadows and the dust is off.
+	local tags = game:GetService("CollectionService")
+	local function lightsCasting()
+		local casting, big = 0, 0
+		for _, light in tags:GetTagged("MallLight") do
+			if light:IsA("PointLight") and light.Range >= 24 then
+				big += 1
+				if light.Shadows then
+					casting += 1
+				end
+			end
+		end
+		return casting, big
+	end
+	local function dustOn()
+		local on = 0
+		for _, dust in tags:GetTagged("Dust") do
+			if dust.Enabled ~= false then
+				on += 1
+			end
+		end
+		return on
+	end
+	Mock.advance(1.2)
+	local castingOnPhone, bigLights = lightsCasting()
+	expect(bigLights > 20 and castingOnPhone == 0, "on a phone no ceiling light casts shadows, " .. castingOnPhone .. " of " .. bigLights .. " still do")
+	expect(#tags:GetTagged("Dust") > 0 and dustOn() == 0, "and the dust is switched off")
 	expect(ui("Power/FlashButton").Visible == false and ui("Power/RunButton").Visible == false, "and hides the small keyboard-labelled ones")
 	expect(ui("TouchRun").Position.X.Offset + ui("TouchRun").Size.X.Offset <= 844 - 95, "the run button sits left of Roblox's jump button")
 	expect(ui("Side/Wallet/ShopButton").Text == "SHOP" and ui("Side/Wallet/MapButton").Text == "MAP", "button labels drop their keyboard hints")
@@ -729,6 +756,23 @@ do
 	click("Test/phone")
 	expect(stageFrame:GetAttribute("Layout") == "desktop" and stageFrame.Size.X.Scale == 1 and ui("TouchLight").Visible == false and ui("Power/FlashButton").Visible == true, "one more press puts the HUD back to normal")
 	expect(ui("Side/Card").Size.Y.Offset == fullCard and ui("Side/Card/List").Visible == true, "with the full card")
+	Mock.advance(1.2)
+	local castingOnDesktop = lightsCasting()
+	expect(castingOnDesktop == bigLights and dustOn() == #tags:GetTagged("Dust"), "back on a desktop the shadows and the dust return")
+	-- The dressing that moves: the ticker scrolls and the atrium sign turns.
+	local tickerLabels = tags:GetTagged("Ticker")
+	local tickerLabel = tickerLabels[#tickerLabels]
+	local tickerAt = tickerLabel.Position.X.Offset
+	local turningSign
+	for _, part in tags:GetTagged("Turning") do
+		if part.Name == "AtriumSign" and part.Parent then
+			turningSign = part
+		end
+	end
+	local signLook = turningSign.CFrame.LookVector
+	Mock.advance(0.5)
+	expect(tickerLabel.Position.X.Offset ~= tickerAt, "the ticker scrolls")
+	expect((turningSign.CFrame.LookVector - signLook).Magnitude > 0.001, "the atrium sign turns")
 	for i = 1, 3 do
 		for _, line in string.split(ui("Side/Card/StampText" .. tostring(i)).Text, "\n") do
 			expect(#line <= 40, "loyalty card lines stay short enough to fit: '" .. line .. "'")

@@ -78,7 +78,13 @@ function Lobby.build(): Built
 	Build.block(folder, "Facade", Vector3.new(240, 44, 4), CFrame.new(c + Vector3.new(0, 22, facadeZ + 2)), Color3.fromRGB(150, 144, 134), Enum.Material.Concrete)
 	local outward = Vector3.new(0, 0, -1)
 	local sign = Build.block(folder, "MallSign", Vector3.new(90, 12, 0.6), Build.facing(c + Vector3.new(0, 32, facadeZ - 0.4), outward), Color3.fromRGB(18, 18, 22))
-	Build.label(sign, Enum.NormalId.Front, Config.GAME_NAME, Color3.fromRGB(255, 120, 170), nil)
+	local name = Build.label(sign, Enum.NormalId.Front, Config.GAME_NAME, Color3.fromRGB(255, 120, 170), nil)
+	-- Scaled text stops growing at 100 px, so a sign this size needs fewer pixels
+	-- per stud for the name to fill it.
+	local nameGui = name.Parent
+	if nameGui and nameGui:IsA("SurfaceGui") then
+		nameGui.PixelsPerStud = 8
+	end
 	Build.light(sign, Color3.fromRGB(255, 120, 170), 1.2, 60, false)
 
 	-- Neon on the front: a frame round the sign, a line along the roof, and a
