@@ -456,6 +456,7 @@ Config.Titles = {
 	{ id = "title_opening", name = "Opening Night Legend", cost = -3, need = 0 },
 	{ id = "title_clerk", name = "Lost & Found Clerk", cost = -5, need = 0 },
 	{ id = "title_lastfloor", name = "Went All The Way Down", cost = -6, need = 0 }, -- the ending
+	{ id = "title_trained", name = "Passed Orientation", cost = -7, need = 0 }, -- staff training
 	{ id = "title_week_latenight", name = "Late Night Shopper", cost = 500, need = 0, week = 4 },
 }
 
@@ -815,5 +816,40 @@ end
 function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
+
+-- Staff training: a new shopper's first goals, each paid once, ever. The step
+-- still to do shows under the clock inside a dream. `key` and `touch` are how
+-- to do it with a keyboard and on a touch screen, where the two differ.
+export type TrainingStep = { id: string, text: string, key: string?, touch: string?, done: string, tokens: number }
+local trainingSteps: { TrainingStep } = {
+	{ id = "light", text = "Switch your flashlight on", key = "F", touch = "the LIGHT button", done = "flashlight", tokens = 10 },
+	{ id = "run", text = "Run for a moment", key = "hold Shift", touch = "the RUN button", done = "running", tokens = 10 },
+	{ id = "hide", text = "Step into a photo booth to hide", done = "hiding", tokens = 15 },
+	{ id = "stamp", text = "Earn a loyalty stamp with your team", done = "first stamp", tokens = 15 },
+	{ id = "escape", text = "Wake up: leave by the exit once it opens", done = "waking up", tokens = 50 },
+}
+Config.TRAINING = {
+	enabled = true,
+	steps = trainingSteps,
+	bonus = 100, -- Mall Tokens for finishing all of them
+	title = "title_trained",
+}
+
+-- Payday: Mall Tokens for time spent in the game today, paid as the minutes
+-- pass (the clock keeps running in the lot and in a dream, and carries over if
+-- the player leaves and comes back the same UTC day). The 10-minute packet is
+-- the big early one on purpose: Roblox counts a paying player towards Creator
+-- Rewards only after ten minutes of play that day.
+export type PayPacket = { minutes: number, tokens: number, revives: number }
+local payPackets: { PayPacket } = {
+	{ minutes = 5, tokens = 15, revives = 0 },
+	{ minutes = 10, tokens = 50, revives = 0 },
+	{ minutes = 20, tokens = 50, revives = 0 },
+	{ minutes = 30, tokens = 75, revives = 1 },
+}
+Config.PAYDAY = {
+	enabled = true,
+	packets = payPackets,
+}
 
 return Config

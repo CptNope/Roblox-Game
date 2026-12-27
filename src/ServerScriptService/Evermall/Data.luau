@@ -46,6 +46,10 @@ export type Profile = {
 	starter: boolean, -- bought the Welcome Pack
 	noScares: boolean, -- true once the player has switched scares from teammates off
 	funnel: number, -- highest onboarding step already reported
+	trained: { [string]: boolean }, -- staff training steps done (see Config.TRAINING)
+	payDay: number, -- the UTC day the two below belong to
+	paySeconds: number, -- time in the game that day
+	payClaimed: number, -- pay packets handed over that day
 	taskDay: number,
 	taskProgress: { [string]: number },
 	taskClaimed: { [string]: boolean },
@@ -128,6 +132,10 @@ local function defaultProfile(): Profile
 		starter = false,
 		noScares = false,
 		funnel = 0,
+		trained = {},
+		payDay = 0,
+		paySeconds = 0,
+		payClaimed = 0,
 		taskDay = 0,
 		taskProgress = {},
 		taskClaimed = {},
@@ -153,7 +161,7 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes" } do
+	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes", "payDay", "paySeconds", "payClaimed" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
@@ -195,6 +203,13 @@ local function sanitize(raw: any): Profile
 					end
 				end
 				p.collected[id] = kept
+			end
+		end
+	end
+	if type(raw.trained) == "table" then
+		for id, done in raw.trained do
+			if type(id) == "string" and done == true then
+				p.trained[id] = true
 			end
 		end
 	end
@@ -293,6 +308,81 @@ function Data.collect(player: Player, id: string, entry: string): string?
 		end
 	end
 	return nil
+end
+
+-- Staff training: tick a step off. Returns the step when it was still to do
+-- (the caller pays it), and whether that was the last one.
+function Data.train(player: Player, id: string): (Config.TrainingStep?, boolean)
+	local profile = profiles[player]
+	if not profile or not Config.TRAINING.enabled or profile.trained[id] then
+		return nil, false
+	end
+	local found: Config.TrainingStep? = nil
+	local left = 0
+	for _, step in Config.TRAINING.steps do
+		if step.id == id then
+			found = step
+		elseif not profile.trained[step.id] then
+			left += 1
+		end
+	end
+	if not found then
+		return nil, false
+	end
+	profile.trained[id] = true
+	if left == 0 then
+		profile.owned[Config.TRAINING.title] = true
+	end
+	Data.sync(player)
+	return found, left == 0
+end
+
+-- Payday. Time in the game is banked into today's total whenever it is looked
+-- at; `clockedIn` is when that last happened for each player.
+local clockedIn: { [Player]: number } = {}
+-- Returns the next pay packet, if there is one left today, and whether the day turned.
+local function bankPay(player: Player, profile: Profile): (Config.PayPacket?, boolean)
+	if not Config.PAYDAY.enabled then
+		return nil, false
+	end
+	local now = os.clock()
+	local today = math.floor(os.time() / 86400)
+	local turned = profile.payDay ~= today
+	if turned then
+		profile.payDay = today
+		profile.paySeconds = 0
+		profile.payClaimed = 0
+	else
+		profile.paySeconds += math.max(0, now - (clockedIn[player] or now))
+	end
+	clockedIn[player] = now
+	return Config.PAYDAY.packets[profile.payClaimed + 1], turned
+end
+-- Called every couple of seconds for every player. Hands over a pay packet once
+-- its minutes are up and returns the line to show.
+function Data.payday(player: Player): string?
+	local profile = profiles[player]
+	if not profile then
+		return nil
+	end
+	local packet, turned = bankPay(player, profile)
+	if not packet or profile.paySeconds < packet.minutes * 60 then
+		if turned then
+			Data.sync(player)
+		end
+		return nil
+	end
+	profile.payClaimed += 1
+	profile.revives += packet.revives
+	local got = Data.reward(player, packet.tokens, Enum.AnalyticsEconomyTransactionType.TimedReward.Name)
+	local after = Config.PAYDAY.packets[profile.payClaimed + 1]
+	return string.format(
+		"Payday: %d minutes on the clock today. +%d Mall Tokens%s. %s",
+		packet.minutes,
+		got,
+		if packet.revives > 0 then " and a Wake-Up Token" else "",
+		if after then string.format("Next pay packet at %d minutes.", after.minutes) else "That is all of today's pay."
+	)
 end
 
 -- The job in use, or the plain one while jobs are switched off.
@@ -435,6 +525,23 @@ function Data.sync(player: Player)
 	player:SetAttribute("Trail", profile.trail)
 	player:SetAttribute("Job", profile.job)
 	player:SetAttribute("Endings", profile.endings)
+	-- Staff training: the steps done, in order, joined by ",".
+	local trained: { string } = {}
+	for _, step in Config.TRAINING.steps do
+		if profile.trained[step.id] then
+			table.insert(trained, step.id)
+		end
+	end
+	player:SetAttribute("Training", table.concat(trained, ","))
+	-- Payday: packets handed over today, and the server time the next one is due
+	-- (0 when there is none). Rewritten only when it moves, to keep it quiet.
+	local packet = bankPay(player, profile)
+	player:SetAttribute("PayClaimed", profile.payClaimed)
+	local payAt = if packet then workspace:GetServerTimeNow() + packet.minutes * 60 - profile.paySeconds else 0
+	local shown = player:GetAttribute("PayAt")
+	if type(shown) ~= "number" or math.abs(shown - payAt) > 0.5 then
+		player:SetAttribute("PayAt", payAt)
+	end
 	-- Collections as "id=entry|entry;id=entry", in each set's own order.
 	local sets: { string } = {}
 	for _, collection in Config.Collections do
@@ -487,6 +594,7 @@ function Data.save(player: Player): boolean
 	if not profile or not ds or not loadedFromStore[player] then
 		return false
 	end
+	bankPay(player, profile)
 	local ok, err = pcall(function()
 		ds:SetAsync("u_" .. tostring(player.UserId), profile)
 	end)
@@ -872,6 +980,7 @@ function Data.unload(player: Player)
 	loadedFromStore[player] = nil
 	passCache[player] = nil
 	groupMember[player] = nil
+	clockedIn[player] = nil
 end
 
 -- Spend Mall Tokens on a cosmetic. Returns a message to show the player.
@@ -913,6 +1022,8 @@ function Data.buyCosmetic(player: Player, id: string): string
 		return "That one is the reward for finishing a collection."
 	elseif cost == -6 then
 		return "That one is for waking up from the last floor."
+	elseif cost == -7 then
+		return "That one is for finishing staff training."
 	elseif profile.tokens < cost then
 		return "Not enough Mall Tokens."
 	end

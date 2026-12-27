@@ -706,6 +706,46 @@ local function rebuildShop()
 		end
 	end
 
+	-- Staff training, until every step is done.
+	if Config.TRAINING.enabled then
+		local raw = attr(player, "Training")
+		local have = if type(raw) == "string" then string.split(raw, ",") else {}
+		local left = 0
+		for _, step in Config.TRAINING.steps do
+			if not table.find(have, step.id) then
+				left += 1
+			end
+		end
+		if left > 0 then
+			heading(string.format("STAFF TRAINING  ·  do all %d inside the mall for %d Mall Tokens and a title", #Config.TRAINING.steps, Config.TRAINING.bonus))
+			for _, step in Config.TRAINING.steps do
+				local done = table.find(have, step.id) ~= nil
+				row(step.text, string.format("%d Mall Tokens", step.tokens), if done then "DONE" else "TO DO", if done then GOOD else DIM, false, function() end)
+			end
+		end
+	end
+
+	-- Payday: the next pay packet for time in the game today.
+	if Config.PAYDAY.enabled then
+		local claimed = attr(player, "PayClaimed")
+		local paid: number = if type(claimed) == "number" then claimed else 0
+		local packets = Config.PAYDAY.packets
+		local due = packets[paid + 1]
+		heading("PAYDAY  ·  paid for your time in the game today, in the lot or in a dream")
+		if due then
+			row(
+				string.format("Pay packet %d of %d", paid + 1, #packets),
+				string.format("At %d minutes today: %d Mall Tokens%s", due.minutes, due.tokens, if due.revives > 0 then " and a Wake-Up Token" else ""),
+				"ON THE CLOCK",
+				DIM,
+				false,
+				function() end
+			)
+		else
+			row("Pay packets", "Today's pay is all collected. Back on the clock tomorrow.", "PAID", GOOD, false, function() end)
+		end
+	end
+
 	local tasks = attr(player, "Tasks")
 	if type(tasks) == "string" and tasks ~= "" then
 		heading("TODAY'S SHIFT TASKS  ·  paid the moment you finish one")
@@ -822,6 +862,8 @@ local function rebuildShop()
 			row(name, "Reward for finishing a collection", "SET", GOOD, false, function() end)
 		elseif cost == -6 then
 			row(name, "Wake up from the last floor, level B5", "ENDING", PINK, false, function() end)
+		elseif cost == -7 then
+			row(name, "Finish staff training", "TRAINING", GOOD, false, function() end)
 		else
 			row(name, if limited then string.format("%s  ·  %d Mall Tokens", limited, cost) else string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
 				net:FireServer("Buy", id)
@@ -1908,9 +1950,15 @@ local function refresh()
 	local tonight = attr(state, "Modifier")
 	local level = attr(state, "Depth")
 	local lines: { string } = {}
+	-- Out of a dream the line also counts down to the next pay packet.
+	local payAt = if Config.PAYDAY.enabled and phase ~= "Dream" then attr(player, "PayAt") else nil
+	local payLine: string? = if type(payAt) == "number" and payAt > 0 then "PAY IN " .. clock(payAt - workspace:GetServerTimeNow()) else nil
 	if type(level) == "number" and level > 0 then
 		local bonus = math.floor(level * Config.DEPTH.rewardPerLevel * 100 + 0.5)
-		table.insert(lines, string.format("%s%s  +%d%% TOKENS", if phase == "Dream" then "" else "NEXT: ", Config.levelName(level), bonus))
+		table.insert(lines, string.format("%s%s  +%d%%%s", if phase == "Dream" then "" else "NEXT: ", Config.levelName(level), bonus, if payLine then "" else " TOKENS"))
+	end
+	if payLine then
+		table.insert(lines, payLine)
 	end
 	if phase == "Dream" and type(tonight) == "string" and tonight ~= "" then
 		table.insert(lines, "TONIGHT: " .. string.upper(tonight))
@@ -2061,6 +2109,58 @@ local function showThumbButtons()
 	touchRun.Visible = show
 	-- Calling out needs someone to hear it.
 	touchCall.Visible = show and Config.CALL.enabled and attr(player, "Status") == "Active" and #Players:GetPlayers() > 1
+end
+-- Staff training: the step still to do, pinned above the messages inside a dream.
+local showTraining: () -> ()
+do
+	local chip = Instance.new("Frame")
+	chip.Name = "Training"
+	chip.LayoutOrder = -1
+	chip.Size = UDim2.new(1, 0, 0, 0)
+	chip.AutomaticSize = Enum.AutomaticSize.Y
+	chip.BackgroundTransparency = 1
+	chip.Visible = false
+	chip.Parent = toasts
+	local label = Instance.new("TextLabel")
+	label.Name = "Step"
+	label.Text = ""
+	label.Size = UDim2.new(1, 0, 0, 0)
+	label.AutomaticSize = Enum.AutomaticSize.Y
+	label.BackgroundColor3 = BG
+	label.BackgroundTransparency = 0.3
+	label.BorderSizePixel = 0
+	label.TextSize = 14
+	label.TextColor3 = GOLD
+	label.Font = Enum.Font.GothamMedium
+	label.TextWrapped = true
+	round(label, 6)
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 6)
+	pad.PaddingBottom = UDim.new(0, 6)
+	pad.PaddingLeft = UDim.new(0, 12)
+	pad.PaddingRight = UDim.new(0, 12)
+	pad.Parent = label
+	label.Parent = chip
+	showTraining = function()
+		local todo: Config.TrainingStep? = nil
+		local done = 0
+		if Config.TRAINING.enabled and attr(player, "Status") == "Active" and attr(state, "Phase") == "Dream" then
+			local raw = attr(player, "Training")
+			local have = if type(raw) == "string" then string.split(raw, ",") else {}
+			for _, step in Config.TRAINING.steps do
+				if table.find(have, step.id) then
+					done += 1
+				elseif not todo then
+					todo = step
+				end
+			end
+		end
+		chip.Visible = todo ~= nil
+		if todo then
+			local how = if thumbButtons then todo.touch else todo.key
+			label.Text = string.format("TRAINING %d/%d  ·  %s%s  ·  +%d", done + 1, #Config.TRAINING.steps, todo.text, if how then " (" .. how .. ")" else "", todo.tokens)
+		end
+	end
 end
 local function onTouchScreen(): boolean
 	if preview then
@@ -2280,7 +2380,7 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()
@@ -2527,6 +2627,7 @@ do
 			refresh()
 			rescale()
 			showThumbButtons()
+			showTraining()
 			showScareButton()
 			showInviteButton()
 			if receipt.Visible and attr(player, "Status") == "Active" then

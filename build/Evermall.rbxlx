@@ -470,6 +470,7 @@ Config.Titles = {
 	{ id = "title_opening", name = "Opening Night Legend", cost = -3, need = 0 },
 	{ id = "title_clerk", name = "Lost & Found Clerk", cost = -5, need = 0 },
 	{ id = "title_lastfloor", name = "Went All The Way Down", cost = -6, need = 0 }, -- the ending
+	{ id = "title_trained", name = "Passed Orientation", cost = -7, need = 0 }, -- staff training
 	{ id = "title_week_latenight", name = "Late Night Shopper", cost = 500, need = 0, week = 4 },
 }
 
@@ -829,6 +830,41 @@ end
 function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
+
+-- Staff training: a new shopper's first goals, each paid once, ever. The step
+-- still to do shows under the clock inside a dream. `key` and `touch` are how
+-- to do it with a keyboard and on a touch screen, where the two differ.
+export type TrainingStep = { id: string, text: string, key: string?, touch: string?, done: string, tokens: number }
+local trainingSteps: { TrainingStep } = {
+	{ id = "light", text = "Switch your flashlight on", key = "F", touch = "the LIGHT button", done = "flashlight", tokens = 10 },
+	{ id = "run", text = "Run for a moment", key = "hold Shift", touch = "the RUN button", done = "running", tokens = 10 },
+	{ id = "hide", text = "Step into a photo booth to hide", done = "hiding", tokens = 15 },
+	{ id = "stamp", text = "Earn a loyalty stamp with your team", done = "first stamp", tokens = 15 },
+	{ id = "escape", text = "Wake up: leave by the exit once it opens", done = "waking up", tokens = 50 },
+}
+Config.TRAINING = {
+	enabled = true,
+	steps = trainingSteps,
+	bonus = 100, -- Mall Tokens for finishing all of them
+	title = "title_trained",
+}
+
+-- Payday: Mall Tokens for time spent in the game today, paid as the minutes
+-- pass (the clock keeps running in the lot and in a dream, and carries over if
+-- the player leaves and comes back the same UTC day). The 10-minute packet is
+-- the big early one on purpose: Roblox counts a paying player towards Creator
+-- Rewards only after ten minutes of play that day.
+export type PayPacket = { minutes: number, tokens: number, revives: number }
+local payPackets: { PayPacket } = {
+	{ minutes = 5, tokens = 15, revives = 0 },
+	{ minutes = 10, tokens = 50, revives = 0 },
+	{ minutes = 20, tokens = 50, revives = 0 },
+	{ minutes = 30, tokens = 75, revives = 1 },
+}
+Config.PAYDAY = {
+	enabled = true,
+	packets = payPackets,
+}
 
 return Config
 ]]></ProtectedString>
@@ -1554,6 +1590,10 @@ export type Profile = {
 	starter: boolean, -- bought the Welcome Pack
 	noScares: boolean, -- true once the player has switched scares from teammates off
 	funnel: number, -- highest onboarding step already reported
+	trained: { [string]: boolean }, -- staff training steps done (see Config.TRAINING)
+	payDay: number, -- the UTC day the two below belong to
+	paySeconds: number, -- time in the game that day
+	payClaimed: number, -- pay packets handed over that day
 	taskDay: number,
 	taskProgress: { [string]: number },
 	taskClaimed: { [string]: boolean },
@@ -1636,6 +1676,10 @@ local function defaultProfile(): Profile
 		starter = false,
 		noScares = false,
 		funnel = 0,
+		trained = {},
+		payDay = 0,
+		paySeconds = 0,
+		payClaimed = 0,
 		taskDay = 0,
 		taskProgress = {},
 		taskClaimed = {},
@@ -1661,7 +1705,7 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes" } do
+	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes", "payDay", "paySeconds", "payClaimed" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
@@ -1703,6 +1747,13 @@ local function sanitize(raw: any): Profile
 					end
 				end
 				p.collected[id] = kept
+			end
+		end
+	end
+	if type(raw.trained) == "table" then
+		for id, done in raw.trained do
+			if type(id) == "string" and done == true then
+				p.trained[id] = true
 			end
 		end
 	end
@@ -1801,6 +1852,81 @@ function Data.collect(player: Player, id: string, entry: string): string?
 		end
 	end
 	return nil
+end
+
+-- Staff training: tick a step off. Returns the step when it was still to do
+-- (the caller pays it), and whether that was the last one.
+function Data.train(player: Player, id: string): (Config.TrainingStep?, boolean)
+	local profile = profiles[player]
+	if not profile or not Config.TRAINING.enabled or profile.trained[id] then
+		return nil, false
+	end
+	local found: Config.TrainingStep? = nil
+	local left = 0
+	for _, step in Config.TRAINING.steps do
+		if step.id == id then
+			found = step
+		elseif not profile.trained[step.id] then
+			left += 1
+		end
+	end
+	if not found then
+		return nil, false
+	end
+	profile.trained[id] = true
+	if left == 0 then
+		profile.owned[Config.TRAINING.title] = true
+	end
+	Data.sync(player)
+	return found, left == 0
+end
+
+-- Payday. Time in the game is banked into today's total whenever it is looked
+-- at; `clockedIn` is when that last happened for each player.
+local clockedIn: { [Player]: number } = {}
+-- Returns the next pay packet, if there is one left today, and whether the day turned.
+local function bankPay(player: Player, profile: Profile): (Config.PayPacket?, boolean)
+	if not Config.PAYDAY.enabled then
+		return nil, false
+	end
+	local now = os.clock()
+	local today = math.floor(os.time() / 86400)
+	local turned = profile.payDay ~= today
+	if turned then
+		profile.payDay = today
+		profile.paySeconds = 0
+		profile.payClaimed = 0
+	else
+		profile.paySeconds += math.max(0, now - (clockedIn[player] or now))
+	end
+	clockedIn[player] = now
+	return Config.PAYDAY.packets[profile.payClaimed + 1], turned
+end
+-- Called every couple of seconds for every player. Hands over a pay packet once
+-- its minutes are up and returns the line to show.
+function Data.payday(player: Player): string?
+	local profile = profiles[player]
+	if not profile then
+		return nil
+	end
+	local packet, turned = bankPay(player, profile)
+	if not packet or profile.paySeconds < packet.minutes * 60 then
+		if turned then
+			Data.sync(player)
+		end
+		return nil
+	end
+	profile.payClaimed += 1
+	profile.revives += packet.revives
+	local got = Data.reward(player, packet.tokens, Enum.AnalyticsEconomyTransactionType.TimedReward.Name)
+	local after = Config.PAYDAY.packets[profile.payClaimed + 1]
+	return string.format(
+		"Payday: %d minutes on the clock today. +%d Mall Tokens%s. %s",
+		packet.minutes,
+		got,
+		if packet.revives > 0 then " and a Wake-Up Token" else "",
+		if after then string.format("Next pay packet at %d minutes.", after.minutes) else "That is all of today's pay."
+	)
 end
 
 -- The job in use, or the plain one while jobs are switched off.
@@ -1943,6 +2069,23 @@ function Data.sync(player: Player)
 	player:SetAttribute("Trail", profile.trail)
 	player:SetAttribute("Job", profile.job)
 	player:SetAttribute("Endings", profile.endings)
+	-- Staff training: the steps done, in order, joined by ",".
+	local trained: { string } = {}
+	for _, step in Config.TRAINING.steps do
+		if profile.trained[step.id] then
+			table.insert(trained, step.id)
+		end
+	end
+	player:SetAttribute("Training", table.concat(trained, ","))
+	-- Payday: packets handed over today, and the server time the next one is due
+	-- (0 when there is none). Rewritten only when it moves, to keep it quiet.
+	local packet = bankPay(player, profile)
+	player:SetAttribute("PayClaimed", profile.payClaimed)
+	local payAt = if packet then workspace:GetServerTimeNow() + packet.minutes * 60 - profile.paySeconds else 0
+	local shown = player:GetAttribute("PayAt")
+	if type(shown) ~= "number" or math.abs(shown - payAt) > 0.5 then
+		player:SetAttribute("PayAt", payAt)
+	end
 	-- Collections as "id=entry|entry;id=entry", in each set's own order.
 	local sets: { string } = {}
 	for _, collection in Config.Collections do
@@ -1995,6 +2138,7 @@ function Data.save(player: Player): boolean
 	if not profile or not ds or not loadedFromStore[player] then
 		return false
 	end
+	bankPay(player, profile)
 	local ok, err = pcall(function()
 		ds:SetAsync("u_" .. tostring(player.UserId), profile)
 	end)
@@ -2380,6 +2524,7 @@ function Data.unload(player: Player)
 	loadedFromStore[player] = nil
 	passCache[player] = nil
 	groupMember[player] = nil
+	clockedIn[player] = nil
 end
 
 -- Spend Mall Tokens on a cosmetic. Returns a message to show the player.
@@ -2421,6 +2566,8 @@ function Data.buyCosmetic(player: Player, id: string): string
 		return "That one is the reward for finishing a collection."
 	elseif cost == -6 then
 		return "That one is for waking up from the last floor."
+	elseif cost == -7 then
+		return "That one is for finishing staff training."
 	elseif profile.tokens < cost then
 		return "Not enough Mall Tokens."
 	end
@@ -3613,6 +3760,36 @@ local function pay(player: Player, base: number, label: string): number
 	return got
 end
 
+-- Staff training: pay a step the first time the player does it.
+local function train(player: Player, id: string)
+	local step, finished = Data.train(player, id)
+	if not step then
+		return
+	end
+	local got = pay(player, step.tokens, "STAFF TRAINING")
+	toast(player, string.format("Staff training: %s, done. +%d Mall Tokens.", step.done, got), "good")
+	if finished then
+		local bonus = pay(player, Config.TRAINING.bonus, "STAFF TRAINING")
+		toast(player, string.format("Staff training complete. +%d Mall Tokens and the %s title.", bonus, Config.cosmeticName(Config.TRAINING.title)), "good")
+	end
+end
+
+-- Payday: looked at every couple of seconds from the loops below, in the lot
+-- and in a dream alike.
+local payLooked = 0
+local function payday()
+	if not Config.PAYDAY.enabled or os.clock() - payLooked < 2 then
+		return
+	end
+	payLooked = os.clock()
+	for _, player in Players:GetPlayers() do
+		local line = Data.payday(player)
+		if line then
+			toast(player, line, "good")
+		end
+	end
+end
+
 -- Hand the receipt over when the dream ends for this player. `member` is what
 -- a Lifetime Member would have been paid, sent only to players who could buy
 -- the pass and have not.
@@ -3758,6 +3935,7 @@ local function escape(player: Player, r: Round)
 		Data.badge(player, "Basement")
 	end
 	local got = pay(player, Config.REWARD.escape * r.rewardScale, "WOKE UP")
+	train(player, "escape")
 	-- The ending: waking up from the last floor.
 	local finished = Config.ENDING.enabled and r.depth >= Config.DEPTH.max
 	if finished then
@@ -4012,6 +4190,7 @@ local function awardStamp(r: Round, kind: string, text: string)
 	for player, value in status do
 		if value == "Active" then
 			pay(player, Config.REWARD.stamp * r.rewardScale, "LOYALTY STAMP")
+			train(player, "stamp")
 			Data.funnel(player, 3, "First stamp")
 			progressTask(player, "stamps")
 		end
@@ -4733,6 +4912,7 @@ local function startRound(): Round
 			end
 			booth.occupant = player
 			r.hiding[player] = booth
+			train(player, "hide")
 			booth.prompt.ActionText = "Step out"
 			setFlash(player, false)
 			character:PivotTo(booth.inside)
@@ -5082,6 +5262,7 @@ end
 -- Returns the reason the round ended, or nil while it is still going.
 local function update(r: Round, dt: number): string?
 	local now = workspace:GetServerTimeNow()
+	payday()
 	state:SetAttribute("ManagerPos", r.managers[1].position())
 	local second = r.managers[2]
 	-- The Assistant Night Manager, when a player is working the shift.
@@ -5124,6 +5305,7 @@ local function update(r: Round, dt: number): string?
 			local wind = if Data.job(player) == "job_runner" then Config.JOB.stamina else 1
 			level = math.max(0, level - dt / (Config.SPRINT.seconds * wind))
 			ranAt[player] = now
+			train(player, "run")
 			if level <= 0 then
 				winded[player] = true
 			end
@@ -5705,6 +5887,9 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 			return
 		end
 		setFlash(player, turnOn)
+		if turnOn and status[player] == "Active" then
+			train(player, "light")
+		end
 	elseif kind == "Revive" then
 		useRevive(player)
 	elseif kind == "ReviveTokens" then
@@ -5810,6 +5995,7 @@ while true do
 	while workspace:GetServerTimeNow() < opensAt and not skipIntermission do
 		state:SetAttribute("Depth", nextDepth())
 		lobby.status.Text = string.format("%sDOORS OPEN IN %d", if nextDepth() > 0 then Config.levelName(nextDepth()) .. " · " else "", math.max(0, math.ceil(opensAt - workspace:GetServerTimeNow())))
+		payday()
 		task.wait(0.5)
 	end
 
@@ -8159,6 +8345,46 @@ local function rebuildShop()
 		end
 	end
 
+	-- Staff training, until every step is done.
+	if Config.TRAINING.enabled then
+		local raw = attr(player, "Training")
+		local have = if type(raw) == "string" then string.split(raw, ",") else {}
+		local left = 0
+		for _, step in Config.TRAINING.steps do
+			if not table.find(have, step.id) then
+				left += 1
+			end
+		end
+		if left > 0 then
+			heading(string.format("STAFF TRAINING  ·  do all %d inside the mall for %d Mall Tokens and a title", #Config.TRAINING.steps, Config.TRAINING.bonus))
+			for _, step in Config.TRAINING.steps do
+				local done = table.find(have, step.id) ~= nil
+				row(step.text, string.format("%d Mall Tokens", step.tokens), if done then "DONE" else "TO DO", if done then GOOD else DIM, false, function() end)
+			end
+		end
+	end
+
+	-- Payday: the next pay packet for time in the game today.
+	if Config.PAYDAY.enabled then
+		local claimed = attr(player, "PayClaimed")
+		local paid: number = if type(claimed) == "number" then claimed else 0
+		local packets = Config.PAYDAY.packets
+		local due = packets[paid + 1]
+		heading("PAYDAY  ·  paid for your time in the game today, in the lot or in a dream")
+		if due then
+			row(
+				string.format("Pay packet %d of %d", paid + 1, #packets),
+				string.format("At %d minutes today: %d Mall Tokens%s", due.minutes, due.tokens, if due.revives > 0 then " and a Wake-Up Token" else ""),
+				"ON THE CLOCK",
+				DIM,
+				false,
+				function() end
+			)
+		else
+			row("Pay packets", "Today's pay is all collected. Back on the clock tomorrow.", "PAID", GOOD, false, function() end)
+		end
+	end
+
 	local tasks = attr(player, "Tasks")
 	if type(tasks) == "string" and tasks ~= "" then
 		heading("TODAY'S SHIFT TASKS  ·  paid the moment you finish one")
@@ -8275,6 +8501,8 @@ local function rebuildShop()
 			row(name, "Reward for finishing a collection", "SET", GOOD, false, function() end)
 		elseif cost == -6 then
 			row(name, "Wake up from the last floor, level B5", "ENDING", PINK, false, function() end)
+		elseif cost == -7 then
+			row(name, "Finish staff training", "TRAINING", GOOD, false, function() end)
 		else
 			row(name, if limited then string.format("%s  ·  %d Mall Tokens", limited, cost) else string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
 				net:FireServer("Buy", id)
@@ -9361,9 +9589,15 @@ local function refresh()
 	local tonight = attr(state, "Modifier")
 	local level = attr(state, "Depth")
 	local lines: { string } = {}
+	-- Out of a dream the line also counts down to the next pay packet.
+	local payAt = if Config.PAYDAY.enabled and phase ~= "Dream" then attr(player, "PayAt") else nil
+	local payLine: string? = if type(payAt) == "number" and payAt > 0 then "PAY IN " .. clock(payAt - workspace:GetServerTimeNow()) else nil
 	if type(level) == "number" and level > 0 then
 		local bonus = math.floor(level * Config.DEPTH.rewardPerLevel * 100 + 0.5)
-		table.insert(lines, string.format("%s%s  +%d%% TOKENS", if phase == "Dream" then "" else "NEXT: ", Config.levelName(level), bonus))
+		table.insert(lines, string.format("%s%s  +%d%%%s", if phase == "Dream" then "" else "NEXT: ", Config.levelName(level), bonus, if payLine then "" else " TOKENS"))
+	end
+	if payLine then
+		table.insert(lines, payLine)
 	end
 	if phase == "Dream" and type(tonight) == "string" and tonight ~= "" then
 		table.insert(lines, "TONIGHT: " .. string.upper(tonight))
@@ -9514,6 +9748,58 @@ local function showThumbButtons()
 	touchRun.Visible = show
 	-- Calling out needs someone to hear it.
 	touchCall.Visible = show and Config.CALL.enabled and attr(player, "Status") == "Active" and #Players:GetPlayers() > 1
+end
+-- Staff training: the step still to do, pinned above the messages inside a dream.
+local showTraining: () -> ()
+do
+	local chip = Instance.new("Frame")
+	chip.Name = "Training"
+	chip.LayoutOrder = -1
+	chip.Size = UDim2.new(1, 0, 0, 0)
+	chip.AutomaticSize = Enum.AutomaticSize.Y
+	chip.BackgroundTransparency = 1
+	chip.Visible = false
+	chip.Parent = toasts
+	local label = Instance.new("TextLabel")
+	label.Name = "Step"
+	label.Text = ""
+	label.Size = UDim2.new(1, 0, 0, 0)
+	label.AutomaticSize = Enum.AutomaticSize.Y
+	label.BackgroundColor3 = BG
+	label.BackgroundTransparency = 0.3
+	label.BorderSizePixel = 0
+	label.TextSize = 14
+	label.TextColor3 = GOLD
+	label.Font = Enum.Font.GothamMedium
+	label.TextWrapped = true
+	round(label, 6)
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 6)
+	pad.PaddingBottom = UDim.new(0, 6)
+	pad.PaddingLeft = UDim.new(0, 12)
+	pad.PaddingRight = UDim.new(0, 12)
+	pad.Parent = label
+	label.Parent = chip
+	showTraining = function()
+		local todo: Config.TrainingStep? = nil
+		local done = 0
+		if Config.TRAINING.enabled and attr(player, "Status") == "Active" and attr(state, "Phase") == "Dream" then
+			local raw = attr(player, "Training")
+			local have = if type(raw) == "string" then string.split(raw, ",") else {}
+			for _, step in Config.TRAINING.steps do
+				if table.find(have, step.id) then
+					done += 1
+				elseif not todo then
+					todo = step
+				end
+			end
+		end
+		chip.Visible = todo ~= nil
+		if todo then
+			local how = if thumbButtons then todo.touch else todo.key
+			label.Text = string.format("TRAINING %d/%d  ·  %s%s  ·  +%d", done + 1, #Config.TRAINING.steps, todo.text, if how then " (" .. how .. ")" else "", todo.tokens)
+		end
+	end
 end
 local function onTouchScreen(): boolean
 	if preview then
@@ -9733,7 +10019,7 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()
@@ -9980,6 +10266,7 @@ do
 			refresh()
 			rescale()
 			showThumbButtons()
+			showTraining()
 			showScareButton()
 			showInviteButton()
 			if receipt.Visible and attr(player, "Status") == "Active" then

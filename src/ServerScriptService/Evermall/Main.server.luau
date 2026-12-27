@@ -508,6 +508,36 @@ local function pay(player: Player, base: number, label: string): number
 	return got
 end
 
+-- Staff training: pay a step the first time the player does it.
+local function train(player: Player, id: string)
+	local step, finished = Data.train(player, id)
+	if not step then
+		return
+	end
+	local got = pay(player, step.tokens, "STAFF TRAINING")
+	toast(player, string.format("Staff training: %s, done. +%d Mall Tokens.", step.done, got), "good")
+	if finished then
+		local bonus = pay(player, Config.TRAINING.bonus, "STAFF TRAINING")
+		toast(player, string.format("Staff training complete. +%d Mall Tokens and the %s title.", bonus, Config.cosmeticName(Config.TRAINING.title)), "good")
+	end
+end
+
+-- Payday: looked at every couple of seconds from the loops below, in the lot
+-- and in a dream alike.
+local payLooked = 0
+local function payday()
+	if not Config.PAYDAY.enabled or os.clock() - payLooked < 2 then
+		return
+	end
+	payLooked = os.clock()
+	for _, player in Players:GetPlayers() do
+		local line = Data.payday(player)
+		if line then
+			toast(player, line, "good")
+		end
+	end
+end
+
 -- Hand the receipt over when the dream ends for this player. `member` is what
 -- a Lifetime Member would have been paid, sent only to players who could buy
 -- the pass and have not.
@@ -653,6 +683,7 @@ local function escape(player: Player, r: Round)
 		Data.badge(player, "Basement")
 	end
 	local got = pay(player, Config.REWARD.escape * r.rewardScale, "WOKE UP")
+	train(player, "escape")
 	-- The ending: waking up from the last floor.
 	local finished = Config.ENDING.enabled and r.depth >= Config.DEPTH.max
 	if finished then
@@ -907,6 +938,7 @@ local function awardStamp(r: Round, kind: string, text: string)
 	for player, value in status do
 		if value == "Active" then
 			pay(player, Config.REWARD.stamp * r.rewardScale, "LOYALTY STAMP")
+			train(player, "stamp")
 			Data.funnel(player, 3, "First stamp")
 			progressTask(player, "stamps")
 		end
@@ -1628,6 +1660,7 @@ local function startRound(): Round
 			end
 			booth.occupant = player
 			r.hiding[player] = booth
+			train(player, "hide")
 			booth.prompt.ActionText = "Step out"
 			setFlash(player, false)
 			character:PivotTo(booth.inside)
@@ -1977,6 +2010,7 @@ end
 -- Returns the reason the round ended, or nil while it is still going.
 local function update(r: Round, dt: number): string?
 	local now = workspace:GetServerTimeNow()
+	payday()
 	state:SetAttribute("ManagerPos", r.managers[1].position())
 	local second = r.managers[2]
 	-- The Assistant Night Manager, when a player is working the shift.
@@ -2019,6 +2053,7 @@ local function update(r: Round, dt: number): string?
 			local wind = if Data.job(player) == "job_runner" then Config.JOB.stamina else 1
 			level = math.max(0, level - dt / (Config.SPRINT.seconds * wind))
 			ranAt[player] = now
+			train(player, "run")
 			if level <= 0 then
 				winded[player] = true
 			end
@@ -2600,6 +2635,9 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 			return
 		end
 		setFlash(player, turnOn)
+		if turnOn and status[player] == "Active" then
+			train(player, "light")
+		end
 	elseif kind == "Revive" then
 		useRevive(player)
 	elseif kind == "ReviveTokens" then
@@ -2705,6 +2743,7 @@ while true do
 	while workspace:GetServerTimeNow() < opensAt and not skipIntermission do
 		state:SetAttribute("Depth", nextDepth())
 		lobby.status.Text = string.format("%sDOORS OPEN IN %d", if nextDepth() > 0 then Config.levelName(nextDepth()) .. " · " else "", math.max(0, math.ceil(opensAt - workspace:GetServerTimeNow())))
+		payday()
 		task.wait(0.5)
 	end
 

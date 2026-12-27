@@ -587,6 +587,9 @@ Config.SEASON.enabled = false
 -- changes which special is drawn): both are switched on and tested near the end.
 Config.COLLECTIONS_ENABLED = false
 Config.WEEKLY.enabled = false
+-- Staff training and payday pay tokens too: switched on and tested at the very end.
+Config.TRAINING.enabled = false
+Config.PAYDAY.enabled = false
 Config.Badges.FirstEscape = 777
 Config.Badges.Rescuer = 778
 local alice, respawnAlice = addBot("Alice")
@@ -2661,6 +2664,120 @@ do
 	click("Shop/Items/Lookout/Action")
 	Mock.advance(0.2)
 	expect(alice:GetAttribute("Job") == "job_lookout" and ui("Shop/Items/Lookout/Action").Text == "ON THE JOB" and ui("Shop/Items/Runner/Action").Text == "TAKE JOB", "taking a job in the lot switches to it")
+end
+
+-- Payday in the lot, then staff training in one more dream.
+do
+	local Data = require(evermall.Data)
+	local packets = Config.PAYDAY.packets
+	local profile = Data.get(alice)
+	local function near(a, b)
+		return type(a) == "number" and math.abs(a - b) < 15
+	end
+	-- The lot opens again once the results have been shown.
+	waitFor(60, function()
+		return state:GetAttribute("Phase") == "Intermission"
+	end)
+	Config.PAYDAY.enabled = true
+	Mock.advance(3)
+	local first = packets[1]
+	expect(alice:GetAttribute("PayClaimed") == 0 and near(alice:GetAttribute("PayAt"), workspace:GetServerTimeNow() + first.minutes * 60), "payday: the clock starts and the first packet is due in " .. first.minutes .. " minutes: " .. tostring(alice:GetAttribute("PayAt")))
+	expect(string.match(ui("Top/Tonight").Text, "^PAY IN %d:%d%d$") ~= nil, "in the lot the HUD counts down to it: '" .. ui("Top/Tonight").Text .. "'")
+	click("Side/Wallet/ShopButton")
+	Mock.advance(0.2)
+	if not ui("Shop").Visible then
+		click("Side/Wallet/ShopButton")
+		Mock.advance(0.2)
+	end
+	local payRow = ui("Shop/Items/Pay packet 1 of " .. #packets .. "/Detail")
+	expect(payRow ~= nil and string.find(payRow.Text, string.format("At %d minutes today: %d Mall Tokens", first.minutes, first.tokens), 1, true) ~= nil, "the shop names the next pay packet")
+	-- Almost five minutes on the clock: the packet lands by itself.
+	profile.paySeconds = first.minutes * 60 - 3
+	local wallet = alice:GetAttribute("Tokens")
+	mark = #Mock.sent
+	Mock.advance(8)
+	expect(alice:GetAttribute("Tokens") == wallet + Data.quote(alice, first.tokens) and alice:GetAttribute("PayClaimed") == 1, "the first pay packet pays itself once its minutes are up: " .. tostring(alice:GetAttribute("Tokens") - wallet))
+	expect(toasted(string.format("Payday: %d minutes on the clock today", first.minutes), mark) and toasted(string.format("Next pay packet at %d minutes", packets[2].minutes), mark), "and says so, with when the next one is")
+	expect(near(alice:GetAttribute("PayAt"), workspace:GetServerTimeNow() + (packets[2].minutes - first.minutes) * 60), "the countdown moves on to the second packet")
+	wallet = alice:GetAttribute("Tokens")
+	Mock.advance(6)
+	expect(alice:GetAttribute("Tokens") == wallet, "a packet is paid once")
+	-- The last one of the day comes with a Wake-Up Token, and then the clock is quiet.
+	local last = packets[#packets]
+	profile.payClaimed = #packets - 1
+	profile.paySeconds = last.minutes * 60 - 1
+	local revives = alice:GetAttribute("Revives")
+	mark = #Mock.sent
+	Mock.advance(5)
+	expect(alice:GetAttribute("Tokens") == wallet + Data.quote(alice, last.tokens) and alice:GetAttribute("Revives") == revives + last.revives and last.revives > 0, "the last pay packet of the day adds a Wake-Up Token")
+	expect(alice:GetAttribute("PayClaimed") == #packets and alice:GetAttribute("PayAt") == 0 and toasted("That is all of today's pay", mark), "after it there is nothing left to count down to")
+	Mock.advance(0.5)
+	expect(string.find(ui("Top/Tonight").Text, "PAY IN", 1, true) == nil and ui("Shop/Items/Pay packets/Action").Text == "PAID", "the HUD and the shop both say the day's pay is collected")
+	-- A new day starts the clock again.
+	profile.payDay -= 1
+	Mock.advance(3)
+	expect(alice:GetAttribute("PayClaimed") == 0 and profile.paySeconds < 5 and near(alice:GetAttribute("PayAt"), workspace:GetServerTimeNow() + first.minutes * 60), "the next day the pay packets start over")
+	Config.PAYDAY.enabled = false
+
+	-- Staff training.
+	Config.TRAINING.enabled = true
+	local steps = Config.TRAINING.steps
+	send(alice, "Flash")
+	expect(alice:GetAttribute("Training") == "", "training: nothing counts out in the lot")
+	if alice:GetAttribute("FlashOn") == true then
+		send(alice, "Flash")
+	end
+	click("Side/Wallet/ShopButton")
+	Mock.advance(0.2)
+	if not ui("Shop").Visible then
+		click("Side/Wallet/ShopButton")
+		Mock.advance(0.2)
+	end
+	expect(ui("Shop/Items/" .. steps[1].text .. "/Action").Text == "TO DO" and ui("Shop/Items/Passed Orientation/Action").Text == "TRAINING", "the shop lists the steps to do and the title they earn")
+	send(bob, "Debug", "skip")
+	waitFor(60, function()
+		return state:GetAttribute("Phase") == "Dream" and status(alice) == "Active"
+	end)
+	Mock.advance(1.5)
+	expect(status(alice) == "Active", "one more dream for the training: " .. tostring(status(alice)))
+	local function chip()
+		Mock.advance(0.3)
+		return if ui("Toasts/Training").Visible then ui("Toasts/Training/Step").Text else ""
+	end
+	expect(chip() == string.format("TRAINING 1/%d  ·  %s (%s)  ·  +%d", #steps, steps[1].text, tostring(steps[1].key), steps[1].tokens), "inside the mall the first step is pinned above the messages: '" .. chip() .. "'")
+	alice:SetAttribute("Hidden", false) -- a hidden shopper cannot use the flashlight
+	wallet = alice:GetAttribute("Tokens")
+	mark = #Mock.sent
+	send(alice, "Flash")
+	expect(alice:GetAttribute("Training") == "light" and alice:GetAttribute("Tokens") == wallet + Data.quote(alice, steps[1].tokens) and toasted("Staff training: flashlight, done", mark), "switching the flashlight on is the first step, and it pays: " .. tostring(alice:GetAttribute("Training")))
+	send(alice, "Flash")
+	send(alice, "Flash")
+	expect(alice:GetAttribute("Tokens") == wallet + Data.quote(alice, steps[1].tokens), "a step pays once")
+	expect(string.find(chip(), "TRAINING 2/" .. #steps .. "  ·  " .. steps[2].text, 1, true) ~= nil, "the pinned line moves on to the next step: '" .. chip() .. "'")
+	send(alice, "Sprint", true)
+	Mock.advance(0.6)
+	send(alice, "Sprint", false)
+	expect(alice:GetAttribute("Training") == "light,run", "running is the second: " .. tostring(alice:GetAttribute("Training")))
+	local curtain = named("BoothCurtain")[1]
+	use(alice, curtain)
+	expect(alice:GetAttribute("Training") == "light,run,hide" and alice:GetAttribute("Hidden") == true, "hiding in a photo booth is the third: " .. tostring(alice:GetAttribute("Training")))
+	Mock.advance(0.3)
+	use(alice, curtain)
+	alice:SetAttribute("Hidden", true) -- out of the booth, and left alone for the rest
+	for _ = 1, 3 do
+		send(alice, "Debug", "stamp")
+		alice:SetAttribute("Hidden", true)
+	end
+	expect(alice:GetAttribute("Training") == "light,run,hide,stamp", "a loyalty stamp is the fourth: " .. tostring(alice:GetAttribute("Training")))
+	expect(string.find(alice:GetAttribute("Owned"), '"title_trained":true', 1, true) == nil, "no title before the last step")
+	mark = #Mock.sent
+	place(alice, cellCenter("4,7"))
+	named("ExitLight")[1].Touched:Fire(rootOf(alice))
+	expect(status(alice) == "Escaped" and alice:GetAttribute("Training") == "light,run,hide,stamp,escape", "waking up is the last: " .. tostring(alice:GetAttribute("Training")))
+	expect(string.find(alice:GetAttribute("Owned"), '"title_trained":true', 1, true) ~= nil and toasted("Staff training complete", mark), "finishing training earns the title")
+	local slip = slips.of(alice, mark)
+	expect(slip ~= nil and slips.line(slip, "STAFF TRAINING").count == #steps + 1 and slips.line(slip, "STAFF TRAINING").tokens >= Config.TRAINING.bonus + 100, "the receipt lists the training pay, bonus included")
+	expect(chip() == "", "and the pinned line is gone")
 end
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))
