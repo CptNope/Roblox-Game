@@ -198,6 +198,18 @@ Config.LEADERBOARD_STORE = "Evermall_Escapes_v1"
 Config.LEADERBOARD_REFRESH = 90
 Config.REVIVE_TOKEN_COST = 150 -- Mall Tokens for one wake-up token
 
+-- Calling out. Q (or the CALL thumb button) puts an OVER HERE marker over the
+-- caller that teammates can see through walls, and tells them who called.
+-- Shouting in a mall at night has a price: a Night Manager within earshot
+-- comes to look. It only shows when someone else is in the dream to hear it.
+Config.CALL = {
+	enabled = true,
+	cooldown = 8, -- seconds between calls from one player
+	seconds = 6, -- how long the marker stays up
+	reach = 600, -- studs from which teammates can see the marker
+	hearing = 50, -- a Night Manager this close comes to look; 0 = he never does
+}
+
 -- The receipt. When a dream ends for a player (they wake up, or the mall
 -- closes) a till receipt lists what the dream paid them, line by line. Anyone
 -- who does not own the Lifetime Member pass also sees what a member would have

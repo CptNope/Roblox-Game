@@ -117,6 +117,10 @@ do
 		expect(inside(r.light, w, h) and inside(r.run, w, h), label .. ": thumb buttons are on the screen")
 		clear(label, "LIGHT", r.light, "RUN", r.run)
 		clear(label, "RUN", r.run, "jump", r.jump)
+		expect(r.call ~= nil and r.call.w >= 60 and inside(r.call, w, h) and inside(r.power, w, h), label .. ": the call button is thumb sized and on the screen, and so are the bars it moved")
+		clear(label, "CALL", r.call, "LIGHT", r.light)
+		clear(label, "the power panel", r.power, "CALL", r.call)
+		clear(label, "Lost & Found", r.lost, "CALL", r.call)
 		clear(label, "the clock", r.top, "Roblox's menu buttons", r.roblox)
 		clear(label, "the power panel", r.power, "LIGHT", r.light)
 		clear(label, "Lost & Found", r.lost, "LIGHT", r.light)
@@ -124,6 +128,7 @@ do
 		-- Folded or unfolded, the card never covers a control.
 		for _, column in { r.side, r.sideOpen } do
 			clear(label, "the loyalty card", column, "LIGHT", r.light)
+			clear(label, "the loyalty card", column, "CALL", r.call)
 			clear(label, "the loyalty card", column, "RUN", r.run)
 			clear(label, "the loyalty card", column, "jump", r.jump)
 		end
@@ -138,6 +143,10 @@ do
 		common(label, w, h, r)
 		clear(label, "the loyalty card", r.side, "LIGHT", r.light)
 		clear(label, "the loyalty card", r.side, "jump", r.jump)
+		expect(r.call ~= nil and inside(r.call, w, h), label .. ": has the call button")
+		clear(label, "CALL", r.call, "LIGHT", r.light)
+		clear(label, "the power panel", r.power, "CALL", r.call)
+		clear(label, "Lost & Found", r.lost, "CALL", r.call)
 		clear(label, "RUN", r.run, "jump", r.jump)
 		clear(label, "the power panel", r.power, "LIGHT", r.light)
 		clear(label, "Lost & Found", r.lost, "LIGHT", r.light)
@@ -844,6 +853,9 @@ do
 	expect(#tags:GetTagged("Dust") > 0 and dustOn() == 0, "and the dust is switched off")
 	expect(ui("Power/FlashButton").Visible == false and ui("Power/RunButton").Visible == false, "and hides the small keyboard-labelled ones")
 	expect(ui("TouchRun").Position.X.Offset + ui("TouchRun").Size.X.Offset <= 844 - 95, "the run button sits left of Roblox's jump button")
+	-- Looked at only: pressing it here would shift the timing of everything this dream still has to do.
+	expect(ui("TouchCall").Visible == true and ui("TouchCall").Position.X.Offset + ui("TouchCall").Size.X.Offset <= ui("TouchLight").Position.X.Offset, "with a teammate in the dream there is a CALL button, left of the light")
+	expect(ui("Power").Position.X.Offset + ui("Power").Size.X.Offset <= ui("TouchCall").Position.X.Offset, "and the bars sit clear of it")
 	expect(ui("Side/Wallet/ShopButton").Text == "SHOP" and ui("Side/Wallet/MapButton").Text == "MAP", "button labels drop their keyboard hints")
 	local folded = ui("Side/Card").Size.Y.Offset
 	expect(folded < fullCard and ui("Side/Card/List").Visible == false and ui("Side/Card/Bonus").Visible == false, "the loyalty card starts folded to its three stamps")
@@ -1185,6 +1197,45 @@ function slips.line(slip, label)
 		end
 	end
 	return { count = 0, tokens = 0 }
+end
+do
+	-- Calling out, by the exit where the Night Manager cannot reach (his hearing is tested at the very end).
+	local hearing, seconds = Config.CALL.hearing, Config.CALL.seconds
+	Config.CALL.hearing = 0
+	Config.CALL.seconds = 1
+	local head = alice.Character:FindFirstChild("Head")
+	local before = #Mock.sent
+	game:GetService("UserInputService").InputBegan:Fire({ KeyCode = Enum.KeyCode.Q }, false)
+	local board = head:FindFirstChild("Callout")
+	expect(board ~= nil and board.AlwaysOnTop == true and string.find(board.CalloutText.Text, "OVER HERE", 1, true) ~= nil and string.find(board.CalloutText.Text, alice.DisplayName, 1, true) ~= nil, "Q puts an OVER HERE marker with the caller's name over their head, visible through walls")
+	local told = { bob = 0, alice = 0 }
+	for i = before + 1, #Mock.sent do
+		local m = Mock.sent[i]
+		if m.args[1] == "Called" then
+			if m.to == bob then
+				told.bob += 1
+			elseif m.to == alice then
+				told.alice += 1
+			end
+		end
+	end
+	expect(told.bob == 1 and told.alice == 0, "the teammate is told who called, the caller is not: " .. told.bob .. " and " .. told.alice)
+	before = #Mock.sent
+	send(alice, "Call")
+	expect(#Mock.sent == before, "a second call inside the cooldown does nothing")
+	Mock.advance(1.3)
+	expect(head:FindFirstChild("Callout") == nil, "the marker comes down by itself")
+	net:FireClient(alice, "Called", "Bob")
+	Mock.advance(0.1)
+	local heard = false
+	for _, t in ui("Toasts"):GetDescendants() do
+		if t:IsA("TextLabel") and string.find(t.Text, "Bob is calling", 1, true) then
+			heard = true
+		end
+	end
+	expect(heard, "being called shows who is calling")
+	Config.CALL.hearing = hearing
+	Config.CALL.seconds = seconds
 end
 slips.mark = #Mock.sent
 exitLight.Touched:Fire(rootOf(alice))
@@ -2160,6 +2211,66 @@ do
 	send(alice, "Pass", "VIP")
 	expect(#Mock.prompts == promptsBefore, "an owned pass is not offered again")
 	Config.Passes.VIP.id = 0
+end
+
+-- Calling out where the Night Manager can hear: he comes to look. Last of all,
+-- in a dream of its own, because it sends him across the mall.
+do
+	waitFor(200, function()
+		return status(alice) == "Active" and #named("NightManager") >= 1
+	end)
+	expect(status(alice) == "Active" and #named("NightManager") >= 1, "one more dream begins: " .. status(alice))
+	local manager = named("NightManager")[1]
+	local hearing = Config.CALL.hearing
+	-- Kept hidden throughout, a step at a time, so he comes for the noise and not for the sight of her.
+	local function pass(seconds)
+		for _ = 1, math.ceil(seconds / 0.1) do
+			alice:SetAttribute("Hidden", true)
+			Mock.advance(0.1)
+		end
+	end
+	alice:SetAttribute("Hidden", true)
+	-- Stand her at the vending machine furthest from him: he is known to be able to walk to those.
+	local spot = Vector3.zero
+	local function gap()
+		local at = manager:GetPivot().Position
+		return (Vector3.new(at.X, 0, at.Z) - Vector3.new(spot.X, 0, spot.Z)).Magnitude
+	end
+	local furthest = -1
+	for _, machine in named("VendingMachine") do
+		local here = spot
+		spot = machine.Position
+		if gap() > furthest then
+			furthest = gap()
+		else
+			spot = here
+		end
+	end
+	place(alice, spot)
+	local startGap = gap()
+	Config.CALL.hearing = 0
+	send(alice, "Call")
+	pass(Config.CALL.cooldown + 0.5)
+	startGap = gap()
+	Config.CALL.hearing = startGap - 20 -- well short: the model trails his real position by a step
+	send(alice, "Call")
+	pass(Config.CALL.cooldown + 0.5)
+	local unheard = gap()
+	-- His keys play faster while he is hurrying somewhere, which is how the test knows he heard.
+	local ring = manager:FindFirstChild("Keys") and manager.Keys:FindFirstChild("KeysJingle")
+	expect(ring ~= nil and ring.PlaybackSpeed ~= Config.SOUND.keysChaseSpeed, "called from out of earshot, he carries on with his round")
+	Config.CALL.hearing = unheard + 1
+	send(alice, "Call")
+	pass(0.5)
+	expect(ring ~= nil and ring.PlaybackSpeed == Config.SOUND.keysChaseSpeed, "called from within earshot, he sets off at once")
+	local closest = unheard
+	waitFor(400, function()
+		alice:SetAttribute("Hidden", true)
+		closest = math.min(closest, gap())
+		return closest < 14
+	end)
+	expect(unheard > 30 and closest < 14, string.format("a Night Manager within earshot walks to where the call came from: from %.0f studs to %.0f", unheard, closest))
+	Config.CALL.hearing = hearing
 end
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))

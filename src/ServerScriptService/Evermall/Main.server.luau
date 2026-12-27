@@ -367,6 +367,87 @@ local function canTarget(player: Player): boolean
 end
 
 -------------------------------------------------------------------------------
+-- Calling out: an OVER HERE marker teammates see through walls. He hears it too.
+-------------------------------------------------------------------------------
+local lastCall: { [Player]: number } = {}
+local callHinted: { [Player]: boolean } = {}
+local function callOut(player: Player)
+	local r = round
+	local root = rootOf(player)
+	local character = player.Character
+	local head = if character then character:FindFirstChild("Head") else nil
+	if not Config.CALL.enabled or not r or status[player] ~= "Active" or not root or not head or not head:IsA("BasePart") then
+		return
+	end
+	local now = os.clock()
+	local last = lastCall[player]
+	if last and now - last < Config.CALL.cooldown then
+		return
+	end
+	lastCall[player] = now
+	local old = head:FindFirstChild("Callout")
+	if old then
+		old:Destroy()
+	end
+	local board = Instance.new("BillboardGui")
+	board.Name = "Callout"
+	board.Size = UDim2.fromOffset(190, 46) -- pixels, so it reads the same from across the mall
+	board.StudsOffset = Vector3.new(0, 4.2, 0)
+	board.AlwaysOnTop = true
+	board.MaxDistance = Config.CALL.reach
+	board.Adornee = head
+	local label = Instance.new("TextLabel")
+	label.Name = "CalloutText"
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 17
+	label.TextColor3 = Color3.fromRGB(255, 226, 120)
+	label.TextStrokeTransparency = 0.2
+	label.Text = "OVER HERE\n" .. player.DisplayName
+	label.Parent = board
+	board.Parent = head
+	task.delay(Config.CALL.seconds, function()
+		if board.Parent then
+			board:Destroy()
+		end
+	end)
+	for other in r.entered do
+		local value = status[other]
+		if other ~= player and other.Parent and (value == "Active" or value == "Lost") then
+			net:FireClient(other, "Called", player.DisplayName)
+		end
+	end
+	if Config.CALL.hearing > 0 then
+		for _, manager in r.managers do
+			if (manager.position() - root.Position).Magnitude <= Config.CALL.hearing then
+				manager.alert(root.Position)
+			end
+		end
+	end
+end
+
+-- Told once per visit, the first time a player is in a dream with company.
+local function hintCall(player: Player, r: Round)
+	if not Config.CALL.enabled then
+		return
+	end
+	local company = 0
+	for _ in r.entered do
+		company += 1
+	end
+	if company < 2 then
+		return
+	end
+	for other in r.entered do
+		if not callHinted[other] and other.Parent and status[other] == "Active" then
+			callHinted[other] = true
+			toast(other, "Q or CALL shows your team where you are. He can hear it too.")
+		end
+	end
+end
+
+-------------------------------------------------------------------------------
 -- The receipt: what a dream paid each player, line by line
 -------------------------------------------------------------------------------
 type Tally = { order: { string }, count: { [string]: number }, tokens: { [string]: number }, member: number }
@@ -493,6 +574,7 @@ local function enterDream(player: Player, r: Round)
 		end
 	end
 	markFriends(player, r)
+	hintCall(player, r)
 	Data.badge(player, "FirstDream")
 	Data.funnel(player, 2, "Entered first dream")
 	progressTask(player, "dreams")
@@ -2109,6 +2191,8 @@ end
 
 Players.PlayerRemoving:Connect(function(player: Player)
 	tallies[player] = nil
+	lastCall[player] = nil
+	callHinted[player] = nil
 	leaveBooth(player)
 	dropItem(player)
 	local r = round
@@ -2255,6 +2339,8 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		toast(player, Data.buyReviveWithTokens(player))
 	elseif kind == "Scare" then
 		sendScare(player)
+	elseif kind == "Call" then
+		callOut(player)
 	elseif kind == "ScareBuy" then
 		toast(player, Data.buyScare(player))
 	elseif kind == "ScareToggle" then

@@ -212,6 +212,18 @@ Config.LEADERBOARD_STORE = "Evermall_Escapes_v1"
 Config.LEADERBOARD_REFRESH = 90
 Config.REVIVE_TOKEN_COST = 150 -- Mall Tokens for one wake-up token
 
+-- Calling out. Q (or the CALL thumb button) puts an OVER HERE marker over the
+-- caller that teammates can see through walls, and tells them who called.
+-- Shouting in a mall at night has a price: a Night Manager within earshot
+-- comes to look. It only shows when someone else is in the dream to hear it.
+Config.CALL = {
+	enabled = true,
+	cooldown = 8, -- seconds between calls from one player
+	seconds = 6, -- how long the marker stays up
+	reach = 600, -- studs from which teammates can see the marker
+	hearing = 50, -- a Night Manager this close comes to look; 0 = he never does
+}
+
 -- The receipt. When a dream ends for a player (they wake up, or the mall
 -- closes) a till receipt lists what the dream paid them, line by line. Anyone
 -- who does not own the Lifetime Member pass also sees what a member would have
@@ -628,6 +640,7 @@ export type Result = {
 	jump: Rect?, -- Roblox's own jump button, on touch screens
 	light: Rect?, -- our flashlight and run buttons, on touch screens
 	run: Rect?,
+	call: Rect?, -- "over here": the third thumb button, left of the flashlight
 	roblox: Rect, -- Roblox's menu and chat buttons, top-left
 }
 
@@ -698,6 +711,7 @@ function HudLayout.compute(w: number, h: number, touch: boolean, cardOpen: boole
 
 	local powerBase = if touch then HudLayout.POWER_TOUCH else HudLayout.POWER
 	local power: Rect = { x = w / 2 - powerBase.X * factor / 2, y = h - 18 - powerBase.Y * factor, w = powerBase.X * factor, h = powerBase.Y * factor }
+	local call: Rect? = nil
 
 	local jump: Rect? = nil
 	local light: Rect? = nil
@@ -712,7 +726,14 @@ function HudLayout.compute(w: number, h: number, touch: boolean, cardOpen: boole
 		local y = j.y + j.h - size
 		local runRect: Rect = { x = j.x - gap - size, y = y, w = size, h = size }
 		run = runRect
-		light = { x = runRect.x - gap - size, y = y, w = size, h = size }
+		local lightRect: Rect = { x = runRect.x - gap - size, y = y, w = size, h = size }
+		light = lightRect
+		-- The call button continues the row. The only free space above it is
+		-- where the loyalty card unfolds, so on narrow screens the battery and
+		-- stamina bars slide left to make room instead.
+		local callRect: Rect = { x = lightRect.x - gap - size, y = y, w = size, h = size }
+		call = callRect
+		power.x = math.min(power.x, callRect.x - 12 - power.w)
 		lostBottom = h - y + 8
 	end
 	-- Lost & Found sits above the power panel, and above the thumb buttons.
@@ -738,6 +759,7 @@ function HudLayout.compute(w: number, h: number, touch: boolean, cardOpen: boole
 		jump = jump,
 		light = light,
 		run = run,
+		call = call,
 		roblox = { x = 0, y = 0, w = 176, h = 58 },
 	}
 end
@@ -2912,6 +2934,87 @@ local function canTarget(player: Player): boolean
 end
 
 -------------------------------------------------------------------------------
+-- Calling out: an OVER HERE marker teammates see through walls. He hears it too.
+-------------------------------------------------------------------------------
+local lastCall: { [Player]: number } = {}
+local callHinted: { [Player]: boolean } = {}
+local function callOut(player: Player)
+	local r = round
+	local root = rootOf(player)
+	local character = player.Character
+	local head = if character then character:FindFirstChild("Head") else nil
+	if not Config.CALL.enabled or not r or status[player] ~= "Active" or not root or not head or not head:IsA("BasePart") then
+		return
+	end
+	local now = os.clock()
+	local last = lastCall[player]
+	if last and now - last < Config.CALL.cooldown then
+		return
+	end
+	lastCall[player] = now
+	local old = head:FindFirstChild("Callout")
+	if old then
+		old:Destroy()
+	end
+	local board = Instance.new("BillboardGui")
+	board.Name = "Callout"
+	board.Size = UDim2.fromOffset(190, 46) -- pixels, so it reads the same from across the mall
+	board.StudsOffset = Vector3.new(0, 4.2, 0)
+	board.AlwaysOnTop = true
+	board.MaxDistance = Config.CALL.reach
+	board.Adornee = head
+	local label = Instance.new("TextLabel")
+	label.Name = "CalloutText"
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 17
+	label.TextColor3 = Color3.fromRGB(255, 226, 120)
+	label.TextStrokeTransparency = 0.2
+	label.Text = "OVER HERE\n" .. player.DisplayName
+	label.Parent = board
+	board.Parent = head
+	task.delay(Config.CALL.seconds, function()
+		if board.Parent then
+			board:Destroy()
+		end
+	end)
+	for other in r.entered do
+		local value = status[other]
+		if other ~= player and other.Parent and (value == "Active" or value == "Lost") then
+			net:FireClient(other, "Called", player.DisplayName)
+		end
+	end
+	if Config.CALL.hearing > 0 then
+		for _, manager in r.managers do
+			if (manager.position() - root.Position).Magnitude <= Config.CALL.hearing then
+				manager.alert(root.Position)
+			end
+		end
+	end
+end
+
+-- Told once per visit, the first time a player is in a dream with company.
+local function hintCall(player: Player, r: Round)
+	if not Config.CALL.enabled then
+		return
+	end
+	local company = 0
+	for _ in r.entered do
+		company += 1
+	end
+	if company < 2 then
+		return
+	end
+	for other in r.entered do
+		if not callHinted[other] and other.Parent and status[other] == "Active" then
+			callHinted[other] = true
+			toast(other, "Q or CALL shows your team where you are. He can hear it too.")
+		end
+	end
+end
+
+-------------------------------------------------------------------------------
 -- The receipt: what a dream paid each player, line by line
 -------------------------------------------------------------------------------
 type Tally = { order: { string }, count: { [string]: number }, tokens: { [string]: number }, member: number }
@@ -3038,6 +3141,7 @@ local function enterDream(player: Player, r: Round)
 		end
 	end
 	markFriends(player, r)
+	hintCall(player, r)
 	Data.badge(player, "FirstDream")
 	Data.funnel(player, 2, "Entered first dream")
 	progressTask(player, "dreams")
@@ -4654,6 +4758,8 @@ end
 
 Players.PlayerRemoving:Connect(function(player: Player)
 	tallies[player] = nil
+	lastCall[player] = nil
+	callHinted[player] = nil
 	leaveBooth(player)
 	dropItem(player)
 	local r = round
@@ -4800,6 +4906,8 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		toast(player, Data.buyReviveWithTokens(player))
 	elseif kind == "Scare" then
 		sendScare(player)
+	elseif kind == "Call" then
+		callOut(player)
 	elseif kind == "ScareBuy" then
 		toast(player, Data.buyScare(player))
 	elseif kind == "ScareToggle" then
@@ -7006,6 +7114,11 @@ local function touchButton(name: string, label: string): TextButton
 end
 local touchLight = touchButton("TouchLight", "LIGHT")
 local touchRun = touchButton("TouchRun", "RUN")
+local touchCall = touchButton("TouchCall", "CALL")
+touchCall.BackgroundColor3 = GOLD
+touchCall.MouseButton1Click:Connect(function()
+	net:FireServer("Call")
+end)
 touchLight.MouseButton1Click:Connect(function()
 	net:FireServer("Flash")
 end)
@@ -8051,7 +8164,7 @@ do
 	receipt.BackgroundColor3 = RECEIPT_PAPER
 	receipt.BackgroundTransparency = 0
 	receipt.Rotation = 1
-	receipt.ZIndex = 30
+	receipt.ZIndex = 41 -- above the messages: on a phone the two share the middle of the screen
 	local function receiptLine(name: string, size: number, align: Enum.TextXAlignment): TextLabel
 		local t = text(receipt, UDim2.new(1, -32, 0, size + 6), UDim2.fromOffset(16, 0), "", size, RECEIPT_INK, align)
 		t.Name = name
@@ -8179,6 +8292,9 @@ net.OnClientEvent:Connect(function(kind: unknown, a: unknown, b: unknown)
 		showScare(a)
 	elseif kind == "Receipt" then
 		showReceipt(a)
+	elseif kind == "Called" and type(a) == "string" then
+		showToast(a .. " is calling: over here!", "good")
+		play("Chime", 1.25)
 	elseif kind == "Shift" then
 		flicker()
 		showToast("The mall rearranges itself.", "pa")
@@ -8226,6 +8342,10 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
 		toggleShop(nil)
 	elseif input.KeyCode == Enum.KeyCode.M then
 		toggleMap()
+	elseif input.KeyCode == Enum.KeyCode.Q then
+		if Config.CALL.enabled and attr(player, "Status") == "Active" then
+			net:FireServer("Call")
+		end
 	elseif input.KeyCode == Enum.KeyCode.G then
 		if scareButton.Visible then
 			net:FireServer("Scare")
@@ -8419,6 +8539,8 @@ local function showThumbButtons()
 	local show = thumbButtons and not (shop.Visible or dreamMap.Visible or keypad.Visible)
 	touchLight.Visible = show
 	touchRun.Visible = show
+	-- Calling out needs someone to hear it.
+	touchCall.Visible = show and Config.CALL.enabled and attr(player, "Status") == "Active" and #Players:GetPlayers() > 1
 end
 local function onTouchScreen(): boolean
 	if preview then
@@ -8514,6 +8636,9 @@ local function rescale()
 	if layout.light and layout.run then
 		rect(touchLight, layout.light)
 		rect(touchRun, layout.run)
+		if layout.call then
+			rect(touchCall, layout.call)
+		end
 	end
 	showThumbButtons()
 end

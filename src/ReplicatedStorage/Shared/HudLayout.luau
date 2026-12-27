@@ -28,6 +28,7 @@ export type Result = {
 	jump: Rect?, -- Roblox's own jump button, on touch screens
 	light: Rect?, -- our flashlight and run buttons, on touch screens
 	run: Rect?,
+	call: Rect?, -- "over here": the third thumb button, left of the flashlight
 	roblox: Rect, -- Roblox's menu and chat buttons, top-left
 }
 
@@ -98,6 +99,7 @@ function HudLayout.compute(w: number, h: number, touch: boolean, cardOpen: boole
 
 	local powerBase = if touch then HudLayout.POWER_TOUCH else HudLayout.POWER
 	local power: Rect = { x = w / 2 - powerBase.X * factor / 2, y = h - 18 - powerBase.Y * factor, w = powerBase.X * factor, h = powerBase.Y * factor }
+	local call: Rect? = nil
 
 	local jump: Rect? = nil
 	local light: Rect? = nil
@@ -112,7 +114,14 @@ function HudLayout.compute(w: number, h: number, touch: boolean, cardOpen: boole
 		local y = j.y + j.h - size
 		local runRect: Rect = { x = j.x - gap - size, y = y, w = size, h = size }
 		run = runRect
-		light = { x = runRect.x - gap - size, y = y, w = size, h = size }
+		local lightRect: Rect = { x = runRect.x - gap - size, y = y, w = size, h = size }
+		light = lightRect
+		-- The call button continues the row. The only free space above it is
+		-- where the loyalty card unfolds, so on narrow screens the battery and
+		-- stamina bars slide left to make room instead.
+		local callRect: Rect = { x = lightRect.x - gap - size, y = y, w = size, h = size }
+		call = callRect
+		power.x = math.min(power.x, callRect.x - 12 - power.w)
 		lostBottom = h - y + 8
 	end
 	-- Lost & Found sits above the power panel, and above the thumb buttons.
@@ -138,6 +147,7 @@ function HudLayout.compute(w: number, h: number, touch: boolean, cardOpen: boole
 		jump = jump,
 		light = light,
 		run = run,
+		call = call,
 		roblox = { x = 0, y = 0, w = 176, h = 58 },
 	}
 end

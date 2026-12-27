@@ -476,6 +476,11 @@ local function touchButton(name: string, label: string): TextButton
 end
 local touchLight = touchButton("TouchLight", "LIGHT")
 local touchRun = touchButton("TouchRun", "RUN")
+local touchCall = touchButton("TouchCall", "CALL")
+touchCall.BackgroundColor3 = GOLD
+touchCall.MouseButton1Click:Connect(function()
+	net:FireServer("Call")
+end)
 touchLight.MouseButton1Click:Connect(function()
 	net:FireServer("Flash")
 end)
@@ -1521,7 +1526,7 @@ do
 	receipt.BackgroundColor3 = RECEIPT_PAPER
 	receipt.BackgroundTransparency = 0
 	receipt.Rotation = 1
-	receipt.ZIndex = 30
+	receipt.ZIndex = 41 -- above the messages: on a phone the two share the middle of the screen
 	local function receiptLine(name: string, size: number, align: Enum.TextXAlignment): TextLabel
 		local t = text(receipt, UDim2.new(1, -32, 0, size + 6), UDim2.fromOffset(16, 0), "", size, RECEIPT_INK, align)
 		t.Name = name
@@ -1649,6 +1654,9 @@ net.OnClientEvent:Connect(function(kind: unknown, a: unknown, b: unknown)
 		showScare(a)
 	elseif kind == "Receipt" then
 		showReceipt(a)
+	elseif kind == "Called" and type(a) == "string" then
+		showToast(a .. " is calling: over here!", "good")
+		play("Chime", 1.25)
 	elseif kind == "Shift" then
 		flicker()
 		showToast("The mall rearranges itself.", "pa")
@@ -1696,6 +1704,10 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
 		toggleShop(nil)
 	elseif input.KeyCode == Enum.KeyCode.M then
 		toggleMap()
+	elseif input.KeyCode == Enum.KeyCode.Q then
+		if Config.CALL.enabled and attr(player, "Status") == "Active" then
+			net:FireServer("Call")
+		end
 	elseif input.KeyCode == Enum.KeyCode.G then
 		if scareButton.Visible then
 			net:FireServer("Scare")
@@ -1889,6 +1901,8 @@ local function showThumbButtons()
 	local show = thumbButtons and not (shop.Visible or dreamMap.Visible or keypad.Visible)
 	touchLight.Visible = show
 	touchRun.Visible = show
+	-- Calling out needs someone to hear it.
+	touchCall.Visible = show and Config.CALL.enabled and attr(player, "Status") == "Active" and #Players:GetPlayers() > 1
 end
 local function onTouchScreen(): boolean
 	if preview then
@@ -1984,6 +1998,9 @@ local function rescale()
 	if layout.light and layout.run then
 		rect(touchLight, layout.light)
 		rect(touchRun, layout.run)
+		if layout.call then
+			rect(touchCall, layout.call)
+		end
 	end
 	showThumbButtons()
 end
