@@ -15,6 +15,7 @@ back to fix something.
 | Published | **Privately, 26 Dec**, under CptNopeTech. Experience ID 10795299187, place ID 131149127876863. Game access and audience are both Private. The place on Roblox carries the build with all nine badge IDs and the HUD fixes (checked in Studio at 9:20 PM) |
 | Account | Roblox locked the account for "suspicious activity" on the evening of 26 Dec, after automated work in the browser (Creator Hub forms and a browser playtest). Jeremy unlocked it with the human check. Do playtests through Studio's built-in MCP server, not the browser, and keep Creator Hub automation to a minimum |
 | Studio MCP | Connected to Claude Desktop 26 Dec. Opening a place through it leaves Studio without its Save and Publish menus, so only use it on a place Jeremy opened himself |
+| Phones and tablets | **Layout done and checked in Studio's HUD preview 26 Dec** (phone sizes 844x390, 667x375, 640x360): thumb buttons for the light and running beside jump, a loyalty card that folds to its three stamps, panels sized to fit. **Not yet tried on a real phone**: touch feel, the notch, and frame rate with the mall's lighting are unknown |
 | Art | Plain blocks |
 | Sound | Placeholder built-in effects, unconfirmed; no ambience or music |
 | Passes and products | **Created 26 Dec**, on sale at the prices below, IDs in `Config.luau`. Managed pricing is off on all seven |
@@ -48,8 +49,11 @@ transfer for the 50/50 split.
    soundscape will not hold players.
 6. **Store page.** Icon, thumbnails, description, and the Maturity & Compliance
    questionnaire (below).
-7. **Phone.** Studio's device emulator, at least one phone size: can you reach
-   the light button, the shop, and the keypad?
+7. **Phone.** The HUD has a phone layout (`HudLayout.luau`), and the Studio
+   test panel's "Preview: phone layout" button shows it at phone sizes without
+   a device. Still to do on a real phone, or at least Studio's device
+   emulator: play a round by touch, check the frame rate, and check nothing
+   sits under the notch.
 8. **Soft launch.** Set it Public, invite the Discord, watch the analytics
    below for a few days before spending effort on promotion.
 
