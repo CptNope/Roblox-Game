@@ -18,6 +18,7 @@ MODULES = {
     "Layout": "src/ReplicatedStorage/Shared/Layout.luau",
     "HudLayout": "src/ReplicatedStorage/Shared/HudLayout.luau",
     "Build": "src/ServerScriptService/Evermall/Build.luau",
+    "Decor": "src/ServerScriptService/Evermall/Decor.luau",
     "Analytics": "src/ServerScriptService/Evermall/Analytics.luau",
     "Data": "src/ServerScriptService/Evermall/Data.luau",
     "Lobby": "src/ServerScriptService/Evermall/Lobby.luau",

@@ -205,6 +205,9 @@ end }
 ColorSequence = { new = function(c)
 	return { color = c }
 end }
+NumberSequenceKeypoint = { new = function(t, v)
+	return { Time = t, Value = v }
+end }
 NumberSequence = { new = function(...)
 	return { ... }
 end }

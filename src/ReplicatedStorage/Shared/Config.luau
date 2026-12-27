@@ -355,6 +355,85 @@ local sounds: { [string]: number } = {
 }
 Config.Sounds = sounds
 
+-- How the place looks. All of it is dressing: none of these change the rules.
+Config.LOOK = {
+	-- Haze. Distant corridors fade into a coloured murk instead of plain black.
+	haze = { density = 0.34, color = Color3.fromRGB(120, 96, 150), decay = Color3.fromRGB(40, 70, 90), haze = 1.6 },
+	fogColor = Color3.fromRGB(18, 14, 28), -- used where the haze is not (and behind it)
+	fogEnd = 240,
+	-- Neon glows: a lower threshold means more of the picture blooms.
+	bloom = { intensity = 0.85, size = 34, threshold = 1.05 },
+	-- Grade: a little more contrast, colour left in so pink and teal read.
+	grade = { saturation = 0.04, contrast = 0.16, brightness = -0.02, tint = Color3.fromRGB(226, 240, 238) },
+	corridorAccent = Color3.fromRGB(70, 214, 200), -- teal trim in the corridors
+	atriumAccent = Color3.fromRGB(255, 120, 170), -- pink round the atrium
+	coveTransparency = 0.15,
+	signs = 5, -- signs that should not be there, on the ground floor
+	signsPerLevel = 3, -- more of them on every level down
+	upsideDownPerLevel = 0.08, -- chance per level that one hangs upside down
+	faultyTubes = 0.18, -- share of lit ceiling tubes that stutter
+	dust = 0.6, -- share of the other lit tubes with dust drifting under them
+	-- Phones and tablets: ceiling lights stop casting shadows and the dust is off.
+	touchShadows = false,
+	touchDust = false,
+}
+
+-- Signs that should not be there (Chloe's idea). `depth` is the shallowest level
+-- a line appears on; `style` picks the colours and lettering from SignStyles.
+-- Keep them from reading as instructions: nothing here should contradict a puzzle.
+export type Sign = { text: string, style: string, depth: number }
+export type SignStyle = { board: Color3, ink: Color3, glow: Color3, font: Enum.Font }
+local function style(board: { number }, ink: { number }, glow: { number }, font: Enum.Font): SignStyle
+	return {
+		board = Color3.fromRGB(board[1], board[2], board[3]),
+		ink = Color3.fromRGB(ink[1], ink[2], ink[3]),
+		glow = Color3.fromRGB(glow[1], glow[2], glow[3]),
+		font = font,
+	}
+end
+Config.SignStyles = {
+	pink = style({ 24, 14, 22 }, { 255, 130, 180 }, { 255, 90, 160 }, Enum.Font.GothamBlack),
+	teal = style({ 12, 24, 26 }, { 110, 240, 225 }, { 60, 220, 205 }, Enum.Font.GothamBold),
+	amber = style({ 250, 200, 40 }, { 20, 18, 12 }, { 255, 190, 40 }, Enum.Font.GothamBlack),
+	red = style({ 40, 8, 10 }, { 255, 90, 80 }, { 255, 50, 50 }, Enum.Font.GothamBlack),
+	office = style({ 232, 228, 214 }, { 30, 30, 36 }, { 235, 230, 215 }, Enum.Font.SourceSansBold),
+	terminal = style({ 4, 10, 6 }, { 90, 255, 130 }, { 50, 220, 100 }, Enum.Font.Code),
+} :: { [string]: SignStyle }
+Config.Signs = {
+	{ text = "SALE ENDS\nNEVER", style = "pink", depth = 0 },
+	{ text = "YOU ARE HERE.\nYOU HAVE ALWAYS BEEN HERE.", style = "teal", depth = 0 },
+	{ text = "PLEASE DO NOT\nCOUNT THE EXITS", style = "amber", depth = 0 },
+	{ text = "THANK YOU FOR SHOPPING.\nPLEASE KEEP SHOPPING.", style = "pink", depth = 0 },
+	{ text = "THIS SIGN WAS NOT HERE YESTERDAY", style = "office", depth = 0 },
+	{ text = "CAUTION\nWET FLOOR  ·  DRY CEILING", style = "amber", depth = 0 },
+	{ text = "CLOSING TIME\nIS A RUMOUR", style = "teal", depth = 0 },
+	{ text = "SMILE.\nTHE CEILING IS WATCHING.", style = "office", depth = 0 },
+	{ text = "STAFF MUST WASH HANDS\nBEFORE RETURNING TO THE DREAM", style = "office", depth = 0 },
+	{ text = "LOST SHOPPERS ARE KEPT SAFE.\nKEPT.", style = "red", depth = 0 },
+	{ text = "MANAGEMENT IS\nRIGHT BEHIND YOU\non this.", style = "pink", depth = 1 },
+	{ text = "THE ESCALATOR\nONLY GOES DOWN", style = "amber", depth = 1 },
+	{ text = "HE ONLY WANTS TO HELP", style = "red", depth = 1 },
+	{ text = "THE PHONES KNOW YOUR NAME", style = "teal", depth = 1 },
+	{ text = "IF YOU CAN READ THIS YOU ARE STILL ASLEEP", style = "terminal", depth = 1 },
+	{ text = "REMEMBER WHERE YOU PARKED.\nYOU DID NOT DRIVE HERE.", style = "teal", depth = 2 },
+	{ text = "YOUR RECEIPT IS LONGER\nTHAN YOU REMEMBER", style = "office", depth = 2 },
+	{ text = "WHO IS HOLDING\nYOUR PLACE IN LINE", style = "pink", depth = 2 },
+	{ text = "THERE IS NO LEVEL B5", style = "terminal", depth = 2 },
+	{ text = "NO REFUNDS\nON TIME", style = "red", depth = 3 },
+	{ text = "IT IS STILL TUESDAY", style = "office", depth = 3 },
+	{ text = "WAKE UP", style = "terminal", depth = 3 },
+} :: { Sign }
+-- The scrolling ticker by the atrium.
+Config.Ticker = {
+	"WELCOME TO EVERMALL",
+	"TODAY'S HOURS: OPEN",
+	"TOMORROW'S HOURS: OPEN",
+	"A SHOPPER IN A GREY COAT HAS LOST THEMSELVES. PLEASE COLLECT THEM AT LOST & FOUND",
+	"THE FOOD COURT IS RESTING",
+	"ALL SALES FINAL. ALL EXITS PROVISIONAL",
+	"THE NIGHT MANAGER IS HAPPY TO HELP",
+}
+
 -- Store themes: name on the sign, colors, and which fixtures the store gets.
 export type Theme = { name: string, wall: Color3, accent: Color3, floor: Color3, kind: string }
 local function theme(name: string, kind: string, wall: { number }, accent: { number }, floor: { number }): Theme

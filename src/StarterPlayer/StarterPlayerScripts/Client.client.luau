@@ -1692,9 +1692,131 @@ local function updateSoda()
 	sodaBlur.Size = if left > 0 then Config.SODA_BLUR else 0
 end
 
+-------------------------------------------------------------------------------
+-- Dressing that moves: failing ceiling tubes, the ticker, the turning sign
+-------------------------------------------------------------------------------
+type Tube = { panel: BasePart?, color: Color3, burstUntil: number, nextBurst: number, stepAt: number, on: boolean }
+local tubes: { [Instance]: Tube } = {}
+local tickers: { Instance } = {}
+local turning: { [Instance]: CFrame } = {}
+local turnCenter: Vector3? = nil
+local dressAt = 0
+local lowDetail = false
+local TUBE_OFF = Color3.fromRGB(24, 24, 28)
+
+-- Once a second: pick up whatever the new dream brought, and keep phones light.
+local function findDressing()
+	tickers = CollectionService:GetTagged("Ticker")
+	for light in tubes do
+		if light.Parent == nil then
+			tubes[light] = nil
+		end
+	end
+	for _, light in CollectionService:GetTagged("Faulty") do
+		if tubes[light] == nil then
+			local panel = light.Parent
+			local part = if panel and panel:IsA("BasePart") then panel else nil
+			tubes[light] = { panel = part, color = if part then part.Color else TUBE_OFF, burstUntil = 0, nextBurst = os.clock() + 1 + math.random() * 6, stepAt = 0, on = true }
+		end
+	end
+
+	for part in turning do
+		if part.Parent == nil then
+			turning[part] = nil
+			turnCenter = nil
+		end
+	end
+	for _, part in CollectionService:GetTagged("Turning") do
+		if part:IsA("BasePart") and turning[part] == nil then
+			turning[part] = part.CFrame
+			if part.Name == "AtriumSign" then
+				turnCenter = part.Position
+			end
+		end
+	end
+
+	-- Phones and tablets: no shadows from the ceiling lights, no dust.
+	local low = onTouchScreen()
+	if low or lowDetail then
+		for _, light in CollectionService:GetTagged("MallLight") do
+			if light:IsA("PointLight") then
+				local want = (not low or Config.LOOK.touchShadows) and Config.LIGHT_SHADOWS and light.Range >= 24
+				if light.Shadows ~= want then
+					light.Shadows = want
+				end
+			end
+		end
+		for _, dust in CollectionService:GetTagged("Dust") do
+			if dust:IsA("ParticleEmitter") then
+				dust.Enabled = not low or Config.LOOK.touchDust
+			end
+		end
+	end
+	lowDetail = low
+end
+
+local function moveDressing(now: number)
+	-- A failing tube is on most of the time, then stutters for a moment.
+	for light, tube in tubes do
+		if not light:IsA("Light") or light:GetAttribute("Lit") ~= true then
+			continue
+		end
+		if now >= tube.nextBurst then
+			tube.burstUntil = now + 0.3 + math.random() * 1.1
+			tube.nextBurst = tube.burstUntil + 2 + math.random() * 9
+		end
+		local on = true
+		if now < tube.burstUntil then
+			if now < tube.stepAt then
+				continue
+			end
+			tube.stepAt = now + 0.05 + math.random() * 0.08
+			on = math.random() < 0.5
+		end
+		if on ~= tube.on then
+			tube.on = on
+			light.Enabled = on
+			local panel = tube.panel
+			if panel then
+				panel.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+				panel.Color = if on then tube.color else TUBE_OFF
+			end
+		end
+	end
+
+	-- The ticker: one long line, right to left, round and round.
+	for _, item in tickers do
+		if item:IsA("TextLabel") then
+			local span = item:GetAttribute("Span")
+			local window = item:GetAttribute("Window")
+			if type(span) == "number" and type(window) == "number" then
+				item.Position = UDim2.new(0, math.floor(window - (now * 70) % (span + window)), 0, 0)
+			end
+		end
+	end
+
+	-- The atrium sign and its frame turn together, slowly.
+	local center = turnCenter
+	if center then
+		local spin = CFrame.new(center) * CFrame.Angles(0, now * 0.12, 0)
+		for part, home in turning do
+			if part:IsA("BasePart") then
+				part.CFrame = spin * CFrame.new(home.Position - center)
+			end
+		end
+	end
+end
+
 local nextThump = 0
 local ambienceOn = false
 RunService.RenderStepped:Connect(function(dt: number)
+	local frameAt = os.clock()
+	if frameAt >= dressAt then
+		dressAt = frameAt + 1
+		findDressing()
+	end
+	moveDressing(frameAt)
+
 	-- Dream Soda makes the view swim.
 	local camera = workspace.CurrentCamera
 	if camera then

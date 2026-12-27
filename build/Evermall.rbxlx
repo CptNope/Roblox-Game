@@ -369,6 +369,85 @@ local sounds: { [string]: number } = {
 }
 Config.Sounds = sounds
 
+-- How the place looks. All of it is dressing: none of these change the rules.
+Config.LOOK = {
+	-- Haze. Distant corridors fade into a coloured murk instead of plain black.
+	haze = { density = 0.34, color = Color3.fromRGB(120, 96, 150), decay = Color3.fromRGB(40, 70, 90), haze = 1.6 },
+	fogColor = Color3.fromRGB(18, 14, 28), -- used where the haze is not (and behind it)
+	fogEnd = 240,
+	-- Neon glows: a lower threshold means more of the picture blooms.
+	bloom = { intensity = 0.85, size = 34, threshold = 1.05 },
+	-- Grade: a little more contrast, colour left in so pink and teal read.
+	grade = { saturation = 0.04, contrast = 0.16, brightness = -0.02, tint = Color3.fromRGB(226, 240, 238) },
+	corridorAccent = Color3.fromRGB(70, 214, 200), -- teal trim in the corridors
+	atriumAccent = Color3.fromRGB(255, 120, 170), -- pink round the atrium
+	coveTransparency = 0.15,
+	signs = 5, -- signs that should not be there, on the ground floor
+	signsPerLevel = 3, -- more of them on every level down
+	upsideDownPerLevel = 0.08, -- chance per level that one hangs upside down
+	faultyTubes = 0.18, -- share of lit ceiling tubes that stutter
+	dust = 0.6, -- share of the other lit tubes with dust drifting under them
+	-- Phones and tablets: ceiling lights stop casting shadows and the dust is off.
+	touchShadows = false,
+	touchDust = false,
+}
+
+-- Signs that should not be there (Chloe's idea). `depth` is the shallowest level
+-- a line appears on; `style` picks the colours and lettering from SignStyles.
+-- Keep them from reading as instructions: nothing here should contradict a puzzle.
+export type Sign = { text: string, style: string, depth: number }
+export type SignStyle = { board: Color3, ink: Color3, glow: Color3, font: Enum.Font }
+local function style(board: { number }, ink: { number }, glow: { number }, font: Enum.Font): SignStyle
+	return {
+		board = Color3.fromRGB(board[1], board[2], board[3]),
+		ink = Color3.fromRGB(ink[1], ink[2], ink[3]),
+		glow = Color3.fromRGB(glow[1], glow[2], glow[3]),
+		font = font,
+	}
+end
+Config.SignStyles = {
+	pink = style({ 24, 14, 22 }, { 255, 130, 180 }, { 255, 90, 160 }, Enum.Font.GothamBlack),
+	teal = style({ 12, 24, 26 }, { 110, 240, 225 }, { 60, 220, 205 }, Enum.Font.GothamBold),
+	amber = style({ 250, 200, 40 }, { 20, 18, 12 }, { 255, 190, 40 }, Enum.Font.GothamBlack),
+	red = style({ 40, 8, 10 }, { 255, 90, 80 }, { 255, 50, 50 }, Enum.Font.GothamBlack),
+	office = style({ 232, 228, 214 }, { 30, 30, 36 }, { 235, 230, 215 }, Enum.Font.SourceSansBold),
+	terminal = style({ 4, 10, 6 }, { 90, 255, 130 }, { 50, 220, 100 }, Enum.Font.Code),
+} :: { [string]: SignStyle }
+Config.Signs = {
+	{ text = "SALE ENDS\nNEVER", style = "pink", depth = 0 },
+	{ text = "YOU ARE HERE.\nYOU HAVE ALWAYS BEEN HERE.", style = "teal", depth = 0 },
+	{ text = "PLEASE DO NOT\nCOUNT THE EXITS", style = "amber", depth = 0 },
+	{ text = "THANK YOU FOR SHOPPING.\nPLEASE KEEP SHOPPING.", style = "pink", depth = 0 },
+	{ text = "THIS SIGN WAS NOT HERE YESTERDAY", style = "office", depth = 0 },
+	{ text = "CAUTION\nWET FLOOR  ·  DRY CEILING", style = "amber", depth = 0 },
+	{ text = "CLOSING TIME\nIS A RUMOUR", style = "teal", depth = 0 },
+	{ text = "SMILE.\nTHE CEILING IS WATCHING.", style = "office", depth = 0 },
+	{ text = "STAFF MUST WASH HANDS\nBEFORE RETURNING TO THE DREAM", style = "office", depth = 0 },
+	{ text = "LOST SHOPPERS ARE KEPT SAFE.\nKEPT.", style = "red", depth = 0 },
+	{ text = "MANAGEMENT IS\nRIGHT BEHIND YOU\non this.", style = "pink", depth = 1 },
+	{ text = "THE ESCALATOR\nONLY GOES DOWN", style = "amber", depth = 1 },
+	{ text = "HE ONLY WANTS TO HELP", style = "red", depth = 1 },
+	{ text = "THE PHONES KNOW YOUR NAME", style = "teal", depth = 1 },
+	{ text = "IF YOU CAN READ THIS YOU ARE STILL ASLEEP", style = "terminal", depth = 1 },
+	{ text = "REMEMBER WHERE YOU PARKED.\nYOU DID NOT DRIVE HERE.", style = "teal", depth = 2 },
+	{ text = "YOUR RECEIPT IS LONGER\nTHAN YOU REMEMBER", style = "office", depth = 2 },
+	{ text = "WHO IS HOLDING\nYOUR PLACE IN LINE", style = "pink", depth = 2 },
+	{ text = "THERE IS NO LEVEL B5", style = "terminal", depth = 2 },
+	{ text = "NO REFUNDS\nON TIME", style = "red", depth = 3 },
+	{ text = "IT IS STILL TUESDAY", style = "office", depth = 3 },
+	{ text = "WAKE UP", style = "terminal", depth = 3 },
+} :: { Sign }
+-- The scrolling ticker by the atrium.
+Config.Ticker = {
+	"WELCOME TO EVERMALL",
+	"TODAY'S HOURS: OPEN",
+	"TOMORROW'S HOURS: OPEN",
+	"A SHOPPER IN A GREY COAT HAS LOST THEMSELVES. PLEASE COLLECT THEM AT LOST & FOUND",
+	"THE FOOD COURT IS RESTING",
+	"ALL SALES FINAL. ALL EXITS PROVISIONAL",
+	"THE NIGHT MANAGER IS HAPPY TO HELP",
+}
+
 -- Store themes: name on the sign, colors, and which fixtures the store gets.
 export type Theme = { name: string, wall: Color3, accent: Color3, floor: Color3, kind: string }
 local function theme(name: string, kind: string, wall: { number }, accent: { number }, floor: { number }): Theme
@@ -1932,6 +2011,259 @@ return Data
 </Item>
 <Item class="ModuleScript" referent="RBX00000013">
 <Properties>
+<string name="Name">Decor</string>
+<ProtectedString name="Source"><![CDATA[--!strict
+-- Dressing for the corridors: floor inlays, wall trim, ceiling beams, and the
+-- signs that should not be there (Chloe's idea). Everything here is for looks
+-- only. Nothing collides, so none of it can block a path, and it draws from its
+-- own random stream, so adding to it never changes where anything else goes.
+
+local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Layout = require(Shared:WaitForChild("Layout"))
+local Build = require(script.Parent:WaitForChild("Build"))
+
+local Decor = {}
+
+local CELL = Layout.CELL
+local HALF = CELL / 2
+local H = Config.WALL_HEIGHT
+
+local TRIM = Color3.fromRGB(46, 44, 50)
+local BEAM = Color3.fromRGB(28, 28, 32)
+local TILE_DARK = Color3.fromRGB(122, 114, 104)
+local BLACK = Color3.fromRGB(10, 10, 14)
+
+-- Somewhere a sign can go: flat on a solid corridor wall, or hung from the
+-- ceiling beam where two corridor tiles meet.
+type Wall = { mid: Vector3, normal: Vector3, alongX: boolean, hung: boolean }
+
+local function originOf(c: Layout.Cell): Vector3
+	local wx, wz = Layout.center(c.x, c.z)
+	return Vector3.new(wx, 0, wz)
+end
+
+local function quiet(part: BasePart): BasePart
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	return part
+end
+
+-- A strip lying along the face of a wall, centred at height y.
+local function strip(folder: Instance, name: string, wall: Wall, length: number, height: number, depth: number, y: number, color: Color3, material: Enum.Material?): Part
+	local pos = wall.mid + wall.normal * (0.5 + depth / 2) + Vector3.new(0, y, 0)
+	local frame = CFrame.new(pos) * (if wall.alongX then CFrame.new() else CFrame.Angles(0, math.rad(90), 0))
+	local part = Build.block(folder, name, Vector3.new(length, height, depth), frame, color, material)
+	quiet(part)
+	return part
+end
+
+-- One sign that should not be there: mounted high on a corridor wall, or hung
+-- under a beam and readable from both sides.
+local function poster(folder: Instance, spot: Wall, sign: Config.Sign, upsideDown: boolean)
+	local style = Config.SignStyles[sign.style] or Config.SignStyles.pink
+	local pos = if spot.hung then spot.mid + Vector3.new(0, 12.6, 0) else spot.mid + spot.normal * 0.64 + Vector3.new(0, 10.4, 0)
+	local frame = Build.facing(pos, spot.normal)
+	if upsideDown then
+		frame *= CFrame.Angles(0, 0, math.rad(180))
+	end
+	-- A glowing edge round a dark board, so the sign reads in an unlit corridor.
+	quiet(Build.neon(folder, "PosterGlow", Vector3.new(9.5, 4.7, 0.08), frame, style.glow))
+	local board = Build.block(folder, "Poster", Vector3.new(9, 4.2, 0.2), frame, style.board)
+	quiet(board)
+	local text = sign.text
+	if sign.style == "terminal" then
+		-- The same line, over and over.
+		local line = "[" .. text .. "]"
+		text = string.rep(line .. "\n", 3) .. line
+	end
+	for _, face in if spot.hung then { Enum.NormalId.Front, Enum.NormalId.Back } else { Enum.NormalId.Front } do
+		local label = Build.label(board, face, text, style.ink, nil)
+		label.Font = style.font
+	end
+	if spot.hung then
+		for _, side in { -1, 1 } do
+			quiet(Build.block(folder, "SignRod", Vector3.new(0.15, 0.7, 0.15), CFrame.new(pos + frame.RightVector * (side * 3.6) + Vector3.new(0, 2.4, 0)), BLACK))
+		end
+	end
+end
+
+-- The scrolling ticker by the atrium. Clients move the text (see the client's
+-- "Ticker" tag); here it is one long line that starts off the board's right edge.
+local function ticker(folder: Instance, pos: Vector3, facing: Vector3)
+	local board = Build.block(folder, "Ticker", Vector3.new(22, 1.6, 0.5), Build.facing(pos, facing), BLACK)
+	quiet(board)
+	local message = table.concat(Config.Ticker, "      ///      ") .. "      ///      "
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+		local gui = Instance.new("SurfaceGui")
+		gui.Name = "Sign"
+		gui.Face = face
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 24
+		gui.LightInfluence = 0
+		gui.ClipsDescendants = true
+		gui.Parent = board
+		local label = Instance.new("TextLabel")
+		label.Name = "Text"
+		label.BackgroundTransparency = 1
+		label.BorderSizePixel = 0
+		label.Font = Enum.Font.Code
+		label.TextSize = 30
+		label.TextColor3 = Color3.fromRGB(255, 170, 40)
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.Text = message
+		-- Wide enough for the whole line at about 16 px a character.
+		label.Size = UDim2.new(0, #message * 16, 1, 0)
+		label.Position = UDim2.fromScale(1, 0)
+		label:SetAttribute("Span", #message * 16)
+		label:SetAttribute("Window", 22 * 24)
+		label.Parent = gui
+		CollectionService:AddTag(label, "Ticker")
+	end
+	for _, side in { -1, 1 } do
+		local rod = Build.block(folder, "SignRod", Vector3.new(0.15, H - pos.Y - 0.8, 0.15), Build.facing(pos, facing) * CFrame.new(side * 10, (H - pos.Y + 0.8) / 2, 0), BLACK)
+		quiet(rod)
+	end
+end
+
+function Decor.dress(folder: Instance, layout: Layout.MallLayout, seed: number, depth: number)
+	local rng = Random.new(seed + 7919)
+	local look = Config.LOOK
+	local atriumCell = layout.cells[layout.atrium]
+	local walls: { Wall } = {}
+	-- Shutters come down where corridor tiles meet, so nothing hangs there.
+	local gated: { [string]: boolean } = {}
+	for _, g in layout.gates do
+		gated[g.edge] = true
+	end
+
+	for _, c in layout.corridors do
+		local o = originOf(c)
+		local isAtrium = c.key == layout.atrium
+		local accent = if isAtrium then look.atriumAccent else look.corridorAccent
+
+		-- Floor: a diamond inlay in the middle of every corridor tile, and dark
+		-- joint lines between tiles, so the floor reads as tiled instead of poured.
+		local turned = CFrame.new(o) * CFrame.Angles(0, math.rad(45), 0)
+		local outer = quiet(Build.block(folder, "FloorInlay", Vector3.new(9, 0.06, 9), turned * CFrame.new(0, 0.03, 0), TILE_DARK, Enum.Material.Marble))
+		outer.Reflectance = 0.12
+		local inner = quiet(Build.block(folder, "FloorInlay", Vector3.new(4.5, 0.08, 4.5), turned * CFrame.new(0, 0.04, 0), accent:Lerp(TILE_DARK, 0.45), Enum.Material.Marble))
+		inner.Reflectance = 0.2
+
+		-- Where two corridor tiles meet: a dark joint in the floor and a beam on
+		-- the ceiling, so the open floor reads as a grid of bays.
+		for _, d in { { 1, 0 }, { 0, 1 } } do
+			local neighbour = layout.cells[Layout.key(c.x + d[1], c.z + d[2])]
+			if neighbour and neighbour.kind == "corridor" then
+				local across = d[1] == 0
+				local at = o + Vector3.new(d[1] * HALF, 0, d[2] * HALF)
+				quiet(Build.block(folder, "FloorJoint", if across then Vector3.new(CELL, 0.05, 0.5) else Vector3.new(0.5, 0.05, CELL), CFrame.new(at + Vector3.new(0, 0.025, 0)), TILE_DARK))
+				quiet(Build.block(folder, "CeilingBeam", if across then Vector3.new(CELL, 0.7, 1.8) else Vector3.new(1.8, 0.7, CELL), CFrame.new(at + Vector3.new(0, H - 0.35, 0)), BEAM))
+				if not gated[Layout.edge(c.x, c.z, c.x + d[1], c.z + d[2])] then
+					table.insert(walls, { mid = at, normal = Vector3.new(d[1], 0, d[2]), alongX = across, hung = true })
+				end
+			end
+		end
+
+		-- Solid walls round this tile get trim. A wall with a door in it is a
+		-- storefront, which the mall builder dresses itself.
+		for _, d in Layout.DIRS do
+			local nx, nz = c.x + d[1], c.z + d[2]
+			local neighbour = layout.cells[Layout.key(nx, nz)]
+			local edge = Layout.edge(c.x, c.z, nx, nz)
+			if (neighbour == nil or neighbour.kind ~= "corridor") and layout.doors[edge] == nil then
+				local wall: Wall = {
+					mid = o + Vector3.new(d[1] * HALF, 0, d[2] * HALF),
+					normal = Vector3.new(-d[1], 0, -d[2]),
+					alongX = d[2] ~= 0,
+					hung = false,
+				}
+				table.insert(walls, wall)
+				strip(folder, "Baseboard", wall, CELL - 1, 0.9, 0.25, 0.45, TRIM)
+				strip(folder, "WallStripe", wall, CELL - 1, 0.35, 0.15, 4.2, accent:Lerp(TRIM, 0.35))
+				-- A thin line of light where the wall meets the ceiling.
+				local cove = strip(folder, "CoveLight", wall, CELL - 1, 0.2, 0.2, H - 0.6, accent, Enum.Material.Neon)
+				cove.Transparency = look.coveTransparency
+				-- A pilaster at each end, so a long wall is not one flat sheet.
+				for _, way in { -1, 1 } do
+					local along = if wall.alongX then Vector3.new(way * (HALF - 0.9), 0, 0) else Vector3.new(0, 0, way * (HALF - 0.9))
+					local pos = wall.mid + wall.normal * 0.7 + along + Vector3.new(0, H / 2, 0)
+					quiet(Build.block(folder, "Pilaster", if wall.alongX then Vector3.new(1.8, H, 0.4) else Vector3.new(0.4, H, 1.8), CFrame.new(pos), TRIM))
+				end
+			end
+		end
+	end
+
+	-- Signs that should not be there: a few on the ground floor, more and
+	-- stranger further down.
+	local signs: { Config.Sign } = {}
+	for _, sign in Config.Signs do
+		if sign.depth <= depth then
+			table.insert(signs, sign)
+		end
+	end
+	Layout.shuffle(signs, rng :: any)
+	local spots = table.clone(walls)
+	Layout.shuffle(spots, rng :: any)
+	for i = 1, math.min(#spots, #signs, look.signs + depth * look.signsPerLevel) do
+		poster(folder, spots[i], signs[i], rng:NextNumber() < depth * look.upsideDownPerLevel)
+	end
+
+	-- A ticker in the first corridor tile off the atrium, facing it.
+	for _, d in Layout.DIRS do
+		local n = layout.cells[Layout.key(atriumCell.x + d[1], atriumCell.z + d[2])]
+		if n and n.kind == "corridor" then
+			local away = Vector3.new(d[1], 0, d[2])
+			ticker(folder, originOf(n) + Vector3.new(0, 9.6, 0), -away)
+			break
+		end
+	end
+
+	-- A few tubes are on their way out (clients make them stutter), and dust
+	-- drifts under some of the others.
+	for _, item in folder:GetChildren() do
+		if item.Name == "LightPanel" and item:IsA("BasePart") then
+			local light = item:FindFirstChildOfClass("PointLight")
+			if light == nil or light:GetAttribute("Lit") ~= true then
+				continue
+			end
+			local away = (item.Position - originOf(atriumCell)) * Vector3.new(1, 0, 1)
+			if away.Magnitude > 1 and rng:NextNumber() < look.faultyTubes then
+				CollectionService:AddTag(light, "Faulty")
+			elseif rng:NextNumber() < look.dust then
+				local dust = Instance.new("ParticleEmitter")
+				dust.Name = "Dust"
+				dust.Texture = "rbxasset://textures/particles/smoke_main.dds"
+				dust.EmissionDirection = Enum.NormalId.Bottom
+				dust.Rate = 5
+				dust.Lifetime = NumberRange.new(7, 11)
+				dust.Speed = NumberRange.new(0.5, 1.1)
+				dust.SpreadAngle = Vector2.new(25, 25)
+				dust.Size = NumberSequence.new(0.16)
+				dust.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.2, 0.55), NumberSequenceKeypoint.new(0.8, 0.6), NumberSequenceKeypoint.new(1, 1) })
+				dust.Color = ColorSequence.new(Color3.fromRGB(255, 244, 225))
+				dust.LightEmission = 0.35
+				dust.LightInfluence = 1
+				dust.Rotation = NumberRange.new(0, 360)
+				dust.Acceleration = Vector3.new(0, -0.04, 0)
+				dust.Parent = item
+				CollectionService:AddTag(dust, "Dust")
+			end
+		end
+	end
+end
+
+return Decor
+]]></ProtectedString>
+</Properties>
+</Item>
+<Item class="ModuleScript" referent="RBX00000014">
+<Properties>
 <string name="Name">Lobby</string>
 <ProtectedString name="Source"><![CDATA[--!strict
 -- The lobby: a parking lot outside the mall at night. Players spawn here, shop
@@ -1962,24 +2294,35 @@ function Lobby.build(): Built
 	Lighting.Brightness = 0.4
 	Lighting.Ambient = Color3.fromRGB(22, 24, 32)
 	Lighting.OutdoorAmbient = Color3.fromRGB(16, 18, 26)
-	Lighting.FogColor = Color3.fromRGB(6, 7, 11)
+	local look = Config.LOOK
+	Lighting.FogColor = look.fogColor
 	Lighting.FogStart = 30
-	Lighting.FogEnd = 260
+	Lighting.FogEnd = look.fogEnd
 	Lighting.GlobalShadows = true
 	Lighting.EnvironmentDiffuseScale = 0
 	Lighting.EnvironmentSpecularScale = 0
 
-	-- Grading: neon signs bloom a little, colours are pulled slightly cold and flat.
+	-- Haze: far corridors sink into a coloured murk.
+	local air = Instance.new("Atmosphere")
+	air.Density = look.haze.density
+	air.Offset = 0
+	air.Color = look.haze.color
+	air.Decay = look.haze.decay
+	air.Glare = 0
+	air.Haze = look.haze.haze
+	air.Parent = Lighting
+
+	-- Grading: neon blooms, and enough colour is left in for pink and teal to read.
 	local bloom = Instance.new("BloomEffect")
-	bloom.Intensity = 0.5
-	bloom.Size = 28
-	bloom.Threshold = 1.4
+	bloom.Intensity = look.bloom.intensity
+	bloom.Size = look.bloom.size
+	bloom.Threshold = look.bloom.threshold
 	bloom.Parent = Lighting
 	local grade = Instance.new("ColorCorrectionEffect")
-	grade.Saturation = -0.18
-	grade.Contrast = 0.12
-	grade.Brightness = -0.02
-	grade.TintColor = Color3.fromRGB(232, 240, 236)
+	grade.Saturation = look.grade.saturation
+	grade.Contrast = look.grade.contrast
+	grade.Brightness = look.grade.brightness
+	grade.TintColor = look.grade.tint
 	grade.Parent = Lighting
 
 	local asphalt = Color3.fromRGB(34, 35, 40)
@@ -2065,7 +2408,7 @@ return Lobby
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="Script" referent="RBX00000014">
+<Item class="Script" referent="RBX00000015">
 <Properties>
 <string name="Name">Main</string>
 <ProtectedString name="Source"><![CDATA[--!strict
@@ -4253,7 +4596,7 @@ end
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX00000015">
+<Item class="ModuleScript" referent="RBX00000016">
 <Properties>
 <string name="Name">Mall</string>
 <ProtectedString name="Source"><![CDATA[--!strict
@@ -4267,6 +4610,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Layout = require(Shared:WaitForChild("Layout"))
 local Build = require(script.Parent:WaitForChild("Build"))
+local Decor = require(script.Parent:WaitForChild("Decor"))
 
 local Mall = {}
 
@@ -4501,6 +4845,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 	end
 	local rng = Random.new(seed)
 	local layout = Layout.generate(rng :: any, #Config.Themes)
+	-- Dressing draws from its own stream, so adding to it never moves anything else.
+	local dressRng = Random.new(seed + 104729)
 
 	-- The arcade puzzle needs an arcade: if no store drew that theme, the last store becomes one.
 	if uses("arcade") then
@@ -4667,6 +5013,11 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 					local signPos = mid + toCorridor * 0.75 + Vector3.new(0, h + 2.5, 0)
 					local sign = Build.block(folder, "StoreSign", Vector3.new(math.min(CELL - 4, w + 14), 3, 0.4), Build.facing(signPos, toCorridor), DARK)
 					sign.CanCollide = false
+					if theme then
+						-- A lit edge behind a store's sign, in the store's own colour.
+						local glow = Build.neon(folder, "SignGlow", Vector3.new(sign.Size.X + 0.5, 3.5, 0.04), Build.facing(mid + toCorridor * 0.53 + Vector3.new(0, h + 2.5, 0), toCorridor), theme.accent)
+						glow.CanQuery = false
+					end
 					Build.label(sign, Enum.NormalId.Front, signText, signColor, nil)
 
 					-- Storefront dressing on the corridor side: a glowing frame round the
@@ -4683,7 +5034,38 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 							case.CanCollide = false
 							local shelf = Build.block(folder, "DisplayShelf", Vector3.new(sideWidth - 5, 0.3, 0.8), Build.facing(casePos + Vector3.new(0, -3.1, 0) + toCorridor * 0.3, toCorridor), DARK)
 							shelf.CanCollide = false
+							-- The window is lit from the top in the store's colour, and
+							-- there is stock on the ledge: what kind depends on the store.
+							local caseLight = Build.neon(folder, "CaseLight", Vector3.new(sideWidth - 5, 0.15, 0.25), Build.facing(casePos + Vector3.new(0, 3.1, 0) + toCorridor * 0.2, toCorridor), theme.accent)
+							caseLight.CanQuery = false
+							local ledge = casePos + Vector3.new(0, -2.95, 0) + toCorridor * 0.35
+							for slot = -1, 1 do
+								local at = ledge + f.RightVector * (slot * (sideWidth - 7) / 3 + dressRng:NextNumber(-0.4, 0.4))
+								local tall = dressRng:NextNumber(0.7, 1.5)
+								local stock: Part
+								if theme.kind == "lamps" or theme.kind == "arcade" then
+									stock = Build.neon(folder, "WindowStock", Vector3.new(0.6, tall * 0.7, 0.5), CFrame.new(at + Vector3.new(0, tall * 0.35, 0)), theme.accent:Lerp(Color3.new(1, 1, 1), dressRng:NextNumber(0, 0.5)))
+								elseif theme.kind == "clocks" then
+									stock = Build.block(folder, "WindowStock", Vector3.new(0.9, 0.9, 0.9), CFrame.new(at + Vector3.new(0, 0.45, 0)), theme.accent)
+									stock.Shape = Enum.PartType.Ball
+								elseif theme.kind == "mannequins" then
+									stock = Build.block(folder, "WindowStock", Vector3.new(0.45, tall + 0.6, 0.35), CFrame.new(at + Vector3.new(0, (tall + 0.6) / 2, 0)), Color3.fromRGB(226, 220, 210))
+								else
+									stock = Build.block(folder, "WindowStock", Vector3.new(dressRng:NextNumber(0.6, 1.1), tall, 0.55), CFrame.new(at + Vector3.new(0, tall / 2, 0)) * CFrame.Angles(0, dressRng:NextNumber(-0.4, 0.4), 0), theme.accent:Lerp(theme.wall, dressRng:NextNumber(0, 0.7)))
+								end
+								stock.CanCollide = false
+								stock.CanQuery = false
+								stock.CastShadow = false
+							end
 						end
+					end
+
+					if theme then
+						-- A mat in the store's colour across its doorway.
+						local mat = Build.block(folder, "DoorMat", Vector3.new(w, 0.07, 3.4), Build.facing(mid + toCorridor * 2.4 + Vector3.new(0, 0.035, 0), toCorridor), theme.accent:Lerp(Color3.new(0, 0, 0), 0.45), Enum.Material.Fabric)
+						mat.CanCollide = false
+						mat.CanQuery = false
+						mat.CastShadow = false
 					end
 
 					-- A small panel on the corridor side, beside the door.
@@ -4810,10 +5192,12 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right } do
 			Build.label(cube, face, Config.GAME_NAME, pink, nil)
 		end
+		-- Clients turn the sign and its frame slowly (the "Turning" tag).
+		CollectionService:AddTag(cube, "Turning")
 		-- A thin glowing frame under the sign (four bars, not a plate, so the sign stays readable from below).
 		for _, way in { -1, 1 } do
-			Build.neon(folder, "AtriumTrim", Vector3.new(11.6, 0.25, 0.25), CFrame.new(a + Vector3.new(0, 11.2, way * 5.7)), pink)
-			Build.neon(folder, "AtriumTrim", Vector3.new(0.25, 0.25, 11.6), CFrame.new(a + Vector3.new(way * 5.7, 11.2, 0)), pink)
+			CollectionService:AddTag(Build.neon(folder, "AtriumTrim", Vector3.new(11.6, 0.25, 0.25), CFrame.new(a + Vector3.new(0, 11.2, way * 5.7)), pink), "Turning")
+			CollectionService:AddTag(Build.neon(folder, "AtriumTrim", Vector3.new(0.25, 0.25, 11.6), CFrame.new(a + Vector3.new(way * 5.7, 11.2, 0)), pink), "Turning")
 		end
 	end
 
@@ -5325,6 +5709,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 			table.insert(parcels, { name = "parcel for " .. hatch.store, part = box, prompt = take, store = hatch.store })
 		end
 	end
+	Decor.dress(folder, layout, seed, deep)
+
 	-- Tag what Dream Soda shows through walls.
 	for _, item in folder:GetChildren() do
 		if item:IsA("BasePart") and table.find(Config.Findable, item.Name) then
@@ -5377,7 +5763,7 @@ return Mall
 ]]></ProtectedString>
 </Properties>
 </Item>
-<Item class="ModuleScript" referent="RBX00000016">
+<Item class="ModuleScript" referent="RBX00000017">
 <Properties>
 <string name="Name">Manager</string>
 <ProtectedString name="Source"><![CDATA[--!strict
@@ -5435,6 +5821,26 @@ local function buildModel(parent: Instance): Model
 	local tag = part("NameTag", Vector3.new(0.8, 0.4, 0.1), Vector3.new(0.6, 6.4, -0.65), Color3.fromRGB(255, 244, 224))
 	tag.Material = Enum.Material.Neon
 	Build.light(tag, Color3.fromRGB(255, 236, 210), 0.7, 10, false)
+	-- The customer-service face: two pinpoint eyes and a fixed smile that glow,
+	-- so players know what is at the end of a dark corridor before they can see
+	-- the rest of it.
+	for _, x in { -0.3, 0.3 } do
+		local eye = part("Eye", Vector3.new(0.17, 0.17, 0.17), Vector3.new(x, 8.3, -0.68), Color3.fromRGB(255, 250, 240))
+		eye.Shape = Enum.PartType.Ball
+		eye.Material = Enum.Material.Neon
+	end
+	local smile = part("Smile", Vector3.new(0.78, 0.07, 0.08), Vector3.new(0, 7.78, -0.7), Color3.fromRGB(255, 250, 240))
+	smile.Material = Enum.Material.Neon
+	for _, x in { -0.42, 0.42 } do
+		local corner = part("SmileCorner", Vector3.new(0.07, 0.2, 0.08), Vector3.new(x, 7.86, -0.68), Color3.fromRGB(255, 250, 240))
+		corner.Material = Enum.Material.Neon
+	end
+	-- Hair parted flat, a collar, and a ring of keys on the belt.
+	part("Hair", Vector3.new(1.56, 0.5, 1.56), Vector3.new(0, 8.72, 0.06), Color3.fromRGB(16, 14, 16))
+	part("Collar", Vector3.new(1.3, 0.3, 1.25), Vector3.new(0, 7.35, 0), Color3.fromRGB(226, 224, 216))
+	local keys = part("Keys", Vector3.new(0.3, 0.7, 0.12), Vector3.new(-1.05, 3.9, -0.62), Color3.fromRGB(230, 200, 110))
+	keys.Material = Enum.Material.Metal
+	keys.Reflectance = 0.3
 	m.PrimaryPart = torso
 	m.Parent = parent
 	return m
@@ -5701,11 +6107,11 @@ return Manager
 </Item>
 </Item>
 </Item>
-<Item class="StarterPlayer" referent="RBX00000017">
+<Item class="StarterPlayer" referent="RBX00000018">
 <Properties><string name="Name">StarterPlayer</string></Properties>
-<Item class="StarterPlayerScripts" referent="RBX00000018">
+<Item class="StarterPlayerScripts" referent="RBX00000019">
 <Properties><string name="Name">StarterPlayerScripts</string></Properties>
-<Item class="LocalScript" referent="RBX00000019">
+<Item class="LocalScript" referent="RBX00000020">
 <Properties>
 <string name="Name">Client</string>
 <ProtectedString name="Source"><![CDATA[--!strict
@@ -7402,9 +7808,131 @@ local function updateSoda()
 	sodaBlur.Size = if left > 0 then Config.SODA_BLUR else 0
 end
 
+-------------------------------------------------------------------------------
+-- Dressing that moves: failing ceiling tubes, the ticker, the turning sign
+-------------------------------------------------------------------------------
+type Tube = { panel: BasePart?, color: Color3, burstUntil: number, nextBurst: number, stepAt: number, on: boolean }
+local tubes: { [Instance]: Tube } = {}
+local tickers: { Instance } = {}
+local turning: { [Instance]: CFrame } = {}
+local turnCenter: Vector3? = nil
+local dressAt = 0
+local lowDetail = false
+local TUBE_OFF = Color3.fromRGB(24, 24, 28)
+
+-- Once a second: pick up whatever the new dream brought, and keep phones light.
+local function findDressing()
+	tickers = CollectionService:GetTagged("Ticker")
+	for light in tubes do
+		if light.Parent == nil then
+			tubes[light] = nil
+		end
+	end
+	for _, light in CollectionService:GetTagged("Faulty") do
+		if tubes[light] == nil then
+			local panel = light.Parent
+			local part = if panel and panel:IsA("BasePart") then panel else nil
+			tubes[light] = { panel = part, color = if part then part.Color else TUBE_OFF, burstUntil = 0, nextBurst = os.clock() + 1 + math.random() * 6, stepAt = 0, on = true }
+		end
+	end
+
+	for part in turning do
+		if part.Parent == nil then
+			turning[part] = nil
+			turnCenter = nil
+		end
+	end
+	for _, part in CollectionService:GetTagged("Turning") do
+		if part:IsA("BasePart") and turning[part] == nil then
+			turning[part] = part.CFrame
+			if part.Name == "AtriumSign" then
+				turnCenter = part.Position
+			end
+		end
+	end
+
+	-- Phones and tablets: no shadows from the ceiling lights, no dust.
+	local low = onTouchScreen()
+	if low or lowDetail then
+		for _, light in CollectionService:GetTagged("MallLight") do
+			if light:IsA("PointLight") then
+				local want = (not low or Config.LOOK.touchShadows) and Config.LIGHT_SHADOWS and light.Range >= 24
+				if light.Shadows ~= want then
+					light.Shadows = want
+				end
+			end
+		end
+		for _, dust in CollectionService:GetTagged("Dust") do
+			if dust:IsA("ParticleEmitter") then
+				dust.Enabled = not low or Config.LOOK.touchDust
+			end
+		end
+	end
+	lowDetail = low
+end
+
+local function moveDressing(now: number)
+	-- A failing tube is on most of the time, then stutters for a moment.
+	for light, tube in tubes do
+		if not light:IsA("Light") or light:GetAttribute("Lit") ~= true then
+			continue
+		end
+		if now >= tube.nextBurst then
+			tube.burstUntil = now + 0.3 + math.random() * 1.1
+			tube.nextBurst = tube.burstUntil + 2 + math.random() * 9
+		end
+		local on = true
+		if now < tube.burstUntil then
+			if now < tube.stepAt then
+				continue
+			end
+			tube.stepAt = now + 0.05 + math.random() * 0.08
+			on = math.random() < 0.5
+		end
+		if on ~= tube.on then
+			tube.on = on
+			light.Enabled = on
+			local panel = tube.panel
+			if panel then
+				panel.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+				panel.Color = if on then tube.color else TUBE_OFF
+			end
+		end
+	end
+
+	-- The ticker: one long line, right to left, round and round.
+	for _, item in tickers do
+		if item:IsA("TextLabel") then
+			local span = item:GetAttribute("Span")
+			local window = item:GetAttribute("Window")
+			if type(span) == "number" and type(window) == "number" then
+				item.Position = UDim2.new(0, math.floor(window - (now * 70) % (span + window)), 0, 0)
+			end
+		end
+	end
+
+	-- The atrium sign and its frame turn together, slowly.
+	local center = turnCenter
+	if center then
+		local spin = CFrame.new(center) * CFrame.Angles(0, now * 0.12, 0)
+		for part, home in turning do
+			if part:IsA("BasePart") then
+				part.CFrame = spin * CFrame.new(home.Position - center)
+			end
+		end
+	end
+end
+
 local nextThump = 0
 local ambienceOn = false
 RunService.RenderStepped:Connect(function(dt: number)
+	local frameAt = os.clock()
+	if frameAt >= dressAt then
+		dressAt = frameAt + 1
+		findDressing()
+	end
+	moveDressing(frameAt)
+
 	-- Dream Soda makes the view swim.
 	local camera = workspace.CurrentCamera
 	if camera then

@@ -27,24 +27,35 @@ function Lobby.build(): Built
 	Lighting.Brightness = 0.4
 	Lighting.Ambient = Color3.fromRGB(22, 24, 32)
 	Lighting.OutdoorAmbient = Color3.fromRGB(16, 18, 26)
-	Lighting.FogColor = Color3.fromRGB(6, 7, 11)
+	local look = Config.LOOK
+	Lighting.FogColor = look.fogColor
 	Lighting.FogStart = 30
-	Lighting.FogEnd = 260
+	Lighting.FogEnd = look.fogEnd
 	Lighting.GlobalShadows = true
 	Lighting.EnvironmentDiffuseScale = 0
 	Lighting.EnvironmentSpecularScale = 0
 
-	-- Grading: neon signs bloom a little, colours are pulled slightly cold and flat.
+	-- Haze: far corridors sink into a coloured murk.
+	local air = Instance.new("Atmosphere")
+	air.Density = look.haze.density
+	air.Offset = 0
+	air.Color = look.haze.color
+	air.Decay = look.haze.decay
+	air.Glare = 0
+	air.Haze = look.haze.haze
+	air.Parent = Lighting
+
+	-- Grading: neon blooms, and enough colour is left in for pink and teal to read.
 	local bloom = Instance.new("BloomEffect")
-	bloom.Intensity = 0.5
-	bloom.Size = 28
-	bloom.Threshold = 1.4
+	bloom.Intensity = look.bloom.intensity
+	bloom.Size = look.bloom.size
+	bloom.Threshold = look.bloom.threshold
 	bloom.Parent = Lighting
 	local grade = Instance.new("ColorCorrectionEffect")
-	grade.Saturation = -0.18
-	grade.Contrast = 0.12
-	grade.Brightness = -0.02
-	grade.TintColor = Color3.fromRGB(232, 240, 236)
+	grade.Saturation = look.grade.saturation
+	grade.Contrast = look.grade.contrast
+	grade.Brightness = look.grade.brightness
+	grade.TintColor = look.grade.tint
 	grade.Parent = Lighting
 
 	local asphalt = Color3.fromRGB(34, 35, 40)

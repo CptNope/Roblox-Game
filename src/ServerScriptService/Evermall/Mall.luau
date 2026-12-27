@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Layout = require(Shared:WaitForChild("Layout"))
 local Build = require(script.Parent:WaitForChild("Build"))
+local Decor = require(script.Parent:WaitForChild("Decor"))
 
 local Mall = {}
 
@@ -243,6 +244,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 	end
 	local rng = Random.new(seed)
 	local layout = Layout.generate(rng :: any, #Config.Themes)
+	-- Dressing draws from its own stream, so adding to it never moves anything else.
+	local dressRng = Random.new(seed + 104729)
 
 	-- The arcade puzzle needs an arcade: if no store drew that theme, the last store becomes one.
 	if uses("arcade") then
@@ -409,6 +412,11 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 					local signPos = mid + toCorridor * 0.75 + Vector3.new(0, h + 2.5, 0)
 					local sign = Build.block(folder, "StoreSign", Vector3.new(math.min(CELL - 4, w + 14), 3, 0.4), Build.facing(signPos, toCorridor), DARK)
 					sign.CanCollide = false
+					if theme then
+						-- A lit edge behind a store's sign, in the store's own colour.
+						local glow = Build.neon(folder, "SignGlow", Vector3.new(sign.Size.X + 0.5, 3.5, 0.04), Build.facing(mid + toCorridor * 0.53 + Vector3.new(0, h + 2.5, 0), toCorridor), theme.accent)
+						glow.CanQuery = false
+					end
 					Build.label(sign, Enum.NormalId.Front, signText, signColor, nil)
 
 					-- Storefront dressing on the corridor side: a glowing frame round the
@@ -425,7 +433,38 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 							case.CanCollide = false
 							local shelf = Build.block(folder, "DisplayShelf", Vector3.new(sideWidth - 5, 0.3, 0.8), Build.facing(casePos + Vector3.new(0, -3.1, 0) + toCorridor * 0.3, toCorridor), DARK)
 							shelf.CanCollide = false
+							-- The window is lit from the top in the store's colour, and
+							-- there is stock on the ledge: what kind depends on the store.
+							local caseLight = Build.neon(folder, "CaseLight", Vector3.new(sideWidth - 5, 0.15, 0.25), Build.facing(casePos + Vector3.new(0, 3.1, 0) + toCorridor * 0.2, toCorridor), theme.accent)
+							caseLight.CanQuery = false
+							local ledge = casePos + Vector3.new(0, -2.95, 0) + toCorridor * 0.35
+							for slot = -1, 1 do
+								local at = ledge + f.RightVector * (slot * (sideWidth - 7) / 3 + dressRng:NextNumber(-0.4, 0.4))
+								local tall = dressRng:NextNumber(0.7, 1.5)
+								local stock: Part
+								if theme.kind == "lamps" or theme.kind == "arcade" then
+									stock = Build.neon(folder, "WindowStock", Vector3.new(0.6, tall * 0.7, 0.5), CFrame.new(at + Vector3.new(0, tall * 0.35, 0)), theme.accent:Lerp(Color3.new(1, 1, 1), dressRng:NextNumber(0, 0.5)))
+								elseif theme.kind == "clocks" then
+									stock = Build.block(folder, "WindowStock", Vector3.new(0.9, 0.9, 0.9), CFrame.new(at + Vector3.new(0, 0.45, 0)), theme.accent)
+									stock.Shape = Enum.PartType.Ball
+								elseif theme.kind == "mannequins" then
+									stock = Build.block(folder, "WindowStock", Vector3.new(0.45, tall + 0.6, 0.35), CFrame.new(at + Vector3.new(0, (tall + 0.6) / 2, 0)), Color3.fromRGB(226, 220, 210))
+								else
+									stock = Build.block(folder, "WindowStock", Vector3.new(dressRng:NextNumber(0.6, 1.1), tall, 0.55), CFrame.new(at + Vector3.new(0, tall / 2, 0)) * CFrame.Angles(0, dressRng:NextNumber(-0.4, 0.4), 0), theme.accent:Lerp(theme.wall, dressRng:NextNumber(0, 0.7)))
+								end
+								stock.CanCollide = false
+								stock.CanQuery = false
+								stock.CastShadow = false
+							end
 						end
+					end
+
+					if theme then
+						-- A mat in the store's colour across its doorway.
+						local mat = Build.block(folder, "DoorMat", Vector3.new(w, 0.07, 3.4), Build.facing(mid + toCorridor * 2.4 + Vector3.new(0, 0.035, 0), toCorridor), theme.accent:Lerp(Color3.new(0, 0, 0), 0.45), Enum.Material.Fabric)
+						mat.CanCollide = false
+						mat.CanQuery = false
+						mat.CastShadow = false
 					end
 
 					-- A small panel on the corridor side, beside the door.
@@ -552,10 +591,12 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 		for _, face in { Enum.NormalId.Front, Enum.NormalId.Back, Enum.NormalId.Left, Enum.NormalId.Right } do
 			Build.label(cube, face, Config.GAME_NAME, pink, nil)
 		end
+		-- Clients turn the sign and its frame slowly (the "Turning" tag).
+		CollectionService:AddTag(cube, "Turning")
 		-- A thin glowing frame under the sign (four bars, not a plate, so the sign stays readable from below).
 		for _, way in { -1, 1 } do
-			Build.neon(folder, "AtriumTrim", Vector3.new(11.6, 0.25, 0.25), CFrame.new(a + Vector3.new(0, 11.2, way * 5.7)), pink)
-			Build.neon(folder, "AtriumTrim", Vector3.new(0.25, 0.25, 11.6), CFrame.new(a + Vector3.new(way * 5.7, 11.2, 0)), pink)
+			CollectionService:AddTag(Build.neon(folder, "AtriumTrim", Vector3.new(11.6, 0.25, 0.25), CFrame.new(a + Vector3.new(0, 11.2, way * 5.7)), pink), "Turning")
+			CollectionService:AddTag(Build.neon(folder, "AtriumTrim", Vector3.new(0.25, 0.25, 11.6), CFrame.new(a + Vector3.new(way * 5.7, 11.2, 0)), pink), "Turning")
 		end
 	end
 
@@ -1067,6 +1108,8 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 			table.insert(parcels, { name = "parcel for " .. hatch.store, part = box, prompt = take, store = hatch.store })
 		end
 	end
+	Decor.dress(folder, layout, seed, deep)
+
 	-- Tag what Dream Soda shows through walls.
 	for _, item in folder:GetChildren() do
 		if item:IsA("BasePart") and table.find(Config.Findable, item.Name) then

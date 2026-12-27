@@ -53,6 +53,26 @@ local function buildModel(parent: Instance): Model
 	local tag = part("NameTag", Vector3.new(0.8, 0.4, 0.1), Vector3.new(0.6, 6.4, -0.65), Color3.fromRGB(255, 244, 224))
 	tag.Material = Enum.Material.Neon
 	Build.light(tag, Color3.fromRGB(255, 236, 210), 0.7, 10, false)
+	-- The customer-service face: two pinpoint eyes and a fixed smile that glow,
+	-- so players know what is at the end of a dark corridor before they can see
+	-- the rest of it.
+	for _, x in { -0.3, 0.3 } do
+		local eye = part("Eye", Vector3.new(0.17, 0.17, 0.17), Vector3.new(x, 8.3, -0.68), Color3.fromRGB(255, 250, 240))
+		eye.Shape = Enum.PartType.Ball
+		eye.Material = Enum.Material.Neon
+	end
+	local smile = part("Smile", Vector3.new(0.78, 0.07, 0.08), Vector3.new(0, 7.78, -0.7), Color3.fromRGB(255, 250, 240))
+	smile.Material = Enum.Material.Neon
+	for _, x in { -0.42, 0.42 } do
+		local corner = part("SmileCorner", Vector3.new(0.07, 0.2, 0.08), Vector3.new(x, 7.86, -0.68), Color3.fromRGB(255, 250, 240))
+		corner.Material = Enum.Material.Neon
+	end
+	-- Hair parted flat, a collar, and a ring of keys on the belt.
+	part("Hair", Vector3.new(1.56, 0.5, 1.56), Vector3.new(0, 8.72, 0.06), Color3.fromRGB(16, 14, 16))
+	part("Collar", Vector3.new(1.3, 0.3, 1.25), Vector3.new(0, 7.35, 0), Color3.fromRGB(226, 224, 216))
+	local keys = part("Keys", Vector3.new(0.3, 0.7, 0.12), Vector3.new(-1.05, 3.9, -0.62), Color3.fromRGB(230, 200, 110))
+	keys.Material = Enum.Material.Metal
+	keys.Reflectance = 0.3
 	m.PrimaryPart = torso
 	m.Parent = parent
 	return m

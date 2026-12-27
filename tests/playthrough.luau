@@ -36,7 +36,7 @@ child("ModuleScript", "Config", shared)
 child("ModuleScript", "Layout", shared)
 child("ModuleScript", "HudLayout", shared)
 local evermall = child("Folder", "Evermall", ServerScriptService)
-for _, name in { "Analytics", "Build", "Data", "Lobby", "Mall", "Manager" } do
+for _, name in { "Analytics", "Build", "Data", "Decor", "Lobby", "Mall", "Manager" } do
 	child("ModuleScript", name, evermall)
 end
 local mainScript = child("Script", "Main", evermall)
@@ -361,6 +361,37 @@ for seed = 1, SEEDS do
 			expect(ok, tag .. part.Name .. " prompt cannot be reached")
 		end
 	end
+
+	-- Dressing: looks only. None of it can be bumped into, the right number of
+	-- strange signs is up and every one is a line meant for this level or
+	-- shallower, and the ticker and the store windows are there.
+	local dressing = { FloorInlay = true, FloorJoint = true, CeilingBeam = true, Baseboard = true, WallStripe = true, CoveLight = true, Pilaster = true, Poster = true, PosterGlow = true, Ticker = true, SignRod = true, WindowStock = true, CaseLight = true, SignGlow = true, DoorMat = true }
+	local allowed, available = {}, 0
+	for _, sign in Config.Signs do
+		if sign.depth <= level then
+			available += 1
+			allowed[if sign.style == "terminal" then string.rep("[" .. sign.text .. "]\n", 3) .. "[" .. sign.text .. "]" else sign.text] = true
+		end
+	end
+	local posters, seenText = 0, {}
+	for _, item in built.folder:GetChildren() do
+		if dressing[item.Name] then
+			expect(item.CanCollide == false, tag .. item.Name .. " is dressing but can be walked into")
+		end
+		if item.Name == "Poster" then
+			posters += 1
+			local text = item:FindFirstChild("Sign").Text.Text
+			expect(allowed[text] == true, tag .. "a sign on level " .. level .. " shows a line not meant for it: " .. text)
+			expect(not seenText[text], tag .. "the same strange sign is up twice: " .. text)
+			seenText[text] = true
+			expect(item.Position.Y - item.Size.Y / 2 >= 8, tag .. "a strange sign hangs low enough to hide what is on the wall under it")
+		end
+	end
+	local wantPosters = math.min(available, Config.LOOK.signs + level * Config.LOOK.signsPerLevel)
+	expect(posters == wantPosters, tag .. "level " .. level .. " should show " .. wantPosters .. " strange signs, shows " .. posters)
+	expect(count("Ticker") == 1, tag .. "one ticker by the atrium")
+	expect(count("CaseLight") >= 12 and count("WindowStock") == count("CaseLight") * 3, tag .. "every store window is lit and has three things in it")
+	expect(count("SignGlow") == count("DoorMat") and count("SignGlow") >= #layout.stores, tag .. "every store has a lit sign and a door mat")
 
 	built.folder:Destroy()
 end
