@@ -2530,6 +2530,7 @@ do
 	local tickers: { Instance } = {}
 	local turning: { [Instance]: CFrame } = {}
 	local turnCenter: Vector3? = nil
+	local cameras: { Instance } = {} -- security camera heads, swung here from the server clock
 	local dressAt = 0
 	local lowDetail = false
 	local TUBE_OFF = Color3.fromRGB(24, 24, 28)
@@ -2537,6 +2538,7 @@ do
 	-- Once a second: pick up whatever the new dream brought, and keep phones light.
 	local function findDressing()
 		tickers = CollectionService:GetTagged("Ticker")
+		cameras = CollectionService:GetTagged("SecurityCamera")
 		for light in tubes do
 			if light.Parent == nil then
 				tubes[light] = nil
@@ -2632,6 +2634,21 @@ do
 			for part, home in turning do
 				if part:IsA("BasePart") then
 					part.CFrame = spin * CFrame.new(home.Position - center)
+				end
+			end
+		end
+
+		-- Security cameras swing with the server clock, so the red light is exactly
+		-- where the server is looking. A camera that has just reported someone is dark.
+		local serverNow = workspace:GetServerTimeNow()
+		for _, head in cameras do
+			local yaw, phase, pitch = head:GetAttribute("Yaw"), head:GetAttribute("Phase"), head:GetAttribute("Pitch")
+			if head:IsA("BasePart") and head.Parent and type(yaw) == "number" and type(phase) == "number" and type(pitch) == "number" then
+				head.CFrame = CFrame.new(head.Position) * CFrame.Angles(0, Config.cameraYaw(yaw, phase, serverNow), 0) * CFrame.Angles(-pitch, 0, 0)
+				local light = head:FindFirstChild("Sweep")
+				local rest = head:GetAttribute("RestUntil")
+				if light and light:IsA("SpotLight") then
+					light.Enabled = not (type(rest) == "number" and rest > serverNow)
 				end
 			end
 		end

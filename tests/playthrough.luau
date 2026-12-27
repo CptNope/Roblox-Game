@@ -591,6 +591,7 @@ Config.WEEKLY.enabled = false
 Config.TRAINING.enabled = false
 Config.PAYDAY.enabled = false
 Config.SCRATCH.enabled = false -- scratch cards pay on every wake-up; tested at the end too
+Config.CAMERAS.enabled = false -- security cameras send the Night Manager places; tested in a dream of their own at the end
 Config.Badges.FirstEscape = 777
 Config.Badges.Rescuer = 778
 local alice, respawnAlice = addBot("Alice")
@@ -2907,11 +2908,70 @@ do
 	expect(toasted("Alice held the elevator. Next dream: LEVEL B1", mark) and ui("Shop/Items/Hold the elevator") == nil, "everyone is told, and the offer is gone from the shop")
 	send(bob, "HoldElevator")
 	expect(bob:GetAttribute("Tokens") == bobs and state:GetAttribute("Depth") == 1, "it cannot be bought twice")
+	Config.CAMERAS.enabled = true -- the held dream is on level B1, the first with security cameras
 	send(bob, "Debug", "skip")
 	waitFor(60, function()
-		return state:GetAttribute("Phase") == "Dream"
+		return state:GetAttribute("Phase") == "Dream" and status(alice) == "Active"
 	end)
 	expect(state:GetAttribute("Depth") == 1 and state:GetAttribute("HoldDepth") == 0, "the dream that starts is on the level that was held")
+
+	-- Security cameras.
+	Mock.advance(1.5)
+	local heads = named("SecurityCamera")
+	expect(Config.cameraCount(0) == 0 and Config.cameraCount(1) == Config.CAMERAS.count and Config.cameraCount(3) == Config.CAMERAS.count + 2 * Config.CAMERAS.perLevel, "no cameras on the ground floor, more of them the further down")
+	expect(#heads == Config.cameraCount(1) and #heads > 0, "level B1 has its security cameras: " .. #heads)
+	local head = heads[1]
+	local light = head:FindFirstChild("Sweep")
+	-- Where a camera's light falls right now, `out` studs along it and `off` degrees to one side.
+	local function inLight(out: number, off: number): Vector3
+		local yaw = Config.cameraYaw(head:GetAttribute("Yaw"), head:GetAttribute("Phase"), workspace:GetServerTimeNow()) + math.rad(off)
+		return Vector3.new(head.Position.X - math.sin(yaw) * out, 3, head.Position.Z - math.cos(yaw) * out)
+	end
+	local function stand(player, out: number, off: number, seconds: number)
+		local t = 0
+		while t < seconds do
+			place(player, inLight(out, off))
+			Mock.advance(0.1)
+			t += 0.1
+		end
+	end
+	for _, p in { bob, dave, erin } do
+		p:SetAttribute("Hidden", true)
+	end
+	alice:SetAttribute("Hidden", false)
+	mark = #Mock.sent
+	stand(alice, 9, Config.CAMERAS.halfAngle + 12, Config.CAMERAS.spotSeconds + 1.5)
+	expect(not toasted("A security camera picked you up", mark), "beside the light a shopper is not seen")
+	stand(alice, Config.CAMERAS.range + 4, 0, Config.CAMERAS.spotSeconds + 1.5)
+	expect(not toasted("A security camera picked you up", mark), "nor past the end of its reach")
+	alice:SetAttribute("Hidden", true)
+	stand(alice, 9, 0, Config.CAMERAS.spotSeconds + 1.5)
+	expect(not toasted("A security camera picked you up", mark), "nor hidden, even in the middle of it")
+	alice:SetAttribute("Hidden", false)
+	stand(alice, 9, 0, Config.CAMERAS.spotSeconds * 0.5)
+	expect(not toasted("A security camera picked you up", mark), "crossing the light quickly is safe")
+	stand(alice, 9, Config.CAMERAS.halfAngle + 12, 0.6) -- step out: the count starts over
+	stand(alice, 9, 0, Config.CAMERAS.spotSeconds * 0.5)
+	expect(not toasted("A security camera picked you up", mark), "and stepping out starts the count again")
+	-- His keys play faster while he is hurrying somewhere, which is how the test knows he was told.
+	local warden = named("NightManager")[1]
+	local ring = warden:FindFirstChild("Keys") and warden.Keys:FindFirstChild("KeysJingle")
+	expect(ring ~= nil and ring.PlaybackSpeed ~= Config.SOUND.keysChaseSpeed, "until then the Night Manager is on his round")
+	stand(alice, 9, 0, Config.CAMERAS.spotSeconds + 0.6)
+	expect(toasted("A security camera picked you up", mark), "staying in the light gets a shopper reported")
+	expect(head:GetAttribute("RestUntil") > workspace:GetServerTimeNow() + Config.CAMERAS.rest - 2, "the camera that reported goes dark for a while")
+	alice:SetAttribute("Hidden", true)
+	Mock.advance(1)
+	expect(light ~= nil and light.Enabled == false, "and its light is off on the player's screen")
+	expect(ring ~= nil and ring.PlaybackSpeed == Config.SOUND.keysChaseSpeed, "and the Night Manager sets off for the spot")
+	mark = #Mock.sent
+	alice:SetAttribute("Hidden", false)
+	stand(alice, 9, 0, Config.CAMERAS.spotSeconds + 1)
+	expect(not toasted("A security camera picked you up", mark), "a resting camera sees nobody")
+	alice:SetAttribute("Hidden", true)
+	local before = head.CFrame
+	Mock.advance(2)
+	expect(head.CFrame ~= before, "the head keeps swinging on the player's screen")
 end
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))

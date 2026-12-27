@@ -818,6 +818,37 @@ function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
 
+-- Security cameras: from level B1 down, a few corridor ceilings carry a camera
+-- that sweeps a red light across the floor. A shopper who stays in the light
+-- for `spotSeconds` is reported, and the Night Manager walks to that spot.
+-- Hiding in a photo booth keeps a shopper off camera. The sweep is worked out
+-- from the server clock on both sides (see Config.cameraYaw), so the light a
+-- player sees is exactly where the server is looking.
+Config.CAMERAS = {
+	enabled = true,
+	fromLevel = 1, -- none on the ground floor, where new players learn the mall
+	count = 2, -- cameras on the first level that has them
+	perLevel = 1, -- one more for every level below that
+	range = 17, -- studs across the floor from under the camera
+	halfAngle = 30, -- degrees either side of where it points
+	lightAngle = 45, -- the red spotlight's cone: its pool on the floor is a little larger than what the camera counts
+	sweep = 60, -- degrees it swings either side of its resting direction
+	period = 12, -- seconds for a full swing there and back
+	spotSeconds = 1, -- time in the light before a shopper is reported
+	rest = 12, -- seconds a camera stays dark after reporting someone
+}
+-- Where a camera points (radians about the vertical) at server time `t`.
+function Config.cameraYaw(base: number, phase: number, t: number): number
+	return base + math.rad(Config.CAMERAS.sweep) * math.sin(t / Config.CAMERAS.period * 2 * math.pi + phase)
+end
+-- How many cameras a level has.
+function Config.cameraCount(level: number): number
+	if not Config.CAMERAS.enabled or level < Config.CAMERAS.fromLevel then
+		return 0
+	end
+	return Config.CAMERAS.count + (level - Config.CAMERAS.fromLevel) * Config.CAMERAS.perLevel
+end
+
 -- Holding the elevator: when nobody wakes up from a dream below the ground
 -- floor, the next dream is back on the ground floor. Until that dream starts,
 -- any one player can pay Mall Tokens to have it start on the level just lost.

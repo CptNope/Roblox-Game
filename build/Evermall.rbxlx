@@ -832,6 +832,37 @@ function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
 
+-- Security cameras: from level B1 down, a few corridor ceilings carry a camera
+-- that sweeps a red light across the floor. A shopper who stays in the light
+-- for `spotSeconds` is reported, and the Night Manager walks to that spot.
+-- Hiding in a photo booth keeps a shopper off camera. The sweep is worked out
+-- from the server clock on both sides (see Config.cameraYaw), so the light a
+-- player sees is exactly where the server is looking.
+Config.CAMERAS = {
+	enabled = true,
+	fromLevel = 1, -- none on the ground floor, where new players learn the mall
+	count = 2, -- cameras on the first level that has them
+	perLevel = 1, -- one more for every level below that
+	range = 17, -- studs across the floor from under the camera
+	halfAngle = 30, -- degrees either side of where it points
+	lightAngle = 45, -- the red spotlight's cone: its pool on the floor is a little larger than what the camera counts
+	sweep = 60, -- degrees it swings either side of its resting direction
+	period = 12, -- seconds for a full swing there and back
+	spotSeconds = 1, -- time in the light before a shopper is reported
+	rest = 12, -- seconds a camera stays dark after reporting someone
+}
+-- Where a camera points (radians about the vertical) at server time `t`.
+function Config.cameraYaw(base: number, phase: number, t: number): number
+	return base + math.rad(Config.CAMERAS.sweep) * math.sin(t / Config.CAMERAS.period * 2 * math.pi + phase)
+end
+-- How many cameras a level has.
+function Config.cameraCount(level: number): number
+	if not Config.CAMERAS.enabled or level < Config.CAMERAS.fromLevel then
+		return 0
+	end
+	return Config.CAMERAS.count + (level - Config.CAMERAS.fromLevel) * Config.CAMERAS.perLevel
+end
+
 -- Holding the elevator: when nobody wakes up from a dream below the ground
 -- floor, the next dream is back on the ground floor. Until that dream starts,
 -- any one player can pay Mall Tokens to have it start on the level just lost.
@@ -3415,6 +3446,8 @@ type Round = {
 	floodEnds: number,
 	puddles: { BasePart },
 	mannequinRest: { [Mall.Mannequin]: number },
+	cameraRest: { [Mall.Camera]: number }, -- server time a camera wakes up again
+	cameraSeen: { [Mall.Camera]: { [Player]: number } }, -- seconds each shopper has been in its light
 	bonusDone: boolean,
 	codeCooldown: { [Player]: number },
 	nextShift: number,
@@ -4611,6 +4644,47 @@ local function shift(r: Round)
 	end)
 end
 
+-- Security cameras: a shopper who stays in a camera's light is reported, and
+-- the Night Manager walks to where they were seen. Called a few times a second.
+local function watch(r: Round, dt: number)
+	local settings = Config.CAMERAS
+	if #r.mall.cameras == 0 then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	local inView = math.cos(math.rad(settings.halfAngle))
+	for _, camera in r.mall.cameras do
+		if (r.cameraRest[camera] or 0) > now then
+			continue
+		end
+		local yaw = Config.cameraYaw(camera.yaw, camera.phase, now)
+		local facing = Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
+		local seen: { [Player]: number } = r.cameraSeen[camera] or {}
+		r.cameraSeen[camera] = seen
+		for player, value in status do
+			local root = rootOf(player)
+			local to = if root then Vector3.new(root.Position.X - camera.base.X, 0, root.Position.Z - camera.base.Z) else nil
+			local lit = value == "Active" and to ~= nil and not player:GetAttribute("Hidden") and to.Magnitude <= settings.range and (to.Magnitude < 1 or to.Unit:Dot(facing) >= inView)
+			if not lit or not root then
+				seen[player] = nil
+				continue
+			end
+			local time = (seen[player] or 0) + dt
+			seen[player] = time
+			if time >= settings.spotSeconds then
+				r.cameraRest[camera] = now + settings.rest
+				r.cameraSeen[camera] = {}
+				camera.head:SetAttribute("RestUntil", now + settings.rest)
+				for _, manager in r.managers do
+					manager.alert(root.Position)
+				end
+				toast(player, "A security camera picked you up. The Night Manager knows where you were standing.", "bad")
+				break
+			end
+		end
+	end
+end
+
 -- Mannequins: each one edges toward a shopper standing in its store, but only
 -- while no shopper anywhere near is facing it. Called a few times a second, so
 -- they move in small jumps, never while you look.
@@ -4790,6 +4864,8 @@ local function startRound(): Round
 		floodEnds = 0,
 		puddles = {},
 		mannequinRest = {},
+		cameraRest = {},
+		cameraSeen = {},
 		bonusDone = false,
 		codeCooldown = {},
 		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX) * shiftScale,
@@ -4832,6 +4908,13 @@ local function startRound(): Round
 		task.delay(5, function()
 			if round == r and not r.over then
 				toast(nil, "Tonight: " .. modifier.name .. ". " .. modifier.desc, "pa")
+			end
+		end)
+	end
+	if #mall.cameras > 0 then
+		task.delay(9, function()
+			if round == r and not r.over then
+				toast(nil, "Security cameras are running on this level. Keep out of the red light.", "pa")
 			end
 		end)
 	end
@@ -5423,6 +5506,7 @@ local function update(r: Round, dt: number): string?
 	end
 	state:SetAttribute("ManagerPos2", if second then second.position() elseif assistant and assistantRoot then assistantRoot.Position else nil)
 	creep(r, dt)
+	watch(r, dt)
 
 	-- Sprinting: running drains stamina, resting refills it. Coffee costs none.
 	for _, player in Players:GetPlayers() do
@@ -6202,6 +6286,8 @@ local H = Config.WALL_HEIGHT
 
 export type Booth = { prompt: ProximityPrompt, inside: CFrame, outside: CFrame, occupant: Player? }
 export type Mannequin = { model: Model, spots: { CFrame }, origin: Vector3 }
+-- A security camera: the head that sweeps, the floor point under it, its resting direction and its place in the swing.
+export type Camera = { head: Part, light: SpotLight, base: Vector3, yaw: number, phase: number }
 export type Product = { name: string, label: string, part: Part, prompt: ProximityPrompt }
 export type Shutter = { part: Part, open: CFrame, closed: CFrame }
 -- Something a player can carry: lost property, or a returns parcel (which names its store).
@@ -6240,6 +6326,7 @@ export type Built = {
 	exitTrigger: Part,
 	booths: { Booth },
 	mannequins: { Mannequin },
+	cameras: { Camera },
 	lostItems: { LostItem },
 	parcels: { LostItem },
 	hatches: { Hatch },
@@ -6489,6 +6576,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 	local cabinets: { Cabinet } = {}
 	local mapSheet: MapSheet? = nil
 	local coins: { Part } = {}
+	local cameras: { Camera } = {}
 	local dispenser: ProximityPrompt? = nil
 	local dispenserPos = Vector3.zero
 	local hatches: { Hatch } = {}
@@ -6901,6 +6989,43 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 			local coin = Build.neon(folder, "Coin", Vector3.new(0.9, 0.16, 0.9), CFrame.new(pos), Color3.fromRGB(255, 214, 70))
 			coin.CanCollide = false
 			table.insert(coins, coin)
+		end
+
+		-- Security cameras on corridor ceilings, more of them the further down. They
+		-- draw from a generator of their own, so the rest of the mall is laid out
+		-- the same with or without them.
+		local wanted = math.min(Config.cameraCount(deep), #spots)
+		if wanted > 0 then
+			local camRng = Random.new(seed + 7919)
+			local cells = table.clone(spots)
+			Layout.shuffle(cells, camRng :: any)
+			for i = 1, wanted do
+				local base = originOf(cells[i])
+				local yaw = camRng:NextInteger(0, 3) * math.pi / 2 + math.pi / 4
+				local phase = camRng:NextNumber(0, 2 * math.pi)
+				Build.block(folder, "CameraMount", Vector3.new(0.6, 1.4, 0.6), CFrame.new(base + Vector3.new(0, H - 0.7, 0)), DARK, Enum.Material.Metal).CanCollide = false
+				-- Pitched so the middle of the light lands about half way out along its reach.
+				local headAt = base + Vector3.new(0, H - 1.8, 0)
+				local pitch = math.atan2(H - 1.8, Config.CAMERAS.range * 0.55)
+				local head = Build.block(folder, "SecurityCamera", Vector3.new(1.1, 1.1, 2.2), CFrame.new(headAt) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(-pitch, 0, 0), DARK, Enum.Material.Metal)
+				head.CanCollide = false
+				head.CastShadow = false
+				head:SetAttribute("Yaw", yaw)
+				head:SetAttribute("Phase", phase)
+				head:SetAttribute("Pitch", pitch)
+				head:SetAttribute("RestUntil", 0)
+				local light = Instance.new("SpotLight")
+				light.Name = "Sweep"
+				light.Face = Enum.NormalId.Front
+				light.Color = Color3.fromRGB(255, 40, 40)
+				light.Brightness = 6
+				light.Range = 34
+				light.Angle = Config.CAMERAS.lightAngle
+				light.Shadows = false
+				light.Parent = head
+				CollectionService:AddTag(head, "SecurityCamera") -- clients swing the head; the server only does the sums
+				table.insert(cameras, { head = head, light = light, base = base, yaw = yaw, phase = phase })
+			end
 		end
 
 		-- Deep levels: one corridor cell is a hospital ward and one a school hallway.
@@ -7375,6 +7500,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 		exitTrigger = exitTrigger,
 		booths = booths,
 		mannequins = mannequins,
+		cameras = cameras,
 		lostItems = lostItems,
 		parcels = parcels,
 		hatches = hatches,
@@ -10310,6 +10436,7 @@ do
 	local tickers: { Instance } = {}
 	local turning: { [Instance]: CFrame } = {}
 	local turnCenter: Vector3? = nil
+	local cameras: { Instance } = {} -- security camera heads, swung here from the server clock
 	local dressAt = 0
 	local lowDetail = false
 	local TUBE_OFF = Color3.fromRGB(24, 24, 28)
@@ -10317,6 +10444,7 @@ do
 	-- Once a second: pick up whatever the new dream brought, and keep phones light.
 	local function findDressing()
 		tickers = CollectionService:GetTagged("Ticker")
+		cameras = CollectionService:GetTagged("SecurityCamera")
 		for light in tubes do
 			if light.Parent == nil then
 				tubes[light] = nil
@@ -10412,6 +10540,21 @@ do
 			for part, home in turning do
 				if part:IsA("BasePart") then
 					part.CFrame = spin * CFrame.new(home.Position - center)
+				end
+			end
+		end
+
+		-- Security cameras swing with the server clock, so the red light is exactly
+		-- where the server is looking. A camera that has just reported someone is dark.
+		local serverNow = workspace:GetServerTimeNow()
+		for _, head in cameras do
+			local yaw, phase, pitch = head:GetAttribute("Yaw"), head:GetAttribute("Phase"), head:GetAttribute("Pitch")
+			if head:IsA("BasePart") and head.Parent and type(yaw) == "number" and type(phase) == "number" and type(pitch) == "number" then
+				head.CFrame = CFrame.new(head.Position) * CFrame.Angles(0, Config.cameraYaw(yaw, phase, serverNow), 0) * CFrame.Angles(-pitch, 0, 0)
+				local light = head:FindFirstChild("Sweep")
+				local rest = head:GetAttribute("RestUntil")
+				if light and light:IsA("SpotLight") then
+					light.Enabled = not (type(rest) == "number" and rest > serverNow)
 				end
 			end
 		end

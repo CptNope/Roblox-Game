@@ -80,6 +80,8 @@ type Round = {
 	floodEnds: number,
 	puddles: { BasePart },
 	mannequinRest: { [Mall.Mannequin]: number },
+	cameraRest: { [Mall.Camera]: number }, -- server time a camera wakes up again
+	cameraSeen: { [Mall.Camera]: { [Player]: number } }, -- seconds each shopper has been in its light
 	bonusDone: boolean,
 	codeCooldown: { [Player]: number },
 	nextShift: number,
@@ -1276,6 +1278,47 @@ local function shift(r: Round)
 	end)
 end
 
+-- Security cameras: a shopper who stays in a camera's light is reported, and
+-- the Night Manager walks to where they were seen. Called a few times a second.
+local function watch(r: Round, dt: number)
+	local settings = Config.CAMERAS
+	if #r.mall.cameras == 0 then
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	local inView = math.cos(math.rad(settings.halfAngle))
+	for _, camera in r.mall.cameras do
+		if (r.cameraRest[camera] or 0) > now then
+			continue
+		end
+		local yaw = Config.cameraYaw(camera.yaw, camera.phase, now)
+		local facing = Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
+		local seen: { [Player]: number } = r.cameraSeen[camera] or {}
+		r.cameraSeen[camera] = seen
+		for player, value in status do
+			local root = rootOf(player)
+			local to = if root then Vector3.new(root.Position.X - camera.base.X, 0, root.Position.Z - camera.base.Z) else nil
+			local lit = value == "Active" and to ~= nil and not player:GetAttribute("Hidden") and to.Magnitude <= settings.range and (to.Magnitude < 1 or to.Unit:Dot(facing) >= inView)
+			if not lit or not root then
+				seen[player] = nil
+				continue
+			end
+			local time = (seen[player] or 0) + dt
+			seen[player] = time
+			if time >= settings.spotSeconds then
+				r.cameraRest[camera] = now + settings.rest
+				r.cameraSeen[camera] = {}
+				camera.head:SetAttribute("RestUntil", now + settings.rest)
+				for _, manager in r.managers do
+					manager.alert(root.Position)
+				end
+				toast(player, "A security camera picked you up. The Night Manager knows where you were standing.", "bad")
+				break
+			end
+		end
+	end
+end
+
 -- Mannequins: each one edges toward a shopper standing in its store, but only
 -- while no shopper anywhere near is facing it. Called a few times a second, so
 -- they move in small jumps, never while you look.
@@ -1455,6 +1498,8 @@ local function startRound(): Round
 		floodEnds = 0,
 		puddles = {},
 		mannequinRest = {},
+		cameraRest = {},
+		cameraSeen = {},
 		bonusDone = false,
 		codeCooldown = {},
 		nextShift = now + rng:NextNumber(Config.SHIFT_MIN, Config.SHIFT_MAX) * shiftScale,
@@ -1497,6 +1542,13 @@ local function startRound(): Round
 		task.delay(5, function()
 			if round == r and not r.over then
 				toast(nil, "Tonight: " .. modifier.name .. ". " .. modifier.desc, "pa")
+			end
+		end)
+	end
+	if #mall.cameras > 0 then
+		task.delay(9, function()
+			if round == r and not r.over then
+				toast(nil, "Security cameras are running on this level. Keep out of the red light.", "pa")
 			end
 		end)
 	end
@@ -2088,6 +2140,7 @@ local function update(r: Round, dt: number): string?
 	end
 	state:SetAttribute("ManagerPos2", if second then second.position() elseif assistant and assistantRoot then assistantRoot.Position else nil)
 	creep(r, dt)
+	watch(r, dt)
 
 	-- Sprinting: running drains stamina, resting refills it. Coffee costs none.
 	for _, player in Players:GetPlayers() do

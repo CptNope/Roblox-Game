@@ -19,6 +19,8 @@ local H = Config.WALL_HEIGHT
 
 export type Booth = { prompt: ProximityPrompt, inside: CFrame, outside: CFrame, occupant: Player? }
 export type Mannequin = { model: Model, spots: { CFrame }, origin: Vector3 }
+-- A security camera: the head that sweeps, the floor point under it, its resting direction and its place in the swing.
+export type Camera = { head: Part, light: SpotLight, base: Vector3, yaw: number, phase: number }
 export type Product = { name: string, label: string, part: Part, prompt: ProximityPrompt }
 export type Shutter = { part: Part, open: CFrame, closed: CFrame }
 -- Something a player can carry: lost property, or a returns parcel (which names its store).
@@ -57,6 +59,7 @@ export type Built = {
 	exitTrigger: Part,
 	booths: { Booth },
 	mannequins: { Mannequin },
+	cameras: { Camera },
 	lostItems: { LostItem },
 	parcels: { LostItem },
 	hatches: { Hatch },
@@ -306,6 +309,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 	local cabinets: { Cabinet } = {}
 	local mapSheet: MapSheet? = nil
 	local coins: { Part } = {}
+	local cameras: { Camera } = {}
 	local dispenser: ProximityPrompt? = nil
 	local dispenserPos = Vector3.zero
 	local hatches: { Hatch } = {}
@@ -718,6 +722,43 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 			local coin = Build.neon(folder, "Coin", Vector3.new(0.9, 0.16, 0.9), CFrame.new(pos), Color3.fromRGB(255, 214, 70))
 			coin.CanCollide = false
 			table.insert(coins, coin)
+		end
+
+		-- Security cameras on corridor ceilings, more of them the further down. They
+		-- draw from a generator of their own, so the rest of the mall is laid out
+		-- the same with or without them.
+		local wanted = math.min(Config.cameraCount(deep), #spots)
+		if wanted > 0 then
+			local camRng = Random.new(seed + 7919)
+			local cells = table.clone(spots)
+			Layout.shuffle(cells, camRng :: any)
+			for i = 1, wanted do
+				local base = originOf(cells[i])
+				local yaw = camRng:NextInteger(0, 3) * math.pi / 2 + math.pi / 4
+				local phase = camRng:NextNumber(0, 2 * math.pi)
+				Build.block(folder, "CameraMount", Vector3.new(0.6, 1.4, 0.6), CFrame.new(base + Vector3.new(0, H - 0.7, 0)), DARK, Enum.Material.Metal).CanCollide = false
+				-- Pitched so the middle of the light lands about half way out along its reach.
+				local headAt = base + Vector3.new(0, H - 1.8, 0)
+				local pitch = math.atan2(H - 1.8, Config.CAMERAS.range * 0.55)
+				local head = Build.block(folder, "SecurityCamera", Vector3.new(1.1, 1.1, 2.2), CFrame.new(headAt) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(-pitch, 0, 0), DARK, Enum.Material.Metal)
+				head.CanCollide = false
+				head.CastShadow = false
+				head:SetAttribute("Yaw", yaw)
+				head:SetAttribute("Phase", phase)
+				head:SetAttribute("Pitch", pitch)
+				head:SetAttribute("RestUntil", 0)
+				local light = Instance.new("SpotLight")
+				light.Name = "Sweep"
+				light.Face = Enum.NormalId.Front
+				light.Color = Color3.fromRGB(255, 40, 40)
+				light.Brightness = 6
+				light.Range = 34
+				light.Angle = Config.CAMERAS.lightAngle
+				light.Shadows = false
+				light.Parent = head
+				CollectionService:AddTag(head, "SecurityCamera") -- clients swing the head; the server only does the sums
+				table.insert(cameras, { head = head, light = light, base = base, yaw = yaw, phase = phase })
+			end
 		end
 
 		-- Deep levels: one corridor cell is a hospital ward and one a school hallway.
@@ -1192,6 +1233,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 		exitTrigger = exitTrigger,
 		booths = booths,
 		mannequins = mannequins,
+		cameras = cameras,
 		lostItems = lostItems,
 		parcels = parcels,
 		hatches = hatches,
