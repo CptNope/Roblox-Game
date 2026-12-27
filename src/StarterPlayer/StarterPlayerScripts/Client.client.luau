@@ -881,6 +881,13 @@ local function rebuildShop()
 		end
 	end
 
+	if Config.NIGHTSHIFT.enabled then
+		local signed = attr(player, "NightShift") == true
+		heading("THE NIGHT SHIFT  ·  be the one they hide from")
+		row("Assistant Night Manager", string.format("Hunt in the next dream. %d Mall Tokens if you get the shift. Needs %d players.", Config.NIGHTSHIFT.cost, Config.NIGHTSHIFT.minPlayers), if signed then "SIGNED UP" else "SIGN UP", PINK, signed or balance >= Config.NIGHTSHIFT.cost, function()
+			net:FireServer("NightShift")
+		end)
+	end
 	if Config.JOB.enabled then
 		heading("JOBS  ·  one perk each  ·  picked in the parking lot")
 		for _, job in Config.Jobs do
@@ -1619,7 +1626,7 @@ do
 	end)
 	function showInviteButton()
 		local value = attr(player, "Status")
-		local show = Config.FRIENDS.enabled and canInvite and value ~= "Active" and value ~= "Lost"
+		local show = Config.FRIENDS.enabled and canInvite and value ~= "Active" and value ~= "Lost" and value ~= "Manager"
 		if inviteButton.Visible ~= show then
 			inviteButton.Visible = show
 			placeWalletButtons()
@@ -1712,6 +1719,7 @@ do
 		Escaped = "YOU WOKE UP",
 		Lost = "HELD AT LOST & FOUND",
 		Active = "CLOSING TIME",
+		Manager = "END OF YOUR SHIFT",
 	}
 	-- Lay the lines out top to bottom and size the paper to what is printed on it.
 	function showReceipt(info: any)
@@ -2272,7 +2280,7 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()

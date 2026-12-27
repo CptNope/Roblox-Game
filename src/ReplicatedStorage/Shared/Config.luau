@@ -94,6 +94,21 @@ Config.DEPTH = {
 	terminalAt = 3, -- from this level down a third is an overgrown airport gate (Chloe's)
 }
 Config.FORCE_DEPTH = -1 -- 0 to 5 pins every dream to that level (events, testing); -1 is normal play
+-- THE NIGHT SHIFT. A player can sign up in the lot to spend the next dream as
+-- the Assistant Night Manager: a second pair of hands for the Night Manager,
+-- played by a person. They walk into shoppers to "help them to Lost & Found".
+-- One per dream, drawn from whoever signed up; the fee is taken only from the
+-- one who gets the shift. Shoppers are told, and are paid more for the trouble.
+Config.NIGHTSHIFT = {
+	enabled = true,
+	cost = 150, -- Mall Tokens, charged when the doors open on a dream they are picked for
+	minPlayers = 2, -- there has to be somebody to help
+	speed = 15, -- shoppers walk at 16 and run at 20
+	headStart = 10, -- seconds the shoppers get before the assistant can move
+	catchTokens = 25, -- paid to the assistant per shopper helped to Lost & Found
+	hazardPay = 1.25, -- shoppers' Mall Tokens are multiplied by this while an assistant is on shift
+}
+
 -- THE ENDING. Five dreams in a row that somebody wakes up from bring a server
 -- to level B5. Everyone who wakes up from that one has finished the game: they
 -- are paid, get a title that cannot be had any other way (and the LastFloor

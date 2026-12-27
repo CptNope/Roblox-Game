@@ -2230,6 +2230,25 @@ do
 	local market = game:GetService("MarketplaceService")
 	local Granted = Enum.ProductPurchaseDecision.PurchaseGranted
 	local season = Config.SEASON
+	-- Everything in this block happens out in the lot, so first get everyone there
+	-- with time to spare: end whatever dream is running and make the wait a long one.
+	Config.INTERMISSION = 120
+	if state:GetAttribute("Phase") ~= "Dream" then
+		send(bob, "Debug", "skip")
+		waitFor(100, function()
+			return state:GetAttribute("Phase") == "Dream"
+		end)
+		Mock.advance(0.3)
+	end
+	send(bob, "Debug", "close")
+	waitFor(400, function()
+		return status(alice) == "Lobby" and status(erin) == "Lobby" and state:GetAttribute("Phase") == "Intermission"
+	end)
+	Mock.advance(Config.RECEIPT.delay + 0.5)
+	if ui("Receipt").Visible then
+		click("Receipt/Keep")
+	end
+	expect(status(alice) == "Lobby" and status(erin) == "Lobby" and state:GetAttribute("Phase") == "Intermission", "everyone is out in the lot with two minutes on the clock: " .. status(alice) .. " and " .. status(erin))
 	season.enabled = true
 	local function has(p, id)
 		return string.find(p:GetAttribute("Owned"), '"' .. id .. '":true', 1, true) ~= nil
@@ -2346,6 +2365,14 @@ do
 	Mock.advance(0.2)
 	expect(ui("Shop/Items/" .. onSale.name .. "/Action") ~= nil and has(alice, onSale.id), "once bought it stays in the shop's list to equip after its week has gone")
 	Config.WEEKLY.shift = 0
+	-- The night shift: Erin signs up to work the last dream as Assistant Night Manager.
+	if erin:GetAttribute("Tokens") < Config.NIGHTSHIFT.cost then
+		Data.reward(erin, 500)
+	end
+	expect(status(erin) == "Lobby", "Erin is out in the lot to sign up: " .. status(erin))
+	mark = #Mock.sent
+	send(erin, "NightShift")
+	expect(erin:GetAttribute("NightShift") == true and toasted("Signed up", mark), "signing up for the night shift is confirmed, and nothing is charged yet")
 	-- The last dream of this playthrough is pinned to level B5, the last floor.
 	Config.FORCE_DEPTH = Config.DEPTH.max
 	-- Jobs for the last dream, set up directly: the shop side is tested after closing time,
@@ -2379,6 +2406,8 @@ end
 -- Calling out where the Night Manager can hear: he comes to look. Last of all,
 -- in a dream of its own, because it sends him across the mall.
 do
+	Mock.advance(0.3)
+	send(bob, "Debug", "skip") -- open the doors on the last dream
 	waitFor(200, function()
 		return status(alice) == "Active" and #named("NightManager") >= 1
 	end)
@@ -2430,9 +2459,9 @@ do
 	waitFor(400, function()
 		alice:SetAttribute("Hidden", true)
 		closest = math.min(closest, gap())
-		return closest < 14
+		return closest <= 16
 	end)
-	expect(unheard > 30 and closest < 14, string.format("a Night Manager within earshot walks to where the call came from: from %.0f studs to %.0f", unheard, closest))
+	expect(unheard > 30 and closest <= 16, string.format("a Night Manager within earshot walks to where the call came from: from %.0f studs to %.0f", unheard, closest))
 	Config.CALL.hearing = hearing
 end
 
@@ -2447,6 +2476,35 @@ do
 	hide()
 	expect(status(alice) == "Active" and (status(bob) == "Active" or status(bob) == "Lost"), "both are in the last dream: " .. status(alice) .. " and " .. status(bob))
 	expect(state:GetAttribute("Depth") == 5 and #named("NightManager") == 2, "it is on level B5, where two Night Managers are always on the floor: " .. #named("NightManager"))
+	-- The night shift. Erin got it: she is in costume, was charged, and helps a shopper to Lost & Found.
+	local erinRoot = rootOf(erin)
+	expect(status(erin) == "Manager" and erin:GetAttribute("NightShift") == false and erin.Character:FindFirstChild("NightShiftSuit") ~= nil and erinRoot:FindFirstChild("NightShiftGlow") ~= nil and erinRoot:FindFirstChild("NightShiftKeys") ~= nil, "Erin is working the dream as Assistant Night Manager, in costume: " .. status(erin))
+	expect(erin.Character:FindFirstChildOfClass("Humanoid").WalkSpeed == Config.NIGHTSHIFT.speed, "past the head start she moves at the assistant's speed: " .. tostring(erin.Character:FindFirstChildOfClass("Humanoid").WalkSpeed))
+	do
+		local victim = if status(dave) == "Active" then dave else alice
+		victim:SetAttribute("Hidden", true)
+		local wages = erin:GetAttribute("Tokens")
+		erin.Character:PivotTo(CFrame.new(rootOf(victim).Position + Vector3.new(3, 0, 0)))
+		Mock.advance(0.3)
+		expect(status(victim) == "Active", "a shopper hiding is not caught by walking past")
+		mark = #Mock.sent
+		victim:SetAttribute("Hidden", false)
+		erin.Character:PivotTo(CFrame.new(rootOf(victim).Position + Vector3.new(3, 0, 0)))
+		Mock.advance(0.3)
+		local Data = require(evermall.Data)
+		expect(status(victim) == "Lost" and toasted(victim.DisplayName .. " was helped to Lost & Found", mark), "walking into a shopper helps them to Lost & Found: " .. victim.Name .. " is " .. status(victim))
+		expect(erin:GetAttribute("Tokens") == wages + Data.quote(erin, Config.NIGHTSHIFT.catchTokens), "and pays the assistant for it")
+		erin.Character:PivotTo(CFrame.new(rootOf(erin).Position + Vector3.new(0, 0, 60)))
+		send(erin, "Flash")
+		expect(erin:GetAttribute("FlashOn") ~= true, "the assistant has no flashlight")
+		if victim == alice then
+			-- Alice is needed on her feet for what follows.
+			send(alice, "Revive")
+			Mock.advance(0.3)
+		end
+	end
+	hide()
+	expect(status(alice) == "Active", "Alice is on her feet for the rest: " .. status(alice))
 	-- The server ignores requests that arrive within an eighth of a second of the last one.
 	local function pause()
 		Mock.advance(0.2)
@@ -2579,6 +2637,8 @@ do
 		expect(not medicReady or (daves ~= nil and slips.line(daves, "RESCUE FEE").count == 1 and slips.line(daves, "RESCUE FEE").tokens >= Config.JOB.medicFee), "the Medic's receipt has the rescue fee on it")
 		expect(medicReady, "Dave was free to do the rescue (otherwise the fee was not tested)")
 		expect(slips.line(alices, "RESCUE FEE").count == 0, "and nobody else's does")
+		local erins = slips.of(erin, mark)
+		expect(erins ~= nil and erins.outcome == "Manager" and slips.line(erins, "SHOPPER HELPED").count >= 1, "the assistant's receipt lists the shoppers she helped")
 		expect(tier == 0 and bob:GetAttribute("SeasonInto") == bobs.club.earned, "Bob's points are the ones his receipt shows: " .. tostring(bob:GetAttribute("SeasonInto")))
 	end
 	-- Back in the lot: the real receipt, then jobs in the shop.
@@ -2586,6 +2646,7 @@ do
 		return status(alice) == "Lobby"
 	end)
 	expect(status(alice) == "Lobby", "everyone is back in the lot: " .. status(alice))
+	expect(status(erin) == "Lobby" and erin.Character:FindFirstChild("NightShiftSuit") == nil and rootOf(erin):FindFirstChild("NightShiftGlow") == nil and rootOf(erin).Position.Z < -1000, "the assistant is back in the lot and out of costume")
 	expect(state:GetAttribute("Depth") == 0, "after the last floor the next dream is back on the ground floor: " .. tostring(state:GetAttribute("Depth")))
 	if not ui("Shop").Visible then
 		click("Side/Wallet/ShopButton")

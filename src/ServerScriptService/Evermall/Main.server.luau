@@ -53,6 +53,9 @@ type Round = {
 	startedAt: number,
 	modifier: string,
 	rewardScale: number,
+	assistant: Player?, -- the player working this dream as Assistant Night Manager, if any
+	assistantBody: Model?, -- the character they started the shift in
+	shiftStart: number,
 	drainScale: number,
 	shiftScale: number,
 	depth: number,
@@ -335,6 +338,13 @@ local function running(player: Player): boolean
 	return sprintHeld[player] == true and not winded[player] and (stamina[player] or 1) > 0 and status[player] == "Active"
 end
 local function refreshSpeed(player: Player)
+	if status[player] == "Manager" then
+		-- The Assistant Night Manager: held still while the shoppers get a head start, then a steady walk.
+		local r = round
+		local waiting = r ~= nil and os.clock() - r.shiftStart < Config.NIGHTSHIFT.headStart
+		setWalkSpeed(player, if waiting then 0 else Config.NIGHTSHIFT.speed)
+		return
+	end
 	local speed = if coffeeUntil[player] then Config.COFFEE_SPEED elseif running(player) then Config.SPRINT.speed else Config.WALK_SPEED
 	if wet[player] then
 		speed *= Config.FLOOD.slow
@@ -705,6 +715,99 @@ local function useRevive(player: Player)
 	r.immuneUntil[player] = os.clock() + Config.MANAGER.reviveImmunity
 	teleport(player, r.mall.spawn, 6)
 	toast(nil, player.DisplayName .. " used a Wake-Up Token.", "good")
+end
+
+-- The night shift: what the Assistant Night Manager wears, and taking it off again.
+local nightShift: { [Player]: boolean } = {}
+local function stripCostume(player: Player)
+	local character = player.Character
+	if character then
+		for _, item in character:GetDescendants() do
+			if string.sub(item.Name, 1, 10) == "NightShift" then
+				item:Destroy()
+			end
+		end
+	end
+end
+local function costume(player: Player)
+	local character = player.Character
+	local root = rootOf(player)
+	local head = if character then character:FindFirstChild("Head") else nil
+	if not character or not root then
+		return
+	end
+	stripCostume(player)
+	-- A dark silhouette with a red edge, hidden by walls like anything else.
+	local suit = Instance.new("Highlight")
+	suit.Name = "NightShiftSuit"
+	suit.FillColor = Color3.fromRGB(20, 20, 24)
+	suit.FillTransparency = 0.08
+	suit.OutlineColor = Color3.fromRGB(255, 70, 60)
+	suit.OutlineTransparency = 0.15
+	suit.DepthMode = Enum.HighlightDepthMode.Occluded
+	suit.Adornee = character
+	suit.Parent = character
+	local glow = Instance.new("PointLight")
+	glow.Name = "NightShiftGlow"
+	glow.Color = Color3.fromRGB(255, 90, 80)
+	glow.Range = 26
+	glow.Brightness = 0.8
+	glow.Parent = root
+	if Config.Sounds.Keys > 0 then
+		local keys = Instance.new("Sound")
+		keys.Name = "NightShiftKeys"
+		keys.SoundId = "rbxassetid://" .. tostring(Config.Sounds.Keys)
+		keys.Looped = true
+		keys.Volume = Config.SOUND.keysVolume
+		keys.PlaybackSpeed = Config.SOUND.keysChaseSpeed
+		keys.RollOffMode = Enum.RollOffMode.InverseTapered
+		keys.RollOffMinDistance = Config.SOUND.keysNear
+		keys.RollOffMaxDistance = Config.SOUND.keysFar
+		keys.Playing = true
+		keys.Parent = root
+	end
+	if head and head:IsA("BasePart") then
+		local board = Instance.new("BillboardGui")
+		board.Name = "NightShiftBadge"
+		board.Size = UDim2.fromScale(9, 1)
+		board.StudsOffset = Vector3.new(0, 3.4, 0)
+		board.MaxDistance = 70
+		board.Adornee = head
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.TextScaled = true
+		label.Font = Enum.Font.GothamBold
+		label.TextColor3 = Color3.fromRGB(255, 90, 80)
+		label.TextStrokeTransparency = 0.3
+		label.Text = "ASSISTANT MANAGER"
+		label.Parent = board
+		board.Parent = head
+	end
+end
+-- Sign up for, or back out of, the next dream's night shift. Only out in the lot.
+local function signUp(player: Player)
+	if not Config.NIGHTSHIFT.enabled then
+		return
+	end
+	if status[player] == "Active" or status[player] == "Lost" or status[player] == "Manager" then
+		toast(player, "The night shift is signed up for in the parking lot.")
+		return
+	end
+	if nightShift[player] then
+		nightShift[player] = nil
+		player:SetAttribute("NightShift", false)
+		toast(player, "You are off the night shift list.")
+		return
+	end
+	local tokens = player:GetAttribute("Tokens")
+	if type(tokens) ~= "number" or tokens < Config.NIGHTSHIFT.cost then
+		toast(player, string.format("The night shift costs %d Mall Tokens.", Config.NIGHTSHIFT.cost), "bad")
+		return
+	end
+	nightShift[player] = true
+	player:SetAttribute("NightShift", true)
+	toast(player, string.format("Signed up. If you get the shift, %d Mall Tokens are taken when the doors open.", Config.NIGHTSHIFT.cost), "good")
 end
 
 -- Wake Everyone: a Robux purchase that brings back every player held at Lost &
@@ -1249,6 +1352,9 @@ local function startRound(): Round
 		startedAt = now,
 		modifier = modifier.id,
 		rewardScale = (if modifier.id == "clearance" then 2 else 1) * (1 + level * deep.rewardPerLevel),
+		assistant = nil,
+		assistantBody = nil,
+		shiftStart = 0,
 		drainScale = if modifier.id == "blackout" then 0.6 else 1,
 		shiftScale = shiftScale,
 		depth = level,
@@ -1824,9 +1930,42 @@ local function startRound(): Round
 
 	applyGates(r, Layout.pickClosedGates(mall.layout, rng :: any, Config.CLOSED_GATES - 1), true)
 
+	-- The night shift: one of the players who signed up works this dream instead of shopping in it.
+	local assistant: Player? = nil
+	if Config.NIGHTSHIFT.enabled and #Players:GetPlayers() >= Config.NIGHTSHIFT.minPlayers then
+		local keen: { Player } = {}
+		for _, player in Players:GetPlayers() do
+			if nightShift[player] and status[player] == "Lobby" then
+				table.insert(keen, player)
+			end
+		end
+		if #keen > 0 then
+			local pick = keen[rng:NextInteger(1, #keen)]
+			if Data.spend(pick, Config.NIGHTSHIFT.cost, "NightShift") then
+				assistant = pick
+			end
+		end
+	end
+	if assistant then
+		r.assistant = assistant
+		r.assistantBody = assistant.Character
+		r.shiftStart = os.clock()
+		r.rewardScale *= Config.NIGHTSHIFT.hazardPay
+		nightShift[assistant] = nil
+		assistant:SetAttribute("NightShift", false)
+		setStatus(assistant, "Manager")
+		local x, z = Layout.center(6, 6)
+		teleport(assistant, Vector3.new(x, 0, z), 2)
+		costume(assistant)
+		refreshSpeed(assistant)
+		toast(assistant, string.format("You are the Assistant Night Manager. Walk into shoppers to help them to Lost & Found. You can move in %d seconds.", Config.NIGHTSHIFT.headStart), "pa")
+	end
 	for _, player in Players:GetPlayers() do
 		if status[player] == "Lobby" then
 			enterDream(player, r)
+			if assistant then
+				toast(player, string.format("%s is on shift as Assistant Night Manager. Hazard pay: +%d%% Mall Tokens.", assistant.DisplayName, math.floor((Config.NIGHTSHIFT.hazardPay - 1) * 100 + 0.5)), "bad")
+			end
 		end
 	end
 	return r
@@ -1840,7 +1979,36 @@ local function update(r: Round, dt: number): string?
 	local now = workspace:GetServerTimeNow()
 	state:SetAttribute("ManagerPos", r.managers[1].position())
 	local second = r.managers[2]
-	state:SetAttribute("ManagerPos2", if second then second.position() else nil)
+	-- The Assistant Night Manager, when a player is working the shift.
+	local assistant = r.assistant
+	local assistantRoot = if assistant then rootOf(assistant) else nil
+	if assistant and (not assistant.Parent or status[assistant] ~= "Manager" or not assistantRoot) then
+		r.assistant = nil
+		assistant = nil
+	elseif assistant and assistant.Character ~= r.assistantBody then
+		-- They reset their character and are back in the lot: the shift is over.
+		stripCostume(assistant)
+		setStatus(assistant, "Lobby")
+		r.assistant = nil
+		assistant = nil
+	end
+	if assistant and assistantRoot then
+		refreshSpeed(assistant)
+		if os.clock() - r.shiftStart >= Config.NIGHTSHIFT.headStart then
+			for other, value in status do
+				if value == "Active" and other:GetAttribute("Hidden") ~= true and canTarget(other) then
+					local theirs = rootOf(other)
+					if theirs and (theirs.Position - assistantRoot.Position).Magnitude <= Config.MANAGER.catchRadius then
+						onCaught(other)
+						if status[other] ~= "Active" then
+							pay(assistant, Config.NIGHTSHIFT.catchTokens, "SHOPPER HELPED")
+						end
+					end
+				end
+			end
+		end
+	end
+	state:SetAttribute("ManagerPos2", if second then second.position() elseif assistant and assistantRoot then assistantRoot.Position else nil)
 	creep(r, dt)
 
 	-- Sprinting: running drains stamina, resting refills it. Coffee costs none.
@@ -2116,6 +2284,11 @@ local function finish(r: Round, reason: string)
 			-- One event per player per dream, valued by how many stamps the team got.
 			Analytics.event(player, "DreamEnded_" .. value, stampCount)
 		end
+		if value == "Manager" then
+			stripCostume(player)
+			net:FireClient(player, "Fade", "Your shift is over. You clock out.")
+			sendReceipt(player, r, "Manager")
+		end
 		if value == "Active" or value == "Lost" then
 			leaveBooth(player)
 			dropItem(player)
@@ -2128,7 +2301,7 @@ local function finish(r: Round, reason: string)
 	task.wait(0.8)
 	for _, player in Players:GetPlayers() do
 		local value = status[player]
-		if value == "Active" or value == "Lost" then
+		if value == "Active" or value == "Lost" or value == "Manager" then
 			teleport(player, lobby.spawn, 6)
 		end
 		setStatus(player, "Lobby")
@@ -2286,6 +2459,7 @@ Players.PlayerRemoving:Connect(function(player: Player)
 	tallies[player] = nil
 	lastCall[player] = nil
 	callHinted[player] = nil
+	nightShift[player] = nil
 	leaveBooth(player)
 	dropItem(player)
 	local r = round
@@ -2416,7 +2590,7 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 
 	if kind == "Flash" then
 		local light = flashlightOf(player)
-		if not light or player:GetAttribute("Hidden") then
+		if not light or player:GetAttribute("Hidden") or status[player] == "Manager" then
 			return
 		end
 		local turnOn = not light.Enabled
@@ -2436,6 +2610,8 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		callOut(player)
 	elseif kind == "WakeAll" then
 		wakeEveryone(player, false)
+	elseif kind == "NightShift" then
+		signUp(player)
 	elseif kind == "ScareBuy" then
 		toast(player, Data.buyScare(player))
 	elseif kind == "ScareToggle" then
