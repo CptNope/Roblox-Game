@@ -209,6 +209,13 @@ Not in Roblox Studio. It was checked two ways without it:
 3. The place file is opened with rbx-dom, the Roblox file library Rojo is built
    on (`tools/rbxcheck`), which also writes the binary `Evermall.rbxl`.
 
+4. `python3 tools/check_compile.py /path/to/luau` compiles every script with
+   the real Luau compiler and reports how many more top-level names each one
+   can hold. Luau allows 200 per function, the type checker does not check it,
+   and the client script once went over (the playthrough caught it before it
+   reached Roblox, where the script would not have run at all). New client
+   code with many names of its own goes in a `do` block or a module.
+
 What that cannot tell you: how it looks and sounds, how the character physics
 feel, whether the Night Manager is too fast or too slow for real players, and
 how the HUD is laid out on a real screen (the tests press its buttons, they do
