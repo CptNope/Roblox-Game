@@ -706,6 +706,16 @@ local function rebuildShop()
 		end
 	end
 
+	-- The elevator: after a dream nobody woke from, the level can be bought back.
+	local holdDepth = attr(state, "HoldDepth")
+	local holdCost = attr(state, "HoldCost")
+	if type(holdDepth) == "number" and holdDepth > 0 and type(holdCost) == "number" then
+		heading("THE ELEVATOR  ·  nobody woke up, so it is going back to the ground floor")
+		row("Hold the elevator", string.format("Next dream on %s again  ·  one payment for everyone", Config.levelName(holdDepth)), string.format("HOLD  %d", holdCost), GOLD, balance >= holdCost, function()
+			net:FireServer("HoldElevator")
+		end)
+	end
+
 	-- Staff training, until every step is done.
 	if Config.TRAINING.enabled then
 		local raw = attr(player, "Training")
@@ -2010,6 +2020,10 @@ local function refresh()
 		local bonus = math.floor(level * Config.DEPTH.rewardPerLevel * 100 + 0.5)
 		table.insert(lines, string.format("%s%s  +%d%%%s", if phase == "Dream" then "" else "NEXT: ", Config.levelName(level), bonus, if payLine then "" else " TOKENS"))
 	end
+	local holding = attr(state, "HoldDepth")
+	if phase ~= "Dream" and type(holding) == "number" and holding > 0 then
+		table.insert(lines, string.format("SHOP: HOLD %s", Config.levelName(holding)))
+	end
 	if payLine then
 		table.insert(lines, payLine)
 	end
@@ -2440,6 +2454,12 @@ for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleep
 		end
 	end)
 end
+
+state:GetAttributeChangedSignal("HoldDepth"):Connect(function()
+	if shop.Visible then
+		rebuildShop()
+	end
+end)
 
 local elapsed = 0
 -- Dream Soda: for a few seconds the nearest puzzle pieces and batteries glow

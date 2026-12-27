@@ -1725,6 +1725,7 @@ expect(waitFor(Config.EMPTY_GRACE + 10, function()
 end) ~= nil, "the dream ends when nobody is left to help")
 expect(toasted("Everyone is in Lost & Found", mark), "players are told why the dream ended")
 expect(state:GetAttribute("Depth") == 0 and toasted("back on the ground floor", mark), "a dream nobody wakes from resets the level")
+expect(state:GetAttribute("HoldDepth") == 1 and state:GetAttribute("HoldCost") == Config.ELEVATOR.perLevel and toasted("Anyone can hold it at LEVEL B1 for " .. Config.ELEVATOR.perLevel, mark), "and the elevator can be held at the level just lost: " .. tostring(state:GetAttribute("HoldDepth")))
 expect(waitFor(20, function()
 	return state:GetAttribute("Phase") == "Intermission"
 end) ~= nil, "back to intermission after a lost round")
@@ -2864,6 +2865,53 @@ do
 	Mock.advance(Config.RECEIPT.delay + 0.5)
 	expect(ui("Receipt/Card").Visible == false and ui("Receipt/Foot").Visible == true, "a receipt without a card keeps its foot line")
 	Config.SCRATCH.force = -1
+
+	-- Holding the elevator. Alice woke up, so the next dream is on level B1; nobody wakes from that one.
+	send(bob, "Debug", "close")
+	waitFor(60, function()
+		return state:GetAttribute("Phase") == "Intermission"
+	end)
+	expect(state:GetAttribute("Depth") == 1 and state:GetAttribute("HoldDepth") == 0, "one level down, and nothing to hold after a dream somebody woke from: " .. tostring(state:GetAttribute("Depth")))
+	mark = #Mock.sent
+	send(alice, "HoldElevator")
+	expect(toasted("The elevator is not waiting", mark) and alice:GetAttribute("Tokens") == wallet, "with no offer standing, asking costs nothing")
+	send(bob, "Debug", "skip")
+	waitFor(60, function()
+		return state:GetAttribute("Phase") == "Dream" and status(alice) == "Active"
+	end)
+	Mock.advance(1.5)
+	mark = #Mock.sent
+	send(bob, "Debug", "close")
+	waitFor(60, function()
+		for _, p in { alice, bob } do
+			p:SetAttribute("Hidden", true)
+		end
+		return state:GetAttribute("Phase") == "Intermission"
+	end)
+	local cost = Config.ELEVATOR.perLevel
+	expect(state:GetAttribute("Depth") == 0 and state:GetAttribute("HoldDepth") == 1 and state:GetAttribute("HoldCost") == cost, "nobody woke up on level B1: back to the ground floor, with the elevator on offer: " .. tostring(state:GetAttribute("HoldDepth")))
+	Mock.advance(0.5)
+	expect(string.find(ui("Top/Tonight").Text, "SHOP: HOLD LEVEL B1", 1, true) ~= nil, "the HUD points at the shop: '" .. ui("Top/Tonight").Text .. "'")
+	click("Side/Wallet/ShopButton")
+	if not ui("Shop").Visible then
+		click("Side/Wallet/ShopButton")
+	end
+	local hold = ui("Shop/Items/Hold the elevator/Action")
+	expect(hold ~= nil and hold.Text == "HOLD  " .. cost and string.find(ui("Shop/Items/Hold the elevator/Detail").Text, "LEVEL B1", 1, true) ~= nil, "the shop offers it, with the level and the price")
+	wallet = alice:GetAttribute("Tokens")
+	local bobs = bob:GetAttribute("Tokens")
+	mark = #Mock.sent
+	click("Shop/Items/Hold the elevator/Action")
+	Mock.advance(0.3)
+	expect(alice:GetAttribute("Tokens") == wallet - cost and bob:GetAttribute("Tokens") == bobs and state:GetAttribute("Depth") == 1 and state:GetAttribute("HoldDepth") == 0, "one player pays and the next dream is back on level B1: " .. tostring(state:GetAttribute("Depth")))
+	expect(toasted("Alice held the elevator. Next dream: LEVEL B1", mark) and ui("Shop/Items/Hold the elevator") == nil, "everyone is told, and the offer is gone from the shop")
+	send(bob, "HoldElevator")
+	expect(bob:GetAttribute("Tokens") == bobs and state:GetAttribute("Depth") == 1, "it cannot be bought twice")
+	send(bob, "Debug", "skip")
+	waitFor(60, function()
+		return state:GetAttribute("Phase") == "Dream"
+	end)
+	expect(state:GetAttribute("Depth") == 1 and state:GetAttribute("HoldDepth") == 0, "the dream that starts is on the level that was held")
 end
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))

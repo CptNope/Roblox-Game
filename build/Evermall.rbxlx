@@ -832,6 +832,14 @@ function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
 
+-- Holding the elevator: when nobody wakes up from a dream below the ground
+-- floor, the next dream is back on the ground floor. Until that dream starts,
+-- any one player can pay Mall Tokens to have it start on the level just lost.
+Config.ELEVATOR = {
+	enabled = true,
+	perLevel = 100, -- Mall Tokens for each level held: level B3 costs three times this
+}
+
 -- Scratch cards: one is stapled to the receipt every time a player wakes up.
 -- The prize is drawn (and handed over) on the server as the receipt is sent;
 -- scratching only reveals it. Cards are earned by playing and cannot be bought,
@@ -4160,6 +4168,32 @@ local function costume(player: Player)
 		board.Parent = head
 	end
 end
+-- Holding the elevator: the level a dream nobody woke from was on, while the
+-- offer to start the next dream there still stands (0 when there is none).
+local heldDepth = 0
+local function offerElevator(level: number)
+	heldDepth = level
+	state:SetAttribute("HoldDepth", level)
+	state:SetAttribute("HoldCost", level * Config.ELEVATOR.perLevel)
+end
+offerElevator(0)
+local function holdElevator(player: Player)
+	local r = round
+	if heldDepth <= 0 or (r and not r.over) then
+		toast(player, "The elevator is not waiting for anyone.")
+		return
+	end
+	local level = heldDepth
+	if not Data.spend(player, level * Config.ELEVATOR.perLevel, "hold_elevator") then
+		toast(player, "Not enough Mall Tokens.", "bad")
+		return
+	end
+	depth = level
+	offerElevator(0)
+	state:SetAttribute("Depth", nextDepth())
+	toast(nil, string.format("%s held the elevator. Next dream: %s.", player.DisplayName, Config.levelName(level)), "good")
+end
+
 -- Sign up for, or back out of, the next dream's night shift. Only out in the lot.
 local function signUp(player: Player)
 	if not Config.NIGHTSHIFT.enabled then
@@ -4651,6 +4685,7 @@ end
 -- Starting a round: build the mall and wire up everything in it
 -------------------------------------------------------------------------------
 local function startRound(): Round
+	offerElevator(0) -- too late to hold it now
 	-- Tonight's loyalty card: three of the stamp puzzles, in a fixed display order.
 	local pool = table.clone(Config.Objectives)
 	if #Config.FORCE_OBJECTIVES == 3 then
@@ -5650,6 +5685,11 @@ local function finish(r: Round, reason: string)
 	elseif coming < r.depth then
 		toast(nil, "Next dream: back on the " .. string.lower(Config.levelName(coming)) .. ".", "pa")
 	end
+	-- Nobody woke up below the ground floor: the level can be bought back until the next dream starts.
+	if Config.ELEVATOR.enabled and not r.anyEscaped and r.depth > 0 and Config.FORCE_DEPTH < 0 and reason ~= "error" then
+		offerElevator(r.depth)
+		toast(nil, string.format("The elevator is on its way back up. Anyone can hold it at %s for %d Mall Tokens, in the shop.", Config.levelName(r.depth), r.depth * Config.ELEVATOR.perLevel), "pa")
+	end
 
 	local stampCount = 0
 	for _, done in r.stamps do
@@ -5993,6 +6033,8 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		callOut(player)
 	elseif kind == "WakeAll" then
 		wakeEveryone(player, false)
+	elseif kind == "HoldElevator" then
+		holdElevator(player)
 	elseif kind == "Scratched" then
 		local won = bigWins[player]
 		bigWins[player] = nil
@@ -8444,6 +8486,16 @@ local function rebuildShop()
 		end
 	end
 
+	-- The elevator: after a dream nobody woke from, the level can be bought back.
+	local holdDepth = attr(state, "HoldDepth")
+	local holdCost = attr(state, "HoldCost")
+	if type(holdDepth) == "number" and holdDepth > 0 and type(holdCost) == "number" then
+		heading("THE ELEVATOR  ·  nobody woke up, so it is going back to the ground floor")
+		row("Hold the elevator", string.format("Next dream on %s again  ·  one payment for everyone", Config.levelName(holdDepth)), string.format("HOLD  %d", holdCost), GOLD, balance >= holdCost, function()
+			net:FireServer("HoldElevator")
+		end)
+	end
+
 	-- Staff training, until every step is done.
 	if Config.TRAINING.enabled then
 		local raw = attr(player, "Training")
@@ -9748,6 +9800,10 @@ local function refresh()
 		local bonus = math.floor(level * Config.DEPTH.rewardPerLevel * 100 + 0.5)
 		table.insert(lines, string.format("%s%s  +%d%%%s", if phase == "Dream" then "" else "NEXT: ", Config.levelName(level), bonus, if payLine then "" else " TOKENS"))
 	end
+	local holding = attr(state, "HoldDepth")
+	if phase ~= "Dream" and type(holding) == "number" and holding > 0 then
+		table.insert(lines, string.format("SHOP: HOLD %s", Config.levelName(holding)))
+	end
 	if payLine then
 		table.insert(lines, payLine)
 	end
@@ -10178,6 +10234,12 @@ for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleep
 		end
 	end)
 end
+
+state:GetAttributeChangedSignal("HoldDepth"):Connect(function()
+	if shop.Visible then
+		rebuildShop()
+	end
+end)
 
 local elapsed = 0
 -- Dream Soda: for a few seconds the nearest puzzle pieces and batteries glow

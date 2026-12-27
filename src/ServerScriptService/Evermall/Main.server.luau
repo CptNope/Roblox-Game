@@ -833,6 +833,32 @@ local function costume(player: Player)
 		board.Parent = head
 	end
 end
+-- Holding the elevator: the level a dream nobody woke from was on, while the
+-- offer to start the next dream there still stands (0 when there is none).
+local heldDepth = 0
+local function offerElevator(level: number)
+	heldDepth = level
+	state:SetAttribute("HoldDepth", level)
+	state:SetAttribute("HoldCost", level * Config.ELEVATOR.perLevel)
+end
+offerElevator(0)
+local function holdElevator(player: Player)
+	local r = round
+	if heldDepth <= 0 or (r and not r.over) then
+		toast(player, "The elevator is not waiting for anyone.")
+		return
+	end
+	local level = heldDepth
+	if not Data.spend(player, level * Config.ELEVATOR.perLevel, "hold_elevator") then
+		toast(player, "Not enough Mall Tokens.", "bad")
+		return
+	end
+	depth = level
+	offerElevator(0)
+	state:SetAttribute("Depth", nextDepth())
+	toast(nil, string.format("%s held the elevator. Next dream: %s.", player.DisplayName, Config.levelName(level)), "good")
+end
+
 -- Sign up for, or back out of, the next dream's night shift. Only out in the lot.
 local function signUp(player: Player)
 	if not Config.NIGHTSHIFT.enabled then
@@ -1324,6 +1350,7 @@ end
 -- Starting a round: build the mall and wire up everything in it
 -------------------------------------------------------------------------------
 local function startRound(): Round
+	offerElevator(0) -- too late to hold it now
 	-- Tonight's loyalty card: three of the stamp puzzles, in a fixed display order.
 	local pool = table.clone(Config.Objectives)
 	if #Config.FORCE_OBJECTIVES == 3 then
@@ -2323,6 +2350,11 @@ local function finish(r: Round, reason: string)
 	elseif coming < r.depth then
 		toast(nil, "Next dream: back on the " .. string.lower(Config.levelName(coming)) .. ".", "pa")
 	end
+	-- Nobody woke up below the ground floor: the level can be bought back until the next dream starts.
+	if Config.ELEVATOR.enabled and not r.anyEscaped and r.depth > 0 and Config.FORCE_DEPTH < 0 and reason ~= "error" then
+		offerElevator(r.depth)
+		toast(nil, string.format("The elevator is on its way back up. Anyone can hold it at %s for %d Mall Tokens, in the shop.", Config.levelName(r.depth), r.depth * Config.ELEVATOR.perLevel), "pa")
+	end
 
 	local stampCount = 0
 	for _, done in r.stamps do
@@ -2666,6 +2698,8 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		callOut(player)
 	elseif kind == "WakeAll" then
 		wakeEveryone(player, false)
+	elseif kind == "HoldElevator" then
+		holdElevator(player)
 	elseif kind == "Scratched" then
 		local won = bigWins[player]
 		bigWins[player] = nil

@@ -818,6 +818,14 @@ function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
 
+-- Holding the elevator: when nobody wakes up from a dream below the ground
+-- floor, the next dream is back on the ground floor. Until that dream starts,
+-- any one player can pay Mall Tokens to have it start on the level just lost.
+Config.ELEVATOR = {
+	enabled = true,
+	perLevel = 100, -- Mall Tokens for each level held: level B3 costs three times this
+}
+
 -- Scratch cards: one is stapled to the receipt every time a player wakes up.
 -- The prize is drawn (and handed over) on the server as the receipt is sent;
 -- scratching only reveals it. Cards are earned by playing and cannot be bought,
