@@ -2127,11 +2127,11 @@ do
 	label.Size = UDim2.new(1, 0, 0, 0)
 	label.AutomaticSize = Enum.AutomaticSize.Y
 	label.BackgroundColor3 = BG
-	label.BackgroundTransparency = 0.3
+	label.BackgroundTransparency = 0.15
 	label.BorderSizePixel = 0
 	label.TextSize = 14
 	label.TextColor3 = GOLD
-	label.Font = Enum.Font.GothamMedium
+	label.Font = Enum.Font.GothamBold
 	label.TextWrapped = true
 	round(label, 6)
 	local pad = Instance.new("UIPadding")
