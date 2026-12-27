@@ -213,9 +213,10 @@ of it can be done from the game's code.
    scroll to Initiate ownership transfer, pick the group, type the game's name
    to confirm. It is free and it cannot be moved back to a personal account.
    Saved player data moves with it.
-5. **Check the game after the transfer**: passes, products and badges keep
-   their IDs, but open the shop in a Studio playtest and confirm BUY still
-   opens the right prompts.
+5. **Check the game after the transfer**: I could not confirm from Roblox's
+   pages what happens to passes, products and badges, so open the shop in a
+   Studio playtest and confirm BUY still opens the right prompts, and that a
+   badge still awards. If any ID changed, it goes in `Config.luau`.
 6. **Set the split**: Creator Hub > the group > Finances > Payouts. Add a
    recurring split for EVERMALL of 50% to Chloe and 50% to Jeremy. The page
    can be locked on a brand-new group (Roblox cites the group's age or having
@@ -226,7 +227,8 @@ of it can be done from the game's code.
 
 Two things to know about the money:
 
-- Each member's cut of a sale is rounded down to a whole Robux, so on the
+- A bug report from autumn 2026 says each member's cut of a sale is rounded
+  down to a whole Robux (it may have been fixed since). If so, on the
   cheapest item (25 Robux, about 17 after Roblox's share) a 50% split pays 8
   to each and leaves 1 in the group's balance. It adds up correctly over time
   only if the leftover is paid out now and then.
