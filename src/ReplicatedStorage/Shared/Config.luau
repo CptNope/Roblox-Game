@@ -439,6 +439,7 @@ Config.Trails = {
 	{ id = "trail_ribbon", name = "Ribbon-Cutting Trail", cost = -3, color = Color3.fromRGB(255, 70, 60) },
 	{ id = "trail_elevator", name = "Elevator Trail", cost = -5, color = Color3.fromRGB(230, 230, 240) },
 	{ id = "trail_week_receipt", name = "Receipt Tape Trail", cost = 700, color = Color3.fromRGB(244, 241, 232), week = 2 },
+	{ id = "trail_lucky", name = "Lucky Ticket Trail", cost = -8, color = Color3.fromRGB(255, 205, 60) }, -- scratch card prize
 }
 Config.Titles = {
 	{ id = "title_shopper", name = "Shopper", cost = 0, need = 0 },
@@ -816,6 +817,29 @@ end
 function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
+
+-- Scratch cards: one is stapled to the receipt every time a player wakes up.
+-- The prize is drawn (and handed over) on the server as the receipt is sent;
+-- scratching only reveals it. Cards are earned by playing and cannot be bought,
+-- which keeps them clear of Roblox's rules for paid random items. Prizes are
+-- listed best first; `odds` are out of 1000 and add up to 1000.
+export type ScratchPrize = { id: string, odds: number, text: string, tokens: number, revives: number, scares: number, item: string? }
+local scratchPrizes: { ScratchPrize } = {
+	-- The trail once, then its token value for anyone who already has it.
+	{ id = "trail", odds = 5, text = "THE LUCKY TICKET TRAIL", tokens = 500, revives = 0, scares = 0, item = "trail_lucky" },
+	{ id = "jackpot", odds = 15, text = "250 MALL TOKENS", tokens = 250, revives = 0, scares = 0 },
+	{ id = "wake", odds = 40, text = "1 WAKE-UP TOKEN", tokens = 0, revives = 1, scares = 0 },
+	{ id = "scare", odds = 90, text = "1 JUMP SCARE", tokens = 0, revives = 0, scares = 1 },
+	{ id = "fifty", odds = 250, text = "50 MALL TOKENS", tokens = 50, revives = 0, scares = 0 },
+	{ id = "twenty", odds = 600, text = "20 MALL TOKENS", tokens = 20, revives = 0, scares = 0 },
+}
+Config.SCRATCH = {
+	enabled = true,
+	prizes = scratchPrizes,
+	luckyFrom = 3, -- from this level down a card is drawn twice and the better prize kept
+	announce = 2, -- the best this-many prizes are told to the whole server when scratched
+	force = -1, -- 0 to 1 uses that draw for every card (events, testing); -1 is normal play
+}
 
 -- Staff training: a new shopper's first goals, each paid once, ever. The step
 -- still to do shows under the clock inside a dream. `key` and `touch` are how

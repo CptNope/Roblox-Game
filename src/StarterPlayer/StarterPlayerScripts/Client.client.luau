@@ -864,6 +864,8 @@ local function rebuildShop()
 			row(name, "Wake up from the last floor, level B5", "ENDING", PINK, false, function() end)
 		elseif cost == -7 then
 			row(name, "Finish staff training", "TRAINING", GOOD, false, function() end)
+		elseif cost == -8 then
+			row(name, "Scratch card prize", "LUCKY", GOLD, false, function() end)
 		else
 			row(name, if limited then string.format("%s  ·  %d Mall Tokens", limited, cost) else string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
 				net:FireServer("Buy", id)
@@ -966,6 +968,14 @@ local function rebuildShop()
 	for _, trail in Config.Trails do
 		if listed(trail) then
 			cosmetic(trail.id, trail.name, trail.cost, 0, attr(player, "Trail") == trail.id)
+		end
+	end
+	-- Scratch cards: every prize and how often it comes up.
+	if Config.SCRATCH.enabled then
+		heading(string.format("SCRATCH CARDS  ·  free with every wake-up  ·  drawn twice from %s down", Config.levelName(Config.SCRATCH.luckyFrom)))
+		for _, prize in Config.SCRATCH.prizes do
+			local odds = if prize.odds % 10 == 0 then string.format("%d%%", prize.odds // 10) else string.format("%.1f%%", prize.odds / 10)
+			row(prize.text, if prize.item then string.format("%s of cards  ·  %d Mall Tokens if you own it", odds, prize.tokens) else odds .. " of cards", "PRIZE", DIM, false, function() end)
 		end
 	end
 end
@@ -1741,10 +1751,39 @@ do
 	receiptKeep.Name = "Keep"
 	receiptKeep.TextSize = 13
 	receiptKeep.ZIndex = 31
+	-- The scratch card stapled to a wake-up receipt. The prize is already in the
+	-- player's pocket; scratching (or putting the receipt away) shows what it was.
+	local SCRATCH_SILVER = Color3.fromRGB(168, 170, 178)
+	local receiptCard = button(receipt, UDim2.new(1, -32, 0, 30), UDim2.fromOffset(16, 0), "", SCRATCH_SILVER)
+	receiptCard.Name = "Card"
+	receiptCard.TextSize = 13
+	receiptCard.ZIndex = 31
+	receiptCard.Visible = false
+	local cardPrize: string? = nil -- what the card says, until it has been shown
+	local function revealCard(scratched: boolean)
+		local prize = cardPrize
+		if not prize then
+			return
+		end
+		cardPrize = nil
+		receiptCard.Text = "YOU WON " .. prize
+		receiptCard.BackgroundColor3 = GOLD
+		receiptCard.AutoButtonColor = false
+		if scratched then
+			play("Chime", 1.5)
+		else
+			showToast("Your scratch card: " .. prize .. ".", "good")
+		end
+		net:FireServer("Scratched")
+	end
+	receiptCard.MouseButton1Click:Connect(function()
+		revealCard(true)
+	end)
 	local receiptToken = 0
 	function hideReceipt()
 		receiptToken += 1
 		receipt.Visible = false
+		revealCard(false)
 	end
 	receiptKeep.MouseButton1Click:Connect(hideReceipt)
 	-- The one button offers the Welcome Pack until it is bought, then membership.
@@ -1825,7 +1864,20 @@ do
 			place(receiptMember, 4)
 			place(receiptJoin, 6)
 		end
-		place(receiptFoot, 6)
+		-- A scratch card takes the place of the line at the foot.
+		revealCard(false) -- an older card nobody scratched
+		local card = if type(info.card) == "string" and info.card ~= "" then info.card else nil
+		cardPrize = card
+		receiptCard.Visible = card ~= nil
+		receiptFoot.Visible = card == nil
+		if card then
+			receiptCard.Text = "SCRATCH CARD: TAP TO SCRATCH"
+			receiptCard.BackgroundColor3 = SCRATCH_SILVER
+			receiptCard.AutoButtonColor = true
+			place(receiptCard, 6)
+		else
+			place(receiptFoot, 6)
+		end
 		place(receiptKeep, 0)
 		receipt.Size = UDim2.fromOffset(300, y + 14)
 		receiptToken += 1
@@ -1838,6 +1890,7 @@ do
 			task.delay(Config.RECEIPT.seconds, function()
 				if mine == receiptToken then
 					receipt.Visible = false
+					revealCard(false)
 				end
 			end)
 		end)

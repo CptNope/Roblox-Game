@@ -310,6 +310,55 @@ function Data.collect(player: Player, id: string, entry: string): string?
 	return nil
 end
 
+-- A scratch card. `draws` are numbers from 0 up to 1, one per draw; the best
+-- prize among them is handed over. Returns what the card says and how good it
+-- is (1 is the best prize on the list).
+function Data.scratch(player: Player, draws: { number }): (string?, number)
+	local profile = profiles[player]
+	local prizes = Config.SCRATCH.prizes
+	if not profile or #draws == 0 then
+		return nil, #prizes
+	end
+	local best = #prizes
+	for _, draw in draws do
+		local upTo = 0
+		for i, prize in prizes do
+			upTo += prize.odds
+			if draw * 1000 < upTo then
+				best = math.min(best, i)
+				break
+			end
+		end
+	end
+	local prize = prizes[best]
+	local text = prize.text
+	local tokens = prize.tokens
+	if prize.item then
+		if profile.owned[prize.item] then
+			text = string.format("%d MALL TOKENS", tokens)
+		else
+			profile.owned[prize.item] = true
+			tokens = 0
+		end
+	end
+	if prize.scares > 0 and not Config.SCARE.enabled then
+		-- Scares are switched off: the card pays the next prize down instead.
+		local instead = prizes[best + 1] or prize
+		text = instead.text
+		tokens = instead.tokens
+	else
+		profile.scares += prize.scares
+	end
+	profile.revives += prize.revives
+	if tokens > 0 then
+		-- Paid exactly as printed: no membership or friends multiplier on a card.
+		profile.tokens += tokens
+		Analytics.earned(player, tokens, profile.tokens, "ScratchCard", prize.id)
+	end
+	Data.sync(player)
+	return text, best
+end
+
 -- Staff training: tick a step off. Returns the step when it was still to do
 -- (the caller pays it), and whether that was the last one.
 function Data.train(player: Player, id: string): (Config.TrainingStep?, boolean)
@@ -1024,6 +1073,8 @@ function Data.buyCosmetic(player: Player, id: string): string
 		return "That one is for waking up from the last floor."
 	elseif cost == -7 then
 		return "That one is for finishing staff training."
+	elseif cost == -8 then
+		return "That one is a scratch card prize."
 	elseif profile.tokens < cost then
 		return "Not enough Mall Tokens."
 	end

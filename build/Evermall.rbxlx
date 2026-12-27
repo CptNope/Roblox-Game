@@ -453,6 +453,7 @@ Config.Trails = {
 	{ id = "trail_ribbon", name = "Ribbon-Cutting Trail", cost = -3, color = Color3.fromRGB(255, 70, 60) },
 	{ id = "trail_elevator", name = "Elevator Trail", cost = -5, color = Color3.fromRGB(230, 230, 240) },
 	{ id = "trail_week_receipt", name = "Receipt Tape Trail", cost = 700, color = Color3.fromRGB(244, 241, 232), week = 2 },
+	{ id = "trail_lucky", name = "Lucky Ticket Trail", cost = -8, color = Color3.fromRGB(255, 205, 60) }, -- scratch card prize
 }
 Config.Titles = {
 	{ id = "title_shopper", name = "Shopper", cost = 0, need = 0 },
@@ -830,6 +831,29 @@ end
 function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
+
+-- Scratch cards: one is stapled to the receipt every time a player wakes up.
+-- The prize is drawn (and handed over) on the server as the receipt is sent;
+-- scratching only reveals it. Cards are earned by playing and cannot be bought,
+-- which keeps them clear of Roblox's rules for paid random items. Prizes are
+-- listed best first; `odds` are out of 1000 and add up to 1000.
+export type ScratchPrize = { id: string, odds: number, text: string, tokens: number, revives: number, scares: number, item: string? }
+local scratchPrizes: { ScratchPrize } = {
+	-- The trail once, then its token value for anyone who already has it.
+	{ id = "trail", odds = 5, text = "THE LUCKY TICKET TRAIL", tokens = 500, revives = 0, scares = 0, item = "trail_lucky" },
+	{ id = "jackpot", odds = 15, text = "250 MALL TOKENS", tokens = 250, revives = 0, scares = 0 },
+	{ id = "wake", odds = 40, text = "1 WAKE-UP TOKEN", tokens = 0, revives = 1, scares = 0 },
+	{ id = "scare", odds = 90, text = "1 JUMP SCARE", tokens = 0, revives = 0, scares = 1 },
+	{ id = "fifty", odds = 250, text = "50 MALL TOKENS", tokens = 50, revives = 0, scares = 0 },
+	{ id = "twenty", odds = 600, text = "20 MALL TOKENS", tokens = 20, revives = 0, scares = 0 },
+}
+Config.SCRATCH = {
+	enabled = true,
+	prizes = scratchPrizes,
+	luckyFrom = 3, -- from this level down a card is drawn twice and the better prize kept
+	announce = 2, -- the best this-many prizes are told to the whole server when scratched
+	force = -1, -- 0 to 1 uses that draw for every card (events, testing); -1 is normal play
+}
 
 -- Staff training: a new shopper's first goals, each paid once, ever. The step
 -- still to do shows under the clock inside a dream. `key` and `touch` are how
@@ -1854,6 +1878,55 @@ function Data.collect(player: Player, id: string, entry: string): string?
 	return nil
 end
 
+-- A scratch card. `draws` are numbers from 0 up to 1, one per draw; the best
+-- prize among them is handed over. Returns what the card says and how good it
+-- is (1 is the best prize on the list).
+function Data.scratch(player: Player, draws: { number }): (string?, number)
+	local profile = profiles[player]
+	local prizes = Config.SCRATCH.prizes
+	if not profile or #draws == 0 then
+		return nil, #prizes
+	end
+	local best = #prizes
+	for _, draw in draws do
+		local upTo = 0
+		for i, prize in prizes do
+			upTo += prize.odds
+			if draw * 1000 < upTo then
+				best = math.min(best, i)
+				break
+			end
+		end
+	end
+	local prize = prizes[best]
+	local text = prize.text
+	local tokens = prize.tokens
+	if prize.item then
+		if profile.owned[prize.item] then
+			text = string.format("%d MALL TOKENS", tokens)
+		else
+			profile.owned[prize.item] = true
+			tokens = 0
+		end
+	end
+	if prize.scares > 0 and not Config.SCARE.enabled then
+		-- Scares are switched off: the card pays the next prize down instead.
+		local instead = prizes[best + 1] or prize
+		text = instead.text
+		tokens = instead.tokens
+	else
+		profile.scares += prize.scares
+	end
+	profile.revives += prize.revives
+	if tokens > 0 then
+		-- Paid exactly as printed: no membership or friends multiplier on a card.
+		profile.tokens += tokens
+		Analytics.earned(player, tokens, profile.tokens, "ScratchCard", prize.id)
+	end
+	Data.sync(player)
+	return text, best
+end
+
 -- Staff training: tick a step off. Returns the step when it was still to do
 -- (the caller pays it), and whether that was the last one.
 function Data.train(player: Player, id: string): (Config.TrainingStep?, boolean)
@@ -2568,6 +2641,8 @@ function Data.buyCosmetic(player: Player, id: string): string
 		return "That one is for waking up from the last floor."
 	elseif cost == -7 then
 		return "That one is for finishing staff training."
+	elseif cost == -8 then
+		return "That one is a scratch card prize."
 	elseif profile.tokens < cost then
 		return "Not enough Mall Tokens."
 	end
@@ -3760,6 +3835,10 @@ local function pay(player: Player, base: number, label: string): number
 	return got
 end
 
+-- Scratch cards whose prize is worth telling the server about, until the
+-- winner has scratched and seen it for themselves.
+local bigWins: { [Player]: string } = {}
+
 -- Staff training: pay a step the first time the player does it.
 local function train(player: Player, id: string)
 	local step, finished = Data.train(player, id)
@@ -3793,7 +3872,7 @@ end
 -- Hand the receipt over when the dream ends for this player. `member` is what
 -- a Lifetime Member would have been paid, sent only to players who could buy
 -- the pass and have not.
-local function sendReceipt(player: Player, r: Round, outcome: string)
+local function sendReceipt(player: Player, r: Round, outcome: string, card: string?)
 	local tally = tallies[player]
 	tallies[player] = nil
 	if not Config.RECEIPT.enabled or not tally then
@@ -3815,6 +3894,7 @@ local function sendReceipt(player: Player, r: Round, outcome: string)
 		starter = Config.Products.StarterPack.id > 0 and player:GetAttribute("Starter") ~= true,
 		level = Config.levelName(r.depth),
 		outcome = outcome,
+		card = card, -- what the scratch card says, when one is stapled on
 		lines = lines,
 		total = total,
 		member = if offer then tally.member else 0,
@@ -3945,7 +4025,19 @@ local function escape(player: Player, r: Round)
 		toast(nil, player.DisplayName .. " went all the way down, and woke up.", "good")
 	end
 	net:FireClient(player, "Fade", if finished then Config.ENDING.line else "You wake up in your car.")
-	sendReceipt(player, r, "Escaped")
+	-- The scratch card: drawn and handed over now, revealed when the player scratches it.
+	local card: string? = nil
+	if Config.SCRATCH.enabled then
+		local forced = Config.SCRATCH.force
+		local draws = { if forced >= 0 then forced else rng:NextNumber() }
+		if r.depth >= Config.SCRATCH.luckyFrom then
+			table.insert(draws, if forced >= 0 then forced else rng:NextNumber())
+		end
+		local text, rank = Data.scratch(player, draws)
+		card = text
+		bigWins[player] = if text and rank <= Config.SCRATCH.announce then text else nil
+	end
+	sendReceipt(player, r, "Escaped", card)
 	task.delay(0.8, function()
 		teleport(player, lobby.spawn, 6)
 	end)
@@ -5744,6 +5836,7 @@ end
 
 Players.PlayerRemoving:Connect(function(player: Player)
 	tallies[player] = nil
+	bigWins[player] = nil
 	lastCall[player] = nil
 	callHinted[player] = nil
 	nightShift[player] = nil
@@ -5900,6 +5993,12 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		callOut(player)
 	elseif kind == "WakeAll" then
 		wakeEveryone(player, false)
+	elseif kind == "Scratched" then
+		local won = bigWins[player]
+		bigWins[player] = nil
+		if won then
+			toast(nil, string.format("%s scratched a card: %s!", player.DisplayName, won), "good")
+		end
 	elseif kind == "NightShift" then
 		signUp(player)
 	elseif kind == "ScareBuy" then
@@ -8503,6 +8602,8 @@ local function rebuildShop()
 			row(name, "Wake up from the last floor, level B5", "ENDING", PINK, false, function() end)
 		elseif cost == -7 then
 			row(name, "Finish staff training", "TRAINING", GOOD, false, function() end)
+		elseif cost == -8 then
+			row(name, "Scratch card prize", "LUCKY", GOLD, false, function() end)
 		else
 			row(name, if limited then string.format("%s  ·  %d Mall Tokens", limited, cost) else string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
 				net:FireServer("Buy", id)
@@ -8605,6 +8706,14 @@ local function rebuildShop()
 	for _, trail in Config.Trails do
 		if listed(trail) then
 			cosmetic(trail.id, trail.name, trail.cost, 0, attr(player, "Trail") == trail.id)
+		end
+	end
+	-- Scratch cards: every prize and how often it comes up.
+	if Config.SCRATCH.enabled then
+		heading(string.format("SCRATCH CARDS  ·  free with every wake-up  ·  drawn twice from %s down", Config.levelName(Config.SCRATCH.luckyFrom)))
+		for _, prize in Config.SCRATCH.prizes do
+			local odds = if prize.odds % 10 == 0 then string.format("%d%%", prize.odds // 10) else string.format("%.1f%%", prize.odds / 10)
+			row(prize.text, if prize.item then string.format("%s of cards  ·  %d Mall Tokens if you own it", odds, prize.tokens) else odds .. " of cards", "PRIZE", DIM, false, function() end)
 		end
 	end
 end
@@ -9380,10 +9489,39 @@ do
 	receiptKeep.Name = "Keep"
 	receiptKeep.TextSize = 13
 	receiptKeep.ZIndex = 31
+	-- The scratch card stapled to a wake-up receipt. The prize is already in the
+	-- player's pocket; scratching (or putting the receipt away) shows what it was.
+	local SCRATCH_SILVER = Color3.fromRGB(168, 170, 178)
+	local receiptCard = button(receipt, UDim2.new(1, -32, 0, 30), UDim2.fromOffset(16, 0), "", SCRATCH_SILVER)
+	receiptCard.Name = "Card"
+	receiptCard.TextSize = 13
+	receiptCard.ZIndex = 31
+	receiptCard.Visible = false
+	local cardPrize: string? = nil -- what the card says, until it has been shown
+	local function revealCard(scratched: boolean)
+		local prize = cardPrize
+		if not prize then
+			return
+		end
+		cardPrize = nil
+		receiptCard.Text = "YOU WON " .. prize
+		receiptCard.BackgroundColor3 = GOLD
+		receiptCard.AutoButtonColor = false
+		if scratched then
+			play("Chime", 1.5)
+		else
+			showToast("Your scratch card: " .. prize .. ".", "good")
+		end
+		net:FireServer("Scratched")
+	end
+	receiptCard.MouseButton1Click:Connect(function()
+		revealCard(true)
+	end)
 	local receiptToken = 0
 	function hideReceipt()
 		receiptToken += 1
 		receipt.Visible = false
+		revealCard(false)
 	end
 	receiptKeep.MouseButton1Click:Connect(hideReceipt)
 	-- The one button offers the Welcome Pack until it is bought, then membership.
@@ -9464,7 +9602,20 @@ do
 			place(receiptMember, 4)
 			place(receiptJoin, 6)
 		end
-		place(receiptFoot, 6)
+		-- A scratch card takes the place of the line at the foot.
+		revealCard(false) -- an older card nobody scratched
+		local card = if type(info.card) == "string" and info.card ~= "" then info.card else nil
+		cardPrize = card
+		receiptCard.Visible = card ~= nil
+		receiptFoot.Visible = card == nil
+		if card then
+			receiptCard.Text = "SCRATCH CARD: TAP TO SCRATCH"
+			receiptCard.BackgroundColor3 = SCRATCH_SILVER
+			receiptCard.AutoButtonColor = true
+			place(receiptCard, 6)
+		else
+			place(receiptFoot, 6)
+		end
 		place(receiptKeep, 0)
 		receipt.Size = UDim2.fromOffset(300, y + 14)
 		receiptToken += 1
@@ -9477,6 +9628,7 @@ do
 			task.delay(Config.RECEIPT.seconds, function()
 				if mine == receiptToken then
 					receipt.Visible = false
+					revealCard(false)
 				end
 			end)
 		end)

@@ -590,6 +590,7 @@ Config.WEEKLY.enabled = false
 -- Staff training and payday pay tokens too: switched on and tested at the very end.
 Config.TRAINING.enabled = false
 Config.PAYDAY.enabled = false
+Config.SCRATCH.enabled = false -- scratch cards pay on every wake-up; tested at the end too
 Config.Badges.FirstEscape = 777
 Config.Badges.Rescuer = 778
 local alice, respawnAlice = addBot("Alice")
@@ -2770,6 +2771,50 @@ do
 	end
 	expect(alice:GetAttribute("Training") == "light,run,hide,stamp", "a loyalty stamp is the fourth: " .. tostring(alice:GetAttribute("Training")))
 	expect(string.find(alice:GetAttribute("Owned"), '"title_trained":true', 1, true) == nil, "no title before the last step")
+	-- Scratch cards, straight at the data first: every prize, with a known draw.
+	do
+		local prizes = Config.SCRATCH.prizes
+		local total = 0
+		for _, prize in prizes do
+			total += prize.odds
+		end
+		expect(total == 1000, "scratch card odds add up to 1000: " .. total)
+		local function pocket()
+			return { tokens = alice:GetAttribute("Tokens"), revives = alice:GetAttribute("Revives"), scares = alice:GetAttribute("Scares") }
+		end
+		local before = pocket()
+		local text, rank = Data.scratch(alice, { 0 })
+		expect(text == prizes[1].text and rank == 1 and string.find(alice:GetAttribute("Owned"), '"trail_lucky":true', 1, true) ~= nil and alice:GetAttribute("Tokens") == before.tokens, "the rarest card is the trail, and no tokens with it: " .. tostring(text))
+		text = Data.scratch(alice, { 0 })
+		expect(text == prizes[1].tokens .. " MALL TOKENS" and alice:GetAttribute("Tokens") == before.tokens + prizes[1].tokens, "someone who has the trail gets its token value instead: " .. tostring(text))
+		local at = prizes[1].odds
+		for i = 2, #prizes do
+			local prize = prizes[i]
+			before = pocket()
+			text, rank = Data.scratch(alice, { (at + 0.5) / 1000 })
+			local now = pocket()
+			expect(text == prize.text and rank == i and now.tokens == before.tokens + prize.tokens and now.revives == before.revives + prize.revives and now.scares == before.scares + prize.scares, "a draw just past " .. at .. " in 1000 is " .. prize.text .. ", paid exactly as printed: " .. tostring(text))
+			at += prize.odds
+		end
+		before = pocket()
+		text, rank = Data.scratch(alice, { 0.999, (prizes[1].odds + prizes[2].odds + 0.5) / 1000 })
+		expect(text == prizes[3].text and rank == 3 and pocket().revives == before.revives + prizes[3].revives, "with two draws the better prize is the one kept: " .. tostring(text))
+	end
+	Config.SCRATCH.enabled = true
+	do
+		local prizes = Config.SCRATCH.prizes
+		click("Side/Wallet/ShopButton")
+		if not ui("Shop").Visible then
+			click("Side/Wallet/ShopButton")
+		end
+		local rare, common = ui("Shop/Items/" .. prizes[2].text .. "/Detail"), ui("Shop/Items/" .. prizes[#prizes].text .. "/Detail")
+		expect(rare ~= nil and common ~= nil and rare.Text == "1.5% of cards" and common.Text == "60% of cards", "the shop lists every prize with its odds")
+		click("Side/Wallet/ShopButton")
+		alice:SetAttribute("Hidden", true)
+	end
+	Config.SCRATCH.force = (Config.SCRATCH.prizes[1].odds + 0.5) / 1000 -- the second prize on the list
+	local jackpot = Config.SCRATCH.prizes[2]
+	wallet = alice:GetAttribute("Tokens")
 	mark = #Mock.sent
 	place(alice, cellCenter("4,7"))
 	named("ExitLight")[1].Touched:Fire(rootOf(alice))
@@ -2778,6 +2823,47 @@ do
 	local slip = slips.of(alice, mark)
 	expect(slip ~= nil and slips.line(slip, "STAFF TRAINING").count == #steps + 1 and slips.line(slip, "STAFF TRAINING").tokens >= Config.TRAINING.bonus + 100, "the receipt lists the training pay, bonus included")
 	expect(chip() == "", "and the pinned line is gone")
+	-- The scratch card on that receipt.
+	expect(slip ~= nil and slip.card == jackpot.text, "a wake-up receipt has a scratch card stapled on: " .. tostring(slip and slip.card))
+	local paid = 0
+	if slip then
+		for _, line in slip.lines do
+			paid += line.tokens
+		end
+	end
+	local woke = if slip then slips.line(slip, "WOKE UP").tokens else 0
+	expect(slip ~= nil and slip.total == paid and woke > 0 and alice:GetAttribute("Tokens") >= wallet + woke + jackpot.tokens, "its prize is already in the pocket, and is not one of the receipt's lines: " .. tostring(alice:GetAttribute("Tokens") - wallet))
+	expect(not toasted("scratched a card", mark), "nobody is told before the winner has looked")
+	Mock.advance(Config.RECEIPT.delay + 0.5)
+	expect(ui("Receipt").Visible and ui("Receipt/Card").Visible and ui("Receipt/Card").Text == "SCRATCH CARD: TAP TO SCRATCH" and ui("Receipt/Foot").Visible == false, "the receipt shows the card, unscratched: " .. tostring(ui("Receipt/Card").Text))
+	mark = #Mock.sent
+	wallet = alice:GetAttribute("Tokens")
+	click("Receipt/Card")
+	expect(ui("Receipt/Card").Text == "YOU WON " .. jackpot.text and toasted("Alice scratched a card: " .. jackpot.text, mark), "scratching shows the prize, and a big one is announced: " .. tostring(ui("Receipt/Card").Text))
+	mark = #Mock.sent
+	click("Receipt/Card")
+	expect(not toasted("scratched a card", mark) and alice:GetAttribute("Tokens") == wallet, "scratching again does nothing")
+	-- A card nobody scratched is shown when the receipt is put away; a plain receipt has none.
+	net:FireClient(alice, "Receipt", { level = "GROUND FLOOR", outcome = "Escaped", lines = {}, total = 0, card = "20 MALL TOKENS" })
+	Mock.advance(Config.RECEIPT.delay + 0.5)
+	local shownBefore = 0
+	for _, t in ui("Toasts"):GetDescendants() do
+		if t:IsA("TextLabel") and string.find(t.Text, "Your scratch card: 20 MALL TOKENS", 1, true) then
+			shownBefore += 1
+		end
+	end
+	click("Receipt/Keep")
+	local shown = 0
+	for _, t in ui("Toasts"):GetDescendants() do
+		if t:IsA("TextLabel") and string.find(t.Text, "Your scratch card: 20 MALL TOKENS", 1, true) then
+			shown += 1
+		end
+	end
+	expect(shownBefore == 0 and shown == 1 and ui("Receipt").Visible == false, "putting the receipt away unscratched still says what the card was")
+	net:FireClient(alice, "Receipt", { level = "GROUND FLOOR", outcome = "Active", lines = {}, total = 0 })
+	Mock.advance(Config.RECEIPT.delay + 0.5)
+	expect(ui("Receipt/Card").Visible == false and ui("Receipt/Foot").Visible == true, "a receipt without a card keeps its foot line")
+	Config.SCRATCH.force = -1
 end
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))

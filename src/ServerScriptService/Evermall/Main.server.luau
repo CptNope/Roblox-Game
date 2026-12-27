@@ -508,6 +508,10 @@ local function pay(player: Player, base: number, label: string): number
 	return got
 end
 
+-- Scratch cards whose prize is worth telling the server about, until the
+-- winner has scratched and seen it for themselves.
+local bigWins: { [Player]: string } = {}
+
 -- Staff training: pay a step the first time the player does it.
 local function train(player: Player, id: string)
 	local step, finished = Data.train(player, id)
@@ -541,7 +545,7 @@ end
 -- Hand the receipt over when the dream ends for this player. `member` is what
 -- a Lifetime Member would have been paid, sent only to players who could buy
 -- the pass and have not.
-local function sendReceipt(player: Player, r: Round, outcome: string)
+local function sendReceipt(player: Player, r: Round, outcome: string, card: string?)
 	local tally = tallies[player]
 	tallies[player] = nil
 	if not Config.RECEIPT.enabled or not tally then
@@ -563,6 +567,7 @@ local function sendReceipt(player: Player, r: Round, outcome: string)
 		starter = Config.Products.StarterPack.id > 0 and player:GetAttribute("Starter") ~= true,
 		level = Config.levelName(r.depth),
 		outcome = outcome,
+		card = card, -- what the scratch card says, when one is stapled on
 		lines = lines,
 		total = total,
 		member = if offer then tally.member else 0,
@@ -693,7 +698,19 @@ local function escape(player: Player, r: Round)
 		toast(nil, player.DisplayName .. " went all the way down, and woke up.", "good")
 	end
 	net:FireClient(player, "Fade", if finished then Config.ENDING.line else "You wake up in your car.")
-	sendReceipt(player, r, "Escaped")
+	-- The scratch card: drawn and handed over now, revealed when the player scratches it.
+	local card: string? = nil
+	if Config.SCRATCH.enabled then
+		local forced = Config.SCRATCH.force
+		local draws = { if forced >= 0 then forced else rng:NextNumber() }
+		if r.depth >= Config.SCRATCH.luckyFrom then
+			table.insert(draws, if forced >= 0 then forced else rng:NextNumber())
+		end
+		local text, rank = Data.scratch(player, draws)
+		card = text
+		bigWins[player] = if text and rank <= Config.SCRATCH.announce then text else nil
+	end
+	sendReceipt(player, r, "Escaped", card)
 	task.delay(0.8, function()
 		teleport(player, lobby.spawn, 6)
 	end)
@@ -2492,6 +2509,7 @@ end
 
 Players.PlayerRemoving:Connect(function(player: Player)
 	tallies[player] = nil
+	bigWins[player] = nil
 	lastCall[player] = nil
 	callHinted[player] = nil
 	nightShift[player] = nil
@@ -2648,6 +2666,12 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		callOut(player)
 	elseif kind == "WakeAll" then
 		wakeEveryone(player, false)
+	elseif kind == "Scratched" then
+		local won = bigWins[player]
+		bigWins[player] = nil
+		if won then
+			toast(nil, string.format("%s scratched a card: %s!", player.DisplayName, won), "good")
+		end
 	elseif kind == "NightShift" then
 		signUp(player)
 	elseif kind == "ScareBuy" then
