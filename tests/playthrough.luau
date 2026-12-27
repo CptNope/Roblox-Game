@@ -63,8 +63,12 @@ do
 		claim("pass", key, pass.id)
 		pass.id = 0
 	end
+	-- Written but not yet created in Creator Hub: these show SOON in the shop.
+	-- Take a name off this list when its ID is pasted into Config.
+	local notCreatedYet = { WakeEveryone = true, StarterPack = true, GoldCard = true }
 	for key, product in Config.Products do
-		assert(product.id ~= 0, "product " .. key .. " has no ID")
+		assert(product.id ~= 0 or notCreatedYet[key], "product " .. key .. " has no ID")
+		assert(product.id == 0 or not notCreatedYet[key], "product " .. key .. " has an ID now: take it off the not-created-yet list")
 		claim("product", key, product.id)
 		product.id = 0
 	end
@@ -576,6 +580,9 @@ local function cellCenter(key)
 end
 
 Config.FORCE_OBJECTIVES = { "groceries", "security", "fuses" }
+-- The Rewards Club pays tokens at moments of its own, which would land in the
+-- middle of exact balance checks below. It is switched on and tested near the end.
+Config.SEASON.enabled = false
 Config.Badges.FirstEscape = 777
 Config.Badges.Rescuer = 778
 local alice, respawnAlice = addBot("Alice")
@@ -2213,6 +2220,94 @@ do
 	Config.Passes.VIP.id = 0
 end
 
+-- The Rewards Club and the Welcome Pack.
+do
+	local Data = require(evermall.Data)
+	local market = game:GetService("MarketplaceService")
+	local Granted = Enum.ProductPurchaseDecision.PurchaseGranted
+	local season = Config.SEASON
+	season.enabled = true
+	local function has(p, id)
+		return string.find(p:GetAttribute("Owned"), '"' .. id .. '":true', 1, true) ~= nil
+	end
+	local tokens, revives, scares = alice:GetAttribute("Tokens"), alice:GetAttribute("Revives"), alice:GetAttribute("Scares")
+	local told = Data.seasonPoints(alice, season.perTier - 10)
+	expect(#told == 0 and alice:GetAttribute("SeasonTier") == 0 and alice:GetAttribute("SeasonInto") == season.perTier - 10 and alice:GetAttribute("Tokens") == tokens, "Club Points short of a tier pay nothing yet")
+	told = Data.seasonPoints(alice, 20)
+	expect(#told == 1 and alice:GetAttribute("SeasonTier") == 1 and alice:GetAttribute("SeasonInto") == 10 and alice:GetAttribute("Tokens") == tokens + season.tokensFree, "reaching tier 1 pays the free row at once: " .. tostring(told[1]))
+	told = Data.seasonPoints(alice, 4 * season.perTier)
+	expect(#told == 4 and alice:GetAttribute("SeasonTier") == 5 and alice:GetAttribute("Tokens") == tokens + 5 * season.tokensFree and alice:GetAttribute("Revives") == revives + 1, "several tiers at once pay each one, and tier 5 adds a Wake-Up Token: " .. tostring(told[4]))
+	if not ui("Shop").Visible then
+		click("Side/Wallet/ShopButton")
+	end
+	Mock.advance(0.2)
+	expect(ui("Shop").Visible == true and ui("Shop/Items/Rewards Club tier 5 of 30/Detail").Text == "10 of 100 Club Points to tier 6", "the shop shows where the player stands: " .. ui("Shop/Items/Rewards Club tier 5 of 30/Detail").Text)
+	expect(ui("Shop/Items/Next free reward/Detail").Text == "Tier 6: 40 Mall Tokens" and ui("Shop/Items/Next Gold reward/Detail").Text == "Tier 6: 100 Mall Tokens" and ui("Shop/Items/Next Gold reward/Action").Text == "GOLD ROW", "and what the next tier pays on each row")
+	expect(ui("Shop/Items/Gold Card/Action").Text == "SOON" and ui("Shop/Items/Welcome Pack/Action").Text == "SOON" and ui("Shop/Items/Wake Everyone/Action").Text == "SOON", "products without an ID show as coming soon")
+	expect(ui("Shop/Items/Club Teal/Action").Text == "CLUB" and ui("Shop/Items/Welcome/Action").Text == "PACK", "club and pack cosmetics say where they come from")
+	send(alice, "Buy", "beam_club")
+	expect(not has(alice, "beam_club"), "a club reward cannot be bought with tokens")
+	-- The Gold Card: pays the Gold row for tiers already passed, then tier by tier.
+	Config.Products.GoldCard.id = 9301
+	Config.Products.StarterPack.id = 9303
+	tokens, scares = alice:GetAttribute("Tokens"), alice:GetAttribute("Scares")
+	local prompts = #Mock.prompts
+	send(alice, "Product", "GoldCard")
+	expect(#Mock.prompts == prompts + 1, "the Gold Card opens Roblox's purchase prompt")
+	expect(market.ProcessReceipt({ PlayerId = alice.UserId, ProductId = 9301, PurchaseId = "g-1" }) == Granted and alice:GetAttribute("SeasonGold") == true, "buying it opens the Gold row")
+	expect(alice:GetAttribute("Tokens") == tokens + 5 * season.tokensGold and alice:GetAttribute("Scares") == scares + 2, "and pays the five tiers already passed, tier 5's jump scares included")
+	Mock.advance(0.2)
+	expect(ui("Shop/Items/Gold Card/Action").Text == "OWNED" and ui("Shop/Items/Next Gold reward/Action").Text == "YOURS", "the shop shows the card as owned")
+	prompts = #Mock.prompts
+	send(alice, "Product", "GoldCard")
+	expect(#Mock.prompts == prompts, "it is not offered twice in one season")
+	tokens = alice:GetAttribute("Tokens")
+	told = Data.seasonPoints(alice, 5 * season.perTier)
+	expect(#told == 10 and alice:GetAttribute("SeasonTier") == 10 and alice:GetAttribute("Tokens") == tokens + 5 * (season.tokensFree + season.tokensGold) and has(alice, "title_club") and has(alice, "beam_champagne"), "with the card every tier pays both rows, and tier 10's title and beam arrive")
+	expect(bob:GetAttribute("SeasonTier") == 0 and not has(bob, "title_club"), "nobody else is paid")
+	told = Data.seasonPoints(alice, 100 * season.perTier)
+	expect(alice:GetAttribute("SeasonTier") == season.tiers and alice:GetAttribute("SeasonInto") == 0 and has(alice, "trail_season1") and has(alice, "title_opening") and #told == 40, "the season tops out at the last tier with everything paid once: " .. #told)
+	tokens = alice:GetAttribute("Tokens")
+	expect(#Data.seasonPoints(alice, 500) == 0 and alice:GetAttribute("Tokens") == tokens, "and pays nothing past the end")
+	Mock.advance(0.2)
+	expect(ui("Shop/Items/Rewards Club tier 30 of 30/Action").Text == "COMPLETE", "the shop says the season is complete")
+	-- A new season starts everyone again and keeps what was earned.
+	season.id = 2
+	Data.sync(alice)
+	expect(alice:GetAttribute("SeasonTier") == 0 and alice:GetAttribute("SeasonGold") == false and has(alice, "title_opening"), "a new season starts at tier 0 without the Gold Card, and last season's rewards stay")
+	season.id = 1
+	Data.sync(alice)
+	-- The Welcome Pack: once per player.
+	tokens, revives, scares = alice:GetAttribute("Tokens"), alice:GetAttribute("Revives"), alice:GetAttribute("Scares")
+	Mock.advance(0.2)
+	expect(ui("Shop/Items/Welcome Pack/Action").Text == "BUY", "the Welcome Pack is on sale once it has an ID")
+	expect(market.ProcessReceipt({ PlayerId = alice.UserId, ProductId = 9303, PurchaseId = "s-1" }) == Granted, "the Welcome Pack is granted")
+	local pack = Config.Products.StarterPack
+	expect(alice:GetAttribute("Tokens") == tokens + pack.tokens and alice:GetAttribute("Revives") == revives + pack.revives and alice:GetAttribute("Scares") == scares + pack.scares and has(alice, "beam_welcome") and alice:GetAttribute("Starter") == true, "it pays its tokens, Wake-Ups, scares and beam")
+	prompts = #Mock.prompts
+	send(alice, "Product", "StarterPack")
+	Mock.advance(0.2)
+	expect(#Mock.prompts == prompts and ui("Shop/Items/Welcome Pack") == nil, "and is not offered to that player again")
+	click("Side/Wallet/ShopButton")
+	expect(ui("Shop").Visible == false, "the shop is closed again")
+	-- On the receipt: Club Points, and the pack offered to someone who has not bought it.
+	expect(status(alice) ~= "Active", "Alice is out in the lot for the receipt checks: " .. status(alice))
+	local keepDelay = Config.RECEIPT.delay
+	Config.RECEIPT.delay = 0.2
+	net:FireClient(alice, "Receipt", { level = "LEVEL B1", outcome = "Escaped", total = 105, member = 210, starter = true, friends = false, club = { earned = 55, tier = 3, into = 20, per = 100, tiers = 30 }, lines = { { label = "WOKE UP", count = 1, tokens = 60 } } })
+	Mock.advance(0.5)
+	expect(ui("Receipt").Visible == true and ui("Receipt/Club").Text == "CLUB POINTS +55 - TIER 3 (20/100)", "the receipt shows Club Points and the tier: " .. ui("Receipt/Club").Text)
+	expect(ui("Receipt/Join").Text == "GET THE WELCOME PACK" and string.find(ui("Receipt/Member").Text, "500 TOKENS", 1, true) ~= nil, "and offers the Welcome Pack before membership: " .. ui("Receipt/Member").Text)
+	expect(ui("Receipt/Keep").Position.Y.Offset + ui("Receipt/Keep").Size.Y.Offset <= ui("Receipt").Size.Y.Offset and ui("Receipt").Size.Y.Offset <= 460, "still cut to fit")
+	prompts = #Mock.prompts
+	Config.Products.StarterPack.id = 9304 -- as it looks to a player who has not bought it
+	bob:SetAttribute("Starter", false)
+	click("Receipt/Join")
+	expect(ui("Receipt").Visible == false, "pressing the offer puts the receipt away")
+	Config.Products.StarterPack.id = 9303
+	Config.RECEIPT.delay = keepDelay
+end
+
 -- Calling out where the Night Manager can hear: he comes to look. Last of all,
 -- in a dream of its own, because it sends him across the mall.
 do
@@ -2271,6 +2366,75 @@ do
 	end)
 	expect(unheard > 30 and closest < 14, string.format("a Night Manager within earshot walks to where the call came from: from %.0f studs to %.0f", unheard, closest))
 	Config.CALL.hearing = hearing
+end
+
+-- Wake Everyone, and a real receipt with Club Points on it, in the same last dream.
+do
+	local market = game:GetService("MarketplaceService")
+	local Granted = Enum.ProductPurchaseDecision.PurchaseGranted
+	local function hide()
+		alice:SetAttribute("Hidden", true)
+		bob:SetAttribute("Hidden", true)
+	end
+	hide()
+	expect(status(alice) == "Active" and (status(bob) == "Active" or status(bob) == "Lost"), "both are in the last dream: " .. status(alice) .. " and " .. status(bob))
+	-- The server ignores requests that arrive within an eighth of a second of the last one.
+	local function pause()
+		Mock.advance(0.2)
+		hide()
+	end
+	if status(bob) == "Active" then
+		send(bob, "Debug", "caught")
+	end
+	pause()
+	expect(status(bob) == "Lost", "Bob is held at Lost & Found")
+	mark = #Mock.sent
+	send(alice, "WakeAll")
+	expect(status(bob) == "Lost" and toasted("Coming soon", mark), "with no ID yet Wake Everyone says it is coming soon")
+	Config.Products.WakeEveryone.id = 9302
+	local prompts = #Mock.prompts
+	pause()
+	send(alice, "WakeAll")
+	expect(#Mock.prompts == prompts + 1 and status(bob) == "Lost", "without a charge it opens the purchase prompt")
+	mark = #Mock.sent
+	expect(market.ProcessReceipt({ PlayerId = alice.UserId, ProductId = 9302, PurchaseId = "w-1" }) == Granted, "Wake Everyone is granted")
+	Mock.advance(0.2)
+	hide()
+	-- Dave and Erin are still on the server and may be held too, so the count is not checked.
+	expect(status(bob) == "Active" and alice:GetAttribute("WakeAll") == 0 and toasted("woke everyone up: ", mark), "bought while someone is held, it is used at once and everyone is told")
+	mark = #Mock.sent
+	expect(market.ProcessReceipt({ PlayerId = alice.UserId, ProductId = 9302, PurchaseId = "w-2" }) == Granted, "a second one is granted")
+	Mock.advance(0.2)
+	hide()
+	expect(alice:GetAttribute("WakeAll") == 1 and toasted("in your pocket", mark), "bought with nobody held, it is kept")
+	mark = #Mock.sent
+	send(alice, "WakeAll")
+	expect(alice:GetAttribute("WakeAll") == 1 and toasted("Nobody in your dream", mark), "and is not wasted when nobody is held")
+	send(bob, "Debug", "caught")
+	pause()
+	expect(status(bob) == "Lost", "Bob is caught again")
+	prompts = #Mock.prompts
+	send(alice, "WakeAll")
+	expect(status(bob) == "Active" and alice:GetAttribute("WakeAll") == 0 and #Mock.prompts == prompts, "a kept charge wakes the team without another purchase")
+	-- Closing time: real receipts, with Club Points and the Welcome Pack offer.
+	Config.SEASON.id = 3 -- a fresh season, so Alice has tiers left to climb
+	local tier = bob:GetAttribute("SeasonTier")
+	pause()
+	send(alice, "Debug", "stamp")
+	mark = #Mock.sent
+	pause()
+	send(alice, "Debug", "close")
+	waitFor(400, function()
+		hide()
+		return slips.of(bob, mark) ~= nil and slips.of(alice, mark) ~= nil
+	end)
+	local bobs, alices = slips.of(bob, mark), slips.of(alice, mark)
+	expect(bobs ~= nil and alices ~= nil, "closing time hands out the last receipts")
+	if bobs and alices then
+		expect(type(alices.club) == "table" and alices.club.earned >= Config.SEASON.points["LOYALTY STAMP"] and alices.club.tier == alice:GetAttribute("SeasonTier") and alices.club.per == Config.SEASON.perTier, "the receipt carries the Club Points the dream earned: " .. tostring(alices.club and alices.club.earned))
+		expect(alices.starter == false and bobs.starter == true, "the Welcome Pack is offered to the player who has not bought it")
+		expect(tier == 0 and bob:GetAttribute("SeasonInto") == bobs.club.earned, "Bob's points are the ones his receipt shows: " .. tostring(bob:GetAttribute("SeasonInto")))
+	end
 end
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))

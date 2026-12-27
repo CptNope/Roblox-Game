@@ -694,7 +694,8 @@ local function rebuildShop()
 		round(f, 6)
 		f.Parent = shopList
 		text(f, UDim2.new(1, -170, 0, 22), UDim2.fromOffset(12, 3), name, 15, INK)
-		text(f, UDim2.new(1, -170, 0, 18), UDim2.fromOffset(12, 24), detail, 12, DIM)
+		local under = text(f, UDim2.new(1, -170, 0, 18), UDim2.fromOffset(12, 24), detail, 12, DIM)
+		under.Name = "Detail"
 		local b = button(f, UDim2.fromOffset(140, 32), UDim2.new(1, -150, 0, 7), action, color)
 		b.Name = "Action"
 		if enabled then
@@ -717,6 +718,36 @@ local function rebuildShop()
 		end
 	end
 
+	-- The Rewards Club: where the player stands, what the next tier pays, and the Gold Card.
+	if Config.SEASON.enabled then
+		local season = Config.SEASON
+		local tierNow = attr(player, "SeasonTier")
+		local intoNow = attr(player, "SeasonInto")
+		local tier: number = if type(tierNow) == "number" then tierNow else 0
+		local into: number = if type(intoNow) == "number" then intoNow else 0
+		local gold = attr(player, "SeasonGold") == true
+		heading(string.format("REWARDS CLUB  ·  SEASON %d: %s  ·  climb it by playing", season.id, season.name))
+		if tier >= season.tiers then
+			row(string.format("Rewards Club tier %d of %d", tier, season.tiers), "Season complete. Every reward on your row is yours.", "COMPLETE", GOOD, false, function() end)
+		else
+			row(string.format("Rewards Club tier %d of %d", tier, season.tiers), string.format("%d of %d Club Points to tier %d", into, season.perTier, tier + 1), string.format("TIER %d", tier), DIM, false, function() end)
+			row("Next free reward", string.format("Tier %d: %s", tier + 1, Config.seasonRewardText(Config.seasonReward(tier + 1, false))), "FREE", GOOD, false, function() end)
+			row("Next Gold reward", string.format("Tier %d: %s", tier + 1, Config.seasonRewardText(Config.seasonReward(tier + 1, true))), if gold then "YOURS" else "GOLD ROW", GOLD, false, function() end)
+		end
+		local card = Config.Products.GoldCard
+		row(card.name, card.desc or "Robux", if gold then "OWNED" elseif card.id > 0 then "BUY" else "SOON", GOLD, card.id > 0 and not gold, function()
+			net:FireServer("Product", "GoldCard")
+		end)
+	end
+
+	if attr(player, "Starter") ~= true then
+		local pack = Config.Products.StarterPack
+		heading("WELCOME PACK  ·  one per shopper")
+		row(pack.name, pack.desc or "Robux", if pack.id > 0 then "BUY" else "SOON", GOOD, pack.id > 0, function()
+			net:FireServer("Product", "StarterPack")
+		end)
+	end
+
 	heading("WAKE-UP TOKENS  ·  get back up when the Night Manager finds you")
 	row("1 Wake-Up Token", string.format("%d Mall Tokens", Config.REVIVE_TOKEN_COST), "BUY WITH TOKENS", GOLD, balance >= Config.REVIVE_TOKEN_COST, function()
 		net:FireServer("ReviveTokens")
@@ -728,6 +759,16 @@ local function rebuildShop()
 				net:FireServer("Product", key)
 			end)
 		end
+	end
+
+	do
+		-- Wake Everyone: a charge in the pocket is used, otherwise it is bought first.
+		local wake = Config.Products.WakeEveryone
+		local chargesNow = attr(player, "WakeAll")
+		local charges: number = if type(chargesNow) == "number" then chargesNow else 0
+		row(wake.name, if charges > 0 then string.format("You have %d  ·  brings back everyone at Lost & Found", charges) else wake.desc or "Robux", if charges > 0 then "USE" elseif wake.id > 0 then "BUY" else "SOON", GOOD, charges > 0 or wake.id > 0, function()
+			net:FireServer("WakeAll")
+		end)
 	end
 
 	if Config.SCARE.enabled then
@@ -773,6 +814,10 @@ local function rebuildShop()
 			row(name, "Lifetime Member pass", "PASS ONLY", PINK, false, function() end)
 		elseif cost == -2 then
 			row(name, string.format("Earned: escape %d time%s", need, if need == 1 then "" else "s"), "EARNED", DIM, false, function() end)
+		elseif cost == -3 then
+			row(name, "Rewards Club reward", "CLUB", GOLD, false, function() end)
+		elseif cost == -4 then
+			row(name, "Comes in the Welcome Pack", "PACK", GOOD, false, function() end)
 		else
 			row(name, string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
 				net:FireServer("Buy", id)
@@ -1551,6 +1596,7 @@ do
 	local receiptTotalName = receiptLine("TotalName", 17, Enum.TextXAlignment.Left)
 	receiptTotalName.Text = "MALL TOKENS"
 	local receiptTotal = receiptLine("Total", 17, Enum.TextXAlignment.Right)
+	local receiptClub = receiptLine("Club", 12, Enum.TextXAlignment.Center)
 	local receiptFriends = receiptLine("Friends", 12, Enum.TextXAlignment.Center)
 	local receiptMember = receiptLine("Member", 12, Enum.TextXAlignment.Center)
 	local receiptJoin = button(receipt, UDim2.new(1, -32, 0, 28), UDim2.fromOffset(16, 0), "SEE MEMBERSHIP", GOLD)
@@ -1569,9 +1615,15 @@ do
 		receipt.Visible = false
 	end
 	receiptKeep.MouseButton1Click:Connect(hideReceipt)
+	-- The one button offers the Welcome Pack until it is bought, then membership.
+	local receiptOffer = "member"
 	receiptJoin.MouseButton1Click:Connect(function()
 		hideReceipt()
-		toggleShop(true)
+		if receiptOffer == "starter" then
+			net:FireServer("Product", "StarterPack")
+		else
+			toggleShop(true)
+		end
 	end)
 	local RECEIPT_OUTCOMES: { [string]: string } = {
 		Escaped = "YOU WOKE UP",
@@ -1611,17 +1663,32 @@ do
 		receiptTotal.Position = UDim2.fromOffset(16, y)
 		receiptTotal.Visible = true
 		place(receiptTotalName, 4)
+		local club = info.club
+		receiptClub.Visible = type(club) == "table"
+		if type(club) == "table" then
+			receiptClub.Text = if club.tier >= club.tiers
+				then string.format("CLUB POINTS +%d - SEASON COMPLETE", club.earned)
+				else string.format("CLUB POINTS +%d - TIER %d (%d/%d)", club.earned, club.tier, club.into, club.per)
+			place(receiptClub, 2)
+		end
 		receiptFriends.Visible = info.friends == true
 		if info.friends == true then
 			receiptFriends.Text = string.format("WITH A FRIEND: +%d%% INCLUDED", math.floor((Config.FRIENDS.bonus - 1) * 100 + 0.5))
 			place(receiptFriends, 2)
 		end
 		local member = if type(info.member) == "number" then info.member else 0
-		local offer = member > (if type(info.total) == "number" then info.total else 0)
+		local starter = info.starter == true
+		local offer = starter or member > (if type(info.total) == "number" then info.total else 0)
+		receiptOffer = if starter then "starter" else "member"
 		receiptMember.Visible = offer
 		receiptJoin.Visible = offer
 		if offer then
-			receiptMember.Text = string.format("MEMBERS WOULD HAVE BEEN PAID %d", member)
+			local pack = Config.Products.StarterPack
+			receiptMember.Text = if starter
+				then string.format("%d TOKENS, %d WAKE-UPS AND MORE", pack.tokens, pack.revives)
+				else string.format("MEMBERS WOULD HAVE BEEN PAID %d", member)
+			-- This one opens Roblox's own purchase window, which shows the price.
+			receiptJoin.Text = if starter then "GET THE " .. string.upper(pack.name) else "SEE MEMBERSHIP"
 			place(receiptMember, 4)
 			place(receiptJoin, 6)
 		end
@@ -2122,7 +2189,7 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()

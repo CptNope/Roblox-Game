@@ -450,7 +450,7 @@ end
 -------------------------------------------------------------------------------
 -- The receipt: what a dream paid each player, line by line
 -------------------------------------------------------------------------------
-type Tally = { order: { string }, count: { [string]: number }, tokens: { [string]: number }, member: number }
+type Tally = { order: { string }, count: { [string]: number }, tokens: { [string]: number }, member: number, points: number }
 local tallies: { [Player]: Tally } = {}
 
 -- Pay a reward earned inside a dream and write it on the player's receipt.
@@ -462,7 +462,7 @@ local function pay(player: Player, base: number, label: string): number
 	end
 	local tally = tallies[player]
 	if not tally then
-		tally = { order = {}, count = {}, tokens = {}, member = 0 }
+		tally = { order = {}, count = {}, tokens = {}, member = 0, points = 0 }
 		tallies[player] = tally
 	end
 	if tally.count[label] == nil then
@@ -473,6 +473,14 @@ local function pay(player: Player, base: number, label: string): number
 	tally.count[label] += 1
 	tally.tokens[label] += got
 	tally.member += asMember
+	-- The same things earn Rewards Club points; a tier reached pays at once.
+	local points = if Config.SEASON.enabled then Config.SEASON.points[label] else nil
+	if points then
+		tally.points += points
+		for _, line in Data.seasonPoints(player, points) do
+			toast(player, line, "good")
+		end
+	end
 	return got
 end
 
@@ -492,7 +500,13 @@ local function sendReceipt(player: Player, r: Round, outcome: string)
 		total += tally.tokens[label]
 	end
 	local offer = Config.Passes.VIP.id > 0 and not Data.ownsPass(player, "VIP")
+	local club = Data.season(player)
 	net:FireClient(player, "Receipt", {
+		club = if Config.SEASON.enabled
+			then { earned = tally.points, tier = club.tier, into = club.into, per = Config.SEASON.perTier, tiers = Config.SEASON.tiers }
+			else nil,
+		-- The Welcome Pack is offered here until it has been bought (one per player).
+		starter = Config.Products.StarterPack.id > 0 and player:GetAttribute("Starter") ~= true,
 		level = Config.levelName(r.depth),
 		outcome = outcome,
 		lines = lines,
@@ -660,6 +674,42 @@ local function useRevive(player: Player)
 	teleport(player, r.mall.spawn, 6)
 	toast(nil, player.DisplayName .. " used a Wake-Up Token.", "good")
 end
+
+-- Wake Everyone: a Robux purchase that brings back every player held at Lost &
+-- Found, the buyer included. A charge bought when nobody is there is kept.
+local function wakeEveryone(player: Player, justBought: boolean)
+	local r = round
+	local held: { Player } = {}
+	if r and not r.over and r.entered[player] then
+		for other, value in status do
+			if value == "Lost" and other.Character and r.entered[other] then
+				table.insert(held, other)
+			end
+		end
+	end
+	if not r or #held == 0 then
+		toast(player, if justBought then "Wake Everyone is in your pocket for the next time someone is held at Lost & Found." else "Nobody in your dream is being held at Lost & Found.")
+		return
+	end
+	if not Data.spendWakeAll(player) then
+		local problem = Data.promptProduct(player, "WakeEveryone")
+		if problem then
+			toast(player, problem)
+		end
+		return
+	end
+	for _, other in held do
+		setStatus(other, "Active")
+		r.immuneUntil[other] = os.clock() + Config.MANAGER.reviveImmunity
+		teleport(other, r.mall.spawn, 6)
+	end
+	toast(nil, string.format("%s woke everyone up: %d back from Lost & Found.", player.DisplayName, #held), "good")
+end
+Data.onPurchase(function(player: Player, key: string)
+	if key == "WakeEveryone" then
+		wakeEveryone(player, true)
+	end
+end)
 
 -------------------------------------------------------------------------------
 -- Objectives
@@ -2341,6 +2391,8 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		sendScare(player)
 	elseif kind == "Call" then
 		callOut(player)
+	elseif kind == "WakeAll" then
+		wakeEveryone(player, false)
 	elseif kind == "ScareBuy" then
 		toast(player, Data.buyScare(player))
 	elseif kind == "ScareToggle" then

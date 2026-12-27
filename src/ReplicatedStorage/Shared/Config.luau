@@ -317,7 +317,22 @@ Config.SODA_BLUR = 10 -- blur size while the soda lasts (0 to 56)
 Config.Findable = { "Fuse", "Battery", "SaleTag", "Phone", "TimeClock", "LostItem", "Breaker", "Parcel", "ReturnsHatch", "Memo", "ArcadeGame", "TokenDispenser" }
 
 export type Pass = { id: number, name: string, desc: string, suggestedRobux: number }
-export type Product = { id: number, name: string, revives: number, tokens: number, suggestedRobux: number }
+-- Optional product fields: scares (jump scares), item (a cosmetic id), once
+-- (can be bought one time per player), gold (opens this season's Gold row),
+-- wakeAll (Wake Everyone charges), desc (the line under its name in the shop).
+export type Product = {
+	id: number,
+	name: string,
+	revives: number,
+	tokens: number,
+	suggestedRobux: number,
+	scares: number?,
+	item: string?,
+	once: boolean?,
+	gold: boolean?,
+	wakeAll: number?,
+	desc: string?,
+}
 
 -- Robux: game passes
 local passes: { [string]: Pass } = {
@@ -344,12 +359,22 @@ local products: { [string]: Product } = {
 	Tokens250 = { id = 3753136513, name = "250 Mall Tokens", revives = 0, tokens = 250, suggestedRobux = 49 },
 	Tokens1000 = { id = 3753136798, name = "1,000 Mall Tokens", revives = 0, tokens = 1000, suggestedRobux = 149 },
 	Tokens3000 = { id = 3753137100, name = "3,000 Mall Tokens", revives = 0, tokens = 3000, suggestedRobux = 399 },
+	-- The three below have no ID yet: create each in Creator Hub > Monetization >
+	-- Developer Products and paste its ID. Until then the shop shows SOON.
+	-- Brings back every player held at Lost & Found, the buyer included. Used at
+	-- once if anyone is there, otherwise kept for later.
+	WakeEveryone = { id = 0, name = "Wake Everyone", revives = 0, tokens = 0, suggestedRobux = 59, wakeAll = 1, desc = "Robux  ·  brings back everyone at Lost & Found" },
+	-- One per player, offered on the receipt after a dream.
+	StarterPack = { id = 0, name = "Welcome Pack", revives = 3, tokens = 500, suggestedRobux = 79, scares = 2, item = "beam_welcome", once = true, desc = "500 Mall Tokens, 3 Wake-Ups, 2 Jump Scares, Welcome beam" },
+	-- Opens the Gold row of the current Rewards Club season, tiers already passed included.
+	GoldCard = { id = 0, name = "Gold Card", revives = 0, tokens = 0, suggestedRobux = 199, gold = true, desc = "Robux  ·  this season's Gold row, passed tiers included" },
 }
 Config.Products = products
 Config.ProductOrder = { "Revive1", "Revive5", "Tokens250", "Tokens1000", "Tokens3000" }
 Config.PassOrder = { "VIP", "LightSleeper" }
 
--- Cosmetics bought with Mall Tokens. cost = -1 means VIP only, cost = -2 means earned.
+-- Cosmetics bought with Mall Tokens. cost = -1 means VIP only, cost = -2 means
+-- earned, cost = -3 means a Rewards Club reward, cost = -4 means it comes in a pack.
 Config.Beams = {
 	{ id = "beam_classic", name = "Classic", cost = 0, color = Color3.fromRGB(255, 244, 214) },
 	{ id = "beam_ice", name = "Ice", cost = 100, color = Color3.fromRGB(170, 215, 255) },
@@ -361,6 +386,9 @@ Config.Beams = {
 	{ id = "beam_emergency", name = "Emergency Red", cost = 500, color = Color3.fromRGB(255, 70, 60) },
 	{ id = "beam_rose", name = "Rose", cost = -1, color = Color3.fromRGB(255, 130, 170) },
 	{ id = "beam_gold", name = "Gold", cost = -1, color = Color3.fromRGB(255, 205, 90) },
+	{ id = "beam_club", name = "Club Teal", cost = -3, color = Color3.fromRGB(70, 214, 200) },
+	{ id = "beam_champagne", name = "Champagne", cost = -3, color = Color3.fromRGB(255, 232, 170) },
+	{ id = "beam_welcome", name = "Welcome", cost = -4, color = Color3.fromRGB(190, 255, 120) },
 }
 -- Trails follow the player and are visible to everyone in the mall.
 Config.Trails = {
@@ -371,6 +399,8 @@ Config.Trails = {
 	{ id = "trail_neon", name = "Neon Sign Trail", cost = 600, color = Color3.fromRGB(255, 120, 170) },
 	{ id = "trail_exit", name = "Exit Sign Trail", cost = 800, color = Color3.fromRGB(120, 255, 150) },
 	{ id = "trail_gilded", name = "Gilded Trail", cost = -1, color = Color3.fromRGB(255, 205, 90) },
+	{ id = "trail_season1", name = "Grand Reopening Trail", cost = -3, color = Color3.fromRGB(255, 120, 170) },
+	{ id = "trail_ribbon", name = "Ribbon-Cutting Trail", cost = -3, color = Color3.fromRGB(255, 70, 60) },
 }
 Config.Titles = {
 	{ id = "title_shopper", name = "Shopper", cost = 0, need = 0 },
@@ -383,7 +413,88 @@ Config.Titles = {
 	{ id = "title_employee", name = "Employee of the Month", cost = -2, need = 25 }, -- earned: 25 escapes
 	{ id = "title_sleepwalker", name = "Sleepwalker", cost = -2, need = 10 }, -- earned: 10 escapes
 	{ id = "title_member", name = "Lifetime Member", cost = -1, need = 0 },
+	{ id = "title_club", name = "Club Member", cost = -3, need = 0 },
+	{ id = "title_goldcard", name = "Gold Card Holder", cost = -3, need = 0 },
+	{ id = "title_opening", name = "Opening Night Legend", cost = -3, need = 0 },
 }
+
+function Config.cosmeticName(id: string): string
+	for _, list in { Config.Beams, Config.Trails, Config.Titles } :: { any } do
+		for _, entry in list do
+			if entry.id == id then
+				return entry.name
+			end
+		end
+	end
+	return id
+end
+
+-- THE REWARDS CLUB: a season of tiers climbed by playing. Club Points come from
+-- the same things that pay Mall Tokens inside a dream. Every tier pays the free
+-- row to everyone, at once and without a button to press; the Gold row pays
+-- too for players who bought this season's Gold Card, including the tiers they
+-- had already passed when they bought it. Nothing here is random.
+-- To start a new season, raise `id` by one and change the name and rewards:
+-- every player's tier and Gold Card start again, what they earned stays theirs.
+Config.SEASON = {
+	enabled = true,
+	id = 1,
+	name = "GRAND REOPENING",
+	tiers = 30,
+	perTier = 100, -- Club Points per tier (three stamps and waking up is 55)
+	tokensFree = 40, -- every tier, free row
+	tokensGold = 100, -- every tier, Gold row
+	-- Club Points by receipt line.
+	points = {
+		["LOYALTY STAMP"] = 10,
+		["WOKE UP"] = 25,
+		["LOST PROPERTY"] = 10,
+		["STAFF MEMO"] = 5,
+		["MAP PIECE"] = 5,
+		["FOR YOUR TROUBLE"] = 5,
+	} :: { [string]: number },
+}
+export type SeasonReward = { tokens: number, revives: number, scares: number, item: string? }
+-- What certain tiers add on top of the tokens every tier pays.
+local seasonFree: { [number]: { revives: number?, scares: number?, item: string?, tokens: number? } } = {
+	[5] = { revives = 1 },
+	[10] = { item = "title_club" },
+	[15] = { scares = 2 },
+	[20] = { item = "beam_club" },
+	[25] = { revives = 2 },
+	[30] = { item = "trail_season1" },
+}
+local seasonGold: { [number]: { revives: number?, scares: number?, item: string?, tokens: number? } } = {
+	[5] = { scares = 2 },
+	[10] = { item = "beam_champagne" },
+	[15] = { revives = 3 },
+	[20] = { item = "trail_ribbon" },
+	[25] = { item = "title_goldcard" },
+	[30] = { item = "title_opening", tokens = 500 },
+}
+function Config.seasonReward(tier: number, gold: boolean): SeasonReward
+	local extra = (if gold then seasonGold else seasonFree)[tier]
+	local base = if gold then Config.SEASON.tokensGold else Config.SEASON.tokensFree
+	return {
+		tokens = base + (if extra and extra.tokens then extra.tokens else 0),
+		revives = if extra and extra.revives then extra.revives else 0,
+		scares = if extra and extra.scares then extra.scares else 0,
+		item = if extra then extra.item else nil,
+	}
+end
+function Config.seasonRewardText(reward: SeasonReward): string
+	local parts = { string.format("%d Mall Tokens", reward.tokens) }
+	if reward.revives > 0 then
+		table.insert(parts, string.format("%d Wake-Up Token%s", reward.revives, if reward.revives == 1 then "" else "s"))
+	end
+	if reward.scares > 0 then
+		table.insert(parts, string.format("%d Jump Scare%s", reward.scares, if reward.scares == 1 then "" else "s"))
+	end
+	if reward.item then
+		table.insert(parts, Config.cosmeticName(reward.item))
+	end
+	return table.concat(parts, " + ")
+end
 
 -- SOUND. A slot left at 0 falls back to the handful of sounds that ship inside
 -- Roblox itself (clicks, a ping, a bass note): flashlight and keypad clicks, a

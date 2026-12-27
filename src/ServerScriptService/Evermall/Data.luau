@@ -33,6 +33,11 @@ export type Profile = {
 	memos: { [string]: boolean },
 	maps: { [string]: boolean },
 	scares: number, -- jump scares in the pocket
+	seasonId: number, -- the Rewards Club season these points belong to
+	seasonPoints: number, -- Club Points earned this season
+	seasonGold: boolean, -- bought this season's Gold Card
+	wakeAll: number, -- Wake Everyone charges not yet used
+	starter: boolean, -- bought the Welcome Pack
 	noScares: boolean, -- true once the player has switched scares from teammates off
 	funnel: number, -- highest onboarding step already reported
 	taskDay: number,
@@ -67,6 +72,7 @@ local groupMember: { [Player]: boolean } = {}
 local loadedFromStore: { [Player]: boolean } = {}
 local passCache: { [Player]: { [string]: boolean } } = {}
 local onChanged: { (player: Player) -> () } = {}
+local onPurchase: { (player: Player, key: string) -> () } = {}
 
 local function defaultProfile(): Profile
 	return {
@@ -86,6 +92,11 @@ local function defaultProfile(): Profile
 		memos = {},
 		maps = {},
 		scares = 0,
+		seasonId = Config.SEASON.id,
+		seasonPoints = 0,
+		seasonGold = false,
+		wakeAll = 0,
+		starter = false,
 		noScares = false,
 		funnel = 0,
 		taskDay = 0,
@@ -113,13 +124,18 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares" } do
+	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
 	end
 	if type(raw.noScares) == "boolean" then
 		p.noScares = raw.noScares
+	end
+	p.seasonGold = raw.seasonGold == true
+	p.starter = raw.starter == true
+	if type(raw.seasonId) ~= "number" then
+		p.seasonId = Config.SEASON.id -- a profile from before the Rewards Club joins the current season
 	end
 	if type(raw.owned) == "table" then
 		for id, has in raw.owned do
@@ -234,6 +250,64 @@ function Data.titleText(player: Player): string
 end
 
 -- Publish the profile to the client through attributes, and to the leaderboard.
+-- The Rewards Club. A profile left over from an earlier season starts again at
+-- tier 0 without its Gold Card the first time it is looked at.
+local function seasonProfile(profile: Profile): Profile
+	if profile.seasonId ~= Config.SEASON.id then
+		profile.seasonId = Config.SEASON.id
+		profile.seasonPoints = 0
+		profile.seasonGold = false
+	end
+	return profile
+end
+local function seasonTier(profile: Profile): number
+	return math.min(Config.SEASON.tiers, math.floor(profile.seasonPoints / Config.SEASON.perTier))
+end
+function Data.season(player: Player): { tier: number, into: number, gold: boolean }
+	local profile = profiles[player]
+	if not profile then
+		return { tier = 0, into = 0, gold = false }
+	end
+	seasonProfile(profile)
+	local tier = seasonTier(profile)
+	local into = if tier >= Config.SEASON.tiers then 0 else profile.seasonPoints - tier * Config.SEASON.perTier
+	return { tier = tier, into = into, gold = profile.seasonGold }
+end
+local function grantSeason(player: Player, profile: Profile, tier: number, gold: boolean)
+	local reward = Config.seasonReward(tier, gold)
+	profile.tokens += reward.tokens
+	profile.revives += reward.revives
+	profile.scares += reward.scares
+	if reward.item then
+		profile.owned[reward.item] = true
+	end
+	Analytics.earned(player, reward.tokens, profile.tokens, "Season", string.format("%s tier %d", if gold then "gold" else "free", tier))
+end
+-- Add Club Points. Returns one line per reward paid, for the player to be told.
+function Data.seasonPoints(player: Player, amount: number): { string }
+	local told: { string } = {}
+	local profile = profiles[player]
+	if not Config.SEASON.enabled or not profile or amount <= 0 then
+		return told
+	end
+	seasonProfile(profile)
+	local before = seasonTier(profile)
+	profile.seasonPoints = math.min(Config.SEASON.tiers * Config.SEASON.perTier, profile.seasonPoints + amount)
+	for tier = before + 1, seasonTier(profile) do
+		grantSeason(player, profile, tier, false)
+		table.insert(told, string.format("Rewards Club tier %d: %s.", tier, Config.seasonRewardText(Config.seasonReward(tier, false))))
+		if profile.seasonGold then
+			grantSeason(player, profile, tier, true)
+			table.insert(told, string.format("Gold row, tier %d: %s.", tier, Config.seasonRewardText(Config.seasonReward(tier, true))))
+		end
+	end
+	if #told > 0 then
+		Analytics.event(player, "SeasonTier", seasonTier(profile))
+	end
+	Data.sync(player)
+	return told
+end
+
 function Data.sync(player: Player)
 	local profile = profiles[player]
 	if not profile then
@@ -242,6 +316,12 @@ function Data.sync(player: Player)
 	player:SetAttribute("Tokens", profile.tokens)
 	player:SetAttribute("Revives", profile.revives)
 	player:SetAttribute("Scares", profile.scares)
+	local club = Data.season(player)
+	player:SetAttribute("SeasonTier", club.tier)
+	player:SetAttribute("SeasonInto", club.into)
+	player:SetAttribute("SeasonGold", club.gold)
+	player:SetAttribute("WakeAll", profile.wakeAll)
+	player:SetAttribute("Starter", profile.starter)
 	player:SetAttribute("ScaresOff", profile.noScares)
 	player:SetAttribute("Escapes", profile.escapes)
 	player:SetAttribute("Dreams", profile.dreams)
@@ -655,6 +735,10 @@ function Data.buyCosmetic(player: Player, id: string): string
 		return "That comes with the Lifetime Member pass."
 	elseif cost == -2 then
 		return "That one is earned by escaping."
+	elseif cost == -3 then
+		return "That one is a Rewards Club reward."
+	elseif cost == -4 then
+		return "That one comes in the Welcome Pack."
 	elseif profile.tokens < cost then
 		return "Not enough Mall Tokens."
 	end
@@ -752,6 +836,21 @@ function Data.spend(player: Player, amount: number, sku: string): boolean
 	return true
 end
 
+-- Wake Everyone charges: bought with Robux, spent when the team is woken.
+function Data.spendWakeAll(player: Player): boolean
+	local profile = profiles[player]
+	if not profile or profile.wakeAll <= 0 then
+		return false
+	end
+	profile.wakeAll -= 1
+	Data.sync(player)
+	return true
+end
+-- Called after a developer product has been granted, with its key in Config.Products.
+function Data.onPurchase(callback: (player: Player, key: string) -> ())
+	table.insert(onPurchase, callback)
+end
+
 function Data.spendRevive(player: Player): boolean
 	local profile = profiles[player]
 	if not profile or profile.revives < 1 then
@@ -769,6 +868,16 @@ function Data.promptProduct(player: Player, key: string): string?
 	end
 	if product.id <= 0 then
 		return "Coming soon: this product has no ID yet (see Config)."
+	end
+	local profile = profiles[player]
+	if not profile then
+		return "Your data is still loading."
+	end
+	if product.once and profile.starter then
+		return "You already have the " .. product.name .. "."
+	end
+	if product.gold and seasonProfile(profile).seasonGold then
+		return "You already hold this season's Gold Card."
 	end
 	MarketplaceService:PromptProductPurchase(player, product.id)
 	return nil
@@ -811,14 +920,32 @@ function Data.init()
 			if product.id > 0 and product.id == info.ProductId then
 				profile.tokens += product.tokens
 				profile.revives += product.revives
+				profile.scares += product.scares or 0
+				profile.wakeAll += product.wakeAll or 0
+				if product.item then
+					profile.owned[product.item] = true
+				end
+				if product.once then
+					profile.starter = true
+				end
 				if product.tokens > 0 then
 					Analytics.earned(player, product.tokens, profile.tokens, Enum.AnalyticsEconomyTransactionType.IAP.Name, key)
+				end
+				if product.gold and not seasonProfile(profile).seasonGold then
+					-- The Gold row pays for every tier already climbed this season.
+					profile.seasonGold = true
+					for tier = 1, seasonTier(profile) do
+						grantSeason(player, profile, tier, true)
+					end
 				end
 				table.insert(profile.receipts, purchaseId)
 				while #profile.receipts > 40 do
 					table.remove(profile.receipts, 1)
 				end
 				Data.sync(player)
+				for _, callback in onPurchase do
+					task.spawn(callback, player, key)
+				end
 				return if Data.save(player)
 					then Enum.ProductPurchaseDecision.PurchaseGranted
 					else Enum.ProductPurchaseDecision.NotProcessedYet

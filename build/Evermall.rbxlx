@@ -331,7 +331,22 @@ Config.SODA_BLUR = 10 -- blur size while the soda lasts (0 to 56)
 Config.Findable = { "Fuse", "Battery", "SaleTag", "Phone", "TimeClock", "LostItem", "Breaker", "Parcel", "ReturnsHatch", "Memo", "ArcadeGame", "TokenDispenser" }
 
 export type Pass = { id: number, name: string, desc: string, suggestedRobux: number }
-export type Product = { id: number, name: string, revives: number, tokens: number, suggestedRobux: number }
+-- Optional product fields: scares (jump scares), item (a cosmetic id), once
+-- (can be bought one time per player), gold (opens this season's Gold row),
+-- wakeAll (Wake Everyone charges), desc (the line under its name in the shop).
+export type Product = {
+	id: number,
+	name: string,
+	revives: number,
+	tokens: number,
+	suggestedRobux: number,
+	scares: number?,
+	item: string?,
+	once: boolean?,
+	gold: boolean?,
+	wakeAll: number?,
+	desc: string?,
+}
 
 -- Robux: game passes
 local passes: { [string]: Pass } = {
@@ -358,12 +373,22 @@ local products: { [string]: Product } = {
 	Tokens250 = { id = 3753136513, name = "250 Mall Tokens", revives = 0, tokens = 250, suggestedRobux = 49 },
 	Tokens1000 = { id = 3753136798, name = "1,000 Mall Tokens", revives = 0, tokens = 1000, suggestedRobux = 149 },
 	Tokens3000 = { id = 3753137100, name = "3,000 Mall Tokens", revives = 0, tokens = 3000, suggestedRobux = 399 },
+	-- The three below have no ID yet: create each in Creator Hub > Monetization >
+	-- Developer Products and paste its ID. Until then the shop shows SOON.
+	-- Brings back every player held at Lost & Found, the buyer included. Used at
+	-- once if anyone is there, otherwise kept for later.
+	WakeEveryone = { id = 0, name = "Wake Everyone", revives = 0, tokens = 0, suggestedRobux = 59, wakeAll = 1, desc = "Robux  ·  brings back everyone at Lost & Found" },
+	-- One per player, offered on the receipt after a dream.
+	StarterPack = { id = 0, name = "Welcome Pack", revives = 3, tokens = 500, suggestedRobux = 79, scares = 2, item = "beam_welcome", once = true, desc = "500 Mall Tokens, 3 Wake-Ups, 2 Jump Scares, Welcome beam" },
+	-- Opens the Gold row of the current Rewards Club season, tiers already passed included.
+	GoldCard = { id = 0, name = "Gold Card", revives = 0, tokens = 0, suggestedRobux = 199, gold = true, desc = "Robux  ·  this season's Gold row, passed tiers included" },
 }
 Config.Products = products
 Config.ProductOrder = { "Revive1", "Revive5", "Tokens250", "Tokens1000", "Tokens3000" }
 Config.PassOrder = { "VIP", "LightSleeper" }
 
--- Cosmetics bought with Mall Tokens. cost = -1 means VIP only, cost = -2 means earned.
+-- Cosmetics bought with Mall Tokens. cost = -1 means VIP only, cost = -2 means
+-- earned, cost = -3 means a Rewards Club reward, cost = -4 means it comes in a pack.
 Config.Beams = {
 	{ id = "beam_classic", name = "Classic", cost = 0, color = Color3.fromRGB(255, 244, 214) },
 	{ id = "beam_ice", name = "Ice", cost = 100, color = Color3.fromRGB(170, 215, 255) },
@@ -375,6 +400,9 @@ Config.Beams = {
 	{ id = "beam_emergency", name = "Emergency Red", cost = 500, color = Color3.fromRGB(255, 70, 60) },
 	{ id = "beam_rose", name = "Rose", cost = -1, color = Color3.fromRGB(255, 130, 170) },
 	{ id = "beam_gold", name = "Gold", cost = -1, color = Color3.fromRGB(255, 205, 90) },
+	{ id = "beam_club", name = "Club Teal", cost = -3, color = Color3.fromRGB(70, 214, 200) },
+	{ id = "beam_champagne", name = "Champagne", cost = -3, color = Color3.fromRGB(255, 232, 170) },
+	{ id = "beam_welcome", name = "Welcome", cost = -4, color = Color3.fromRGB(190, 255, 120) },
 }
 -- Trails follow the player and are visible to everyone in the mall.
 Config.Trails = {
@@ -385,6 +413,8 @@ Config.Trails = {
 	{ id = "trail_neon", name = "Neon Sign Trail", cost = 600, color = Color3.fromRGB(255, 120, 170) },
 	{ id = "trail_exit", name = "Exit Sign Trail", cost = 800, color = Color3.fromRGB(120, 255, 150) },
 	{ id = "trail_gilded", name = "Gilded Trail", cost = -1, color = Color3.fromRGB(255, 205, 90) },
+	{ id = "trail_season1", name = "Grand Reopening Trail", cost = -3, color = Color3.fromRGB(255, 120, 170) },
+	{ id = "trail_ribbon", name = "Ribbon-Cutting Trail", cost = -3, color = Color3.fromRGB(255, 70, 60) },
 }
 Config.Titles = {
 	{ id = "title_shopper", name = "Shopper", cost = 0, need = 0 },
@@ -397,7 +427,88 @@ Config.Titles = {
 	{ id = "title_employee", name = "Employee of the Month", cost = -2, need = 25 }, -- earned: 25 escapes
 	{ id = "title_sleepwalker", name = "Sleepwalker", cost = -2, need = 10 }, -- earned: 10 escapes
 	{ id = "title_member", name = "Lifetime Member", cost = -1, need = 0 },
+	{ id = "title_club", name = "Club Member", cost = -3, need = 0 },
+	{ id = "title_goldcard", name = "Gold Card Holder", cost = -3, need = 0 },
+	{ id = "title_opening", name = "Opening Night Legend", cost = -3, need = 0 },
 }
+
+function Config.cosmeticName(id: string): string
+	for _, list in { Config.Beams, Config.Trails, Config.Titles } :: { any } do
+		for _, entry in list do
+			if entry.id == id then
+				return entry.name
+			end
+		end
+	end
+	return id
+end
+
+-- THE REWARDS CLUB: a season of tiers climbed by playing. Club Points come from
+-- the same things that pay Mall Tokens inside a dream. Every tier pays the free
+-- row to everyone, at once and without a button to press; the Gold row pays
+-- too for players who bought this season's Gold Card, including the tiers they
+-- had already passed when they bought it. Nothing here is random.
+-- To start a new season, raise `id` by one and change the name and rewards:
+-- every player's tier and Gold Card start again, what they earned stays theirs.
+Config.SEASON = {
+	enabled = true,
+	id = 1,
+	name = "GRAND REOPENING",
+	tiers = 30,
+	perTier = 100, -- Club Points per tier (three stamps and waking up is 55)
+	tokensFree = 40, -- every tier, free row
+	tokensGold = 100, -- every tier, Gold row
+	-- Club Points by receipt line.
+	points = {
+		["LOYALTY STAMP"] = 10,
+		["WOKE UP"] = 25,
+		["LOST PROPERTY"] = 10,
+		["STAFF MEMO"] = 5,
+		["MAP PIECE"] = 5,
+		["FOR YOUR TROUBLE"] = 5,
+	} :: { [string]: number },
+}
+export type SeasonReward = { tokens: number, revives: number, scares: number, item: string? }
+-- What certain tiers add on top of the tokens every tier pays.
+local seasonFree: { [number]: { revives: number?, scares: number?, item: string?, tokens: number? } } = {
+	[5] = { revives = 1 },
+	[10] = { item = "title_club" },
+	[15] = { scares = 2 },
+	[20] = { item = "beam_club" },
+	[25] = { revives = 2 },
+	[30] = { item = "trail_season1" },
+}
+local seasonGold: { [number]: { revives: number?, scares: number?, item: string?, tokens: number? } } = {
+	[5] = { scares = 2 },
+	[10] = { item = "beam_champagne" },
+	[15] = { revives = 3 },
+	[20] = { item = "trail_ribbon" },
+	[25] = { item = "title_goldcard" },
+	[30] = { item = "title_opening", tokens = 500 },
+}
+function Config.seasonReward(tier: number, gold: boolean): SeasonReward
+	local extra = (if gold then seasonGold else seasonFree)[tier]
+	local base = if gold then Config.SEASON.tokensGold else Config.SEASON.tokensFree
+	return {
+		tokens = base + (if extra and extra.tokens then extra.tokens else 0),
+		revives = if extra and extra.revives then extra.revives else 0,
+		scares = if extra and extra.scares then extra.scares else 0,
+		item = if extra then extra.item else nil,
+	}
+end
+function Config.seasonRewardText(reward: SeasonReward): string
+	local parts = { string.format("%d Mall Tokens", reward.tokens) }
+	if reward.revives > 0 then
+		table.insert(parts, string.format("%d Wake-Up Token%s", reward.revives, if reward.revives == 1 then "" else "s"))
+	end
+	if reward.scares > 0 then
+		table.insert(parts, string.format("%d Jump Scare%s", reward.scares, if reward.scares == 1 then "" else "s"))
+	end
+	if reward.item then
+		table.insert(parts, Config.cosmeticName(reward.item))
+	end
+	return table.concat(parts, " + ")
+end
 
 -- SOUND. A slot left at 0 falls back to the handful of sounds that ship inside
 -- Roblox itself (clicks, a ping, a bass note): flashlight and keypad clicks, a
@@ -1314,6 +1425,11 @@ export type Profile = {
 	memos: { [string]: boolean },
 	maps: { [string]: boolean },
 	scares: number, -- jump scares in the pocket
+	seasonId: number, -- the Rewards Club season these points belong to
+	seasonPoints: number, -- Club Points earned this season
+	seasonGold: boolean, -- bought this season's Gold Card
+	wakeAll: number, -- Wake Everyone charges not yet used
+	starter: boolean, -- bought the Welcome Pack
 	noScares: boolean, -- true once the player has switched scares from teammates off
 	funnel: number, -- highest onboarding step already reported
 	taskDay: number,
@@ -1348,6 +1464,7 @@ local groupMember: { [Player]: boolean } = {}
 local loadedFromStore: { [Player]: boolean } = {}
 local passCache: { [Player]: { [string]: boolean } } = {}
 local onChanged: { (player: Player) -> () } = {}
+local onPurchase: { (player: Player, key: string) -> () } = {}
 
 local function defaultProfile(): Profile
 	return {
@@ -1367,6 +1484,11 @@ local function defaultProfile(): Profile
 		memos = {},
 		maps = {},
 		scares = 0,
+		seasonId = Config.SEASON.id,
+		seasonPoints = 0,
+		seasonGold = false,
+		wakeAll = 0,
+		starter = false,
 		noScares = false,
 		funnel = 0,
 		taskDay = 0,
@@ -1394,13 +1516,18 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares" } do
+	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
 	end
 	if type(raw.noScares) == "boolean" then
 		p.noScares = raw.noScares
+	end
+	p.seasonGold = raw.seasonGold == true
+	p.starter = raw.starter == true
+	if type(raw.seasonId) ~= "number" then
+		p.seasonId = Config.SEASON.id -- a profile from before the Rewards Club joins the current season
 	end
 	if type(raw.owned) == "table" then
 		for id, has in raw.owned do
@@ -1515,6 +1642,64 @@ function Data.titleText(player: Player): string
 end
 
 -- Publish the profile to the client through attributes, and to the leaderboard.
+-- The Rewards Club. A profile left over from an earlier season starts again at
+-- tier 0 without its Gold Card the first time it is looked at.
+local function seasonProfile(profile: Profile): Profile
+	if profile.seasonId ~= Config.SEASON.id then
+		profile.seasonId = Config.SEASON.id
+		profile.seasonPoints = 0
+		profile.seasonGold = false
+	end
+	return profile
+end
+local function seasonTier(profile: Profile): number
+	return math.min(Config.SEASON.tiers, math.floor(profile.seasonPoints / Config.SEASON.perTier))
+end
+function Data.season(player: Player): { tier: number, into: number, gold: boolean }
+	local profile = profiles[player]
+	if not profile then
+		return { tier = 0, into = 0, gold = false }
+	end
+	seasonProfile(profile)
+	local tier = seasonTier(profile)
+	local into = if tier >= Config.SEASON.tiers then 0 else profile.seasonPoints - tier * Config.SEASON.perTier
+	return { tier = tier, into = into, gold = profile.seasonGold }
+end
+local function grantSeason(player: Player, profile: Profile, tier: number, gold: boolean)
+	local reward = Config.seasonReward(tier, gold)
+	profile.tokens += reward.tokens
+	profile.revives += reward.revives
+	profile.scares += reward.scares
+	if reward.item then
+		profile.owned[reward.item] = true
+	end
+	Analytics.earned(player, reward.tokens, profile.tokens, "Season", string.format("%s tier %d", if gold then "gold" else "free", tier))
+end
+-- Add Club Points. Returns one line per reward paid, for the player to be told.
+function Data.seasonPoints(player: Player, amount: number): { string }
+	local told: { string } = {}
+	local profile = profiles[player]
+	if not Config.SEASON.enabled or not profile or amount <= 0 then
+		return told
+	end
+	seasonProfile(profile)
+	local before = seasonTier(profile)
+	profile.seasonPoints = math.min(Config.SEASON.tiers * Config.SEASON.perTier, profile.seasonPoints + amount)
+	for tier = before + 1, seasonTier(profile) do
+		grantSeason(player, profile, tier, false)
+		table.insert(told, string.format("Rewards Club tier %d: %s.", tier, Config.seasonRewardText(Config.seasonReward(tier, false))))
+		if profile.seasonGold then
+			grantSeason(player, profile, tier, true)
+			table.insert(told, string.format("Gold row, tier %d: %s.", tier, Config.seasonRewardText(Config.seasonReward(tier, true))))
+		end
+	end
+	if #told > 0 then
+		Analytics.event(player, "SeasonTier", seasonTier(profile))
+	end
+	Data.sync(player)
+	return told
+end
+
 function Data.sync(player: Player)
 	local profile = profiles[player]
 	if not profile then
@@ -1523,6 +1708,12 @@ function Data.sync(player: Player)
 	player:SetAttribute("Tokens", profile.tokens)
 	player:SetAttribute("Revives", profile.revives)
 	player:SetAttribute("Scares", profile.scares)
+	local club = Data.season(player)
+	player:SetAttribute("SeasonTier", club.tier)
+	player:SetAttribute("SeasonInto", club.into)
+	player:SetAttribute("SeasonGold", club.gold)
+	player:SetAttribute("WakeAll", profile.wakeAll)
+	player:SetAttribute("Starter", profile.starter)
 	player:SetAttribute("ScaresOff", profile.noScares)
 	player:SetAttribute("Escapes", profile.escapes)
 	player:SetAttribute("Dreams", profile.dreams)
@@ -1936,6 +2127,10 @@ function Data.buyCosmetic(player: Player, id: string): string
 		return "That comes with the Lifetime Member pass."
 	elseif cost == -2 then
 		return "That one is earned by escaping."
+	elseif cost == -3 then
+		return "That one is a Rewards Club reward."
+	elseif cost == -4 then
+		return "That one comes in the Welcome Pack."
 	elseif profile.tokens < cost then
 		return "Not enough Mall Tokens."
 	end
@@ -2033,6 +2228,21 @@ function Data.spend(player: Player, amount: number, sku: string): boolean
 	return true
 end
 
+-- Wake Everyone charges: bought with Robux, spent when the team is woken.
+function Data.spendWakeAll(player: Player): boolean
+	local profile = profiles[player]
+	if not profile or profile.wakeAll <= 0 then
+		return false
+	end
+	profile.wakeAll -= 1
+	Data.sync(player)
+	return true
+end
+-- Called after a developer product has been granted, with its key in Config.Products.
+function Data.onPurchase(callback: (player: Player, key: string) -> ())
+	table.insert(onPurchase, callback)
+end
+
 function Data.spendRevive(player: Player): boolean
 	local profile = profiles[player]
 	if not profile or profile.revives < 1 then
@@ -2050,6 +2260,16 @@ function Data.promptProduct(player: Player, key: string): string?
 	end
 	if product.id <= 0 then
 		return "Coming soon: this product has no ID yet (see Config)."
+	end
+	local profile = profiles[player]
+	if not profile then
+		return "Your data is still loading."
+	end
+	if product.once and profile.starter then
+		return "You already have the " .. product.name .. "."
+	end
+	if product.gold and seasonProfile(profile).seasonGold then
+		return "You already hold this season's Gold Card."
 	end
 	MarketplaceService:PromptProductPurchase(player, product.id)
 	return nil
@@ -2092,14 +2312,32 @@ function Data.init()
 			if product.id > 0 and product.id == info.ProductId then
 				profile.tokens += product.tokens
 				profile.revives += product.revives
+				profile.scares += product.scares or 0
+				profile.wakeAll += product.wakeAll or 0
+				if product.item then
+					profile.owned[product.item] = true
+				end
+				if product.once then
+					profile.starter = true
+				end
 				if product.tokens > 0 then
 					Analytics.earned(player, product.tokens, profile.tokens, Enum.AnalyticsEconomyTransactionType.IAP.Name, key)
+				end
+				if product.gold and not seasonProfile(profile).seasonGold then
+					-- The Gold row pays for every tier already climbed this season.
+					profile.seasonGold = true
+					for tier = 1, seasonTier(profile) do
+						grantSeason(player, profile, tier, true)
+					end
 				end
 				table.insert(profile.receipts, purchaseId)
 				while #profile.receipts > 40 do
 					table.remove(profile.receipts, 1)
 				end
 				Data.sync(player)
+				for _, callback in onPurchase do
+					task.spawn(callback, player, key)
+				end
 				return if Data.save(player)
 					then Enum.ProductPurchaseDecision.PurchaseGranted
 					else Enum.ProductPurchaseDecision.NotProcessedYet
@@ -3017,7 +3255,7 @@ end
 -------------------------------------------------------------------------------
 -- The receipt: what a dream paid each player, line by line
 -------------------------------------------------------------------------------
-type Tally = { order: { string }, count: { [string]: number }, tokens: { [string]: number }, member: number }
+type Tally = { order: { string }, count: { [string]: number }, tokens: { [string]: number }, member: number, points: number }
 local tallies: { [Player]: Tally } = {}
 
 -- Pay a reward earned inside a dream and write it on the player's receipt.
@@ -3029,7 +3267,7 @@ local function pay(player: Player, base: number, label: string): number
 	end
 	local tally = tallies[player]
 	if not tally then
-		tally = { order = {}, count = {}, tokens = {}, member = 0 }
+		tally = { order = {}, count = {}, tokens = {}, member = 0, points = 0 }
 		tallies[player] = tally
 	end
 	if tally.count[label] == nil then
@@ -3040,6 +3278,14 @@ local function pay(player: Player, base: number, label: string): number
 	tally.count[label] += 1
 	tally.tokens[label] += got
 	tally.member += asMember
+	-- The same things earn Rewards Club points; a tier reached pays at once.
+	local points = if Config.SEASON.enabled then Config.SEASON.points[label] else nil
+	if points then
+		tally.points += points
+		for _, line in Data.seasonPoints(player, points) do
+			toast(player, line, "good")
+		end
+	end
 	return got
 end
 
@@ -3059,7 +3305,13 @@ local function sendReceipt(player: Player, r: Round, outcome: string)
 		total += tally.tokens[label]
 	end
 	local offer = Config.Passes.VIP.id > 0 and not Data.ownsPass(player, "VIP")
+	local club = Data.season(player)
 	net:FireClient(player, "Receipt", {
+		club = if Config.SEASON.enabled
+			then { earned = tally.points, tier = club.tier, into = club.into, per = Config.SEASON.perTier, tiers = Config.SEASON.tiers }
+			else nil,
+		-- The Welcome Pack is offered here until it has been bought (one per player).
+		starter = Config.Products.StarterPack.id > 0 and player:GetAttribute("Starter") ~= true,
 		level = Config.levelName(r.depth),
 		outcome = outcome,
 		lines = lines,
@@ -3227,6 +3479,42 @@ local function useRevive(player: Player)
 	teleport(player, r.mall.spawn, 6)
 	toast(nil, player.DisplayName .. " used a Wake-Up Token.", "good")
 end
+
+-- Wake Everyone: a Robux purchase that brings back every player held at Lost &
+-- Found, the buyer included. A charge bought when nobody is there is kept.
+local function wakeEveryone(player: Player, justBought: boolean)
+	local r = round
+	local held: { Player } = {}
+	if r and not r.over and r.entered[player] then
+		for other, value in status do
+			if value == "Lost" and other.Character and r.entered[other] then
+				table.insert(held, other)
+			end
+		end
+	end
+	if not r or #held == 0 then
+		toast(player, if justBought then "Wake Everyone is in your pocket for the next time someone is held at Lost & Found." else "Nobody in your dream is being held at Lost & Found.")
+		return
+	end
+	if not Data.spendWakeAll(player) then
+		local problem = Data.promptProduct(player, "WakeEveryone")
+		if problem then
+			toast(player, problem)
+		end
+		return
+	end
+	for _, other in held do
+		setStatus(other, "Active")
+		r.immuneUntil[other] = os.clock() + Config.MANAGER.reviveImmunity
+		teleport(other, r.mall.spawn, 6)
+	end
+	toast(nil, string.format("%s woke everyone up: %d back from Lost & Found.", player.DisplayName, #held), "good")
+end
+Data.onPurchase(function(player: Player, key: string)
+	if key == "WakeEveryone" then
+		wakeEveryone(player, true)
+	end
+end)
 
 -------------------------------------------------------------------------------
 -- Objectives
@@ -4908,6 +5196,8 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		sendScare(player)
 	elseif kind == "Call" then
 		callOut(player)
+	elseif kind == "WakeAll" then
+		wakeEveryone(player, false)
 	elseif kind == "ScareBuy" then
 		toast(player, Data.buyScare(player))
 	elseif kind == "ScareToggle" then
@@ -7332,7 +7622,8 @@ local function rebuildShop()
 		round(f, 6)
 		f.Parent = shopList
 		text(f, UDim2.new(1, -170, 0, 22), UDim2.fromOffset(12, 3), name, 15, INK)
-		text(f, UDim2.new(1, -170, 0, 18), UDim2.fromOffset(12, 24), detail, 12, DIM)
+		local under = text(f, UDim2.new(1, -170, 0, 18), UDim2.fromOffset(12, 24), detail, 12, DIM)
+		under.Name = "Detail"
 		local b = button(f, UDim2.fromOffset(140, 32), UDim2.new(1, -150, 0, 7), action, color)
 		b.Name = "Action"
 		if enabled then
@@ -7355,6 +7646,36 @@ local function rebuildShop()
 		end
 	end
 
+	-- The Rewards Club: where the player stands, what the next tier pays, and the Gold Card.
+	if Config.SEASON.enabled then
+		local season = Config.SEASON
+		local tierNow = attr(player, "SeasonTier")
+		local intoNow = attr(player, "SeasonInto")
+		local tier: number = if type(tierNow) == "number" then tierNow else 0
+		local into: number = if type(intoNow) == "number" then intoNow else 0
+		local gold = attr(player, "SeasonGold") == true
+		heading(string.format("REWARDS CLUB  ·  SEASON %d: %s  ·  climb it by playing", season.id, season.name))
+		if tier >= season.tiers then
+			row(string.format("Rewards Club tier %d of %d", tier, season.tiers), "Season complete. Every reward on your row is yours.", "COMPLETE", GOOD, false, function() end)
+		else
+			row(string.format("Rewards Club tier %d of %d", tier, season.tiers), string.format("%d of %d Club Points to tier %d", into, season.perTier, tier + 1), string.format("TIER %d", tier), DIM, false, function() end)
+			row("Next free reward", string.format("Tier %d: %s", tier + 1, Config.seasonRewardText(Config.seasonReward(tier + 1, false))), "FREE", GOOD, false, function() end)
+			row("Next Gold reward", string.format("Tier %d: %s", tier + 1, Config.seasonRewardText(Config.seasonReward(tier + 1, true))), if gold then "YOURS" else "GOLD ROW", GOLD, false, function() end)
+		end
+		local card = Config.Products.GoldCard
+		row(card.name, card.desc or "Robux", if gold then "OWNED" elseif card.id > 0 then "BUY" else "SOON", GOLD, card.id > 0 and not gold, function()
+			net:FireServer("Product", "GoldCard")
+		end)
+	end
+
+	if attr(player, "Starter") ~= true then
+		local pack = Config.Products.StarterPack
+		heading("WELCOME PACK  ·  one per shopper")
+		row(pack.name, pack.desc or "Robux", if pack.id > 0 then "BUY" else "SOON", GOOD, pack.id > 0, function()
+			net:FireServer("Product", "StarterPack")
+		end)
+	end
+
 	heading("WAKE-UP TOKENS  ·  get back up when the Night Manager finds you")
 	row("1 Wake-Up Token", string.format("%d Mall Tokens", Config.REVIVE_TOKEN_COST), "BUY WITH TOKENS", GOLD, balance >= Config.REVIVE_TOKEN_COST, function()
 		net:FireServer("ReviveTokens")
@@ -7366,6 +7687,16 @@ local function rebuildShop()
 				net:FireServer("Product", key)
 			end)
 		end
+	end
+
+	do
+		-- Wake Everyone: a charge in the pocket is used, otherwise it is bought first.
+		local wake = Config.Products.WakeEveryone
+		local chargesNow = attr(player, "WakeAll")
+		local charges: number = if type(chargesNow) == "number" then chargesNow else 0
+		row(wake.name, if charges > 0 then string.format("You have %d  ·  brings back everyone at Lost & Found", charges) else wake.desc or "Robux", if charges > 0 then "USE" elseif wake.id > 0 then "BUY" else "SOON", GOOD, charges > 0 or wake.id > 0, function()
+			net:FireServer("WakeAll")
+		end)
 	end
 
 	if Config.SCARE.enabled then
@@ -7411,6 +7742,10 @@ local function rebuildShop()
 			row(name, "Lifetime Member pass", "PASS ONLY", PINK, false, function() end)
 		elseif cost == -2 then
 			row(name, string.format("Earned: escape %d time%s", need, if need == 1 then "" else "s"), "EARNED", DIM, false, function() end)
+		elseif cost == -3 then
+			row(name, "Rewards Club reward", "CLUB", GOLD, false, function() end)
+		elseif cost == -4 then
+			row(name, "Comes in the Welcome Pack", "PACK", GOOD, false, function() end)
 		else
 			row(name, string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
 				net:FireServer("Buy", id)
@@ -8189,6 +8524,7 @@ do
 	local receiptTotalName = receiptLine("TotalName", 17, Enum.TextXAlignment.Left)
 	receiptTotalName.Text = "MALL TOKENS"
 	local receiptTotal = receiptLine("Total", 17, Enum.TextXAlignment.Right)
+	local receiptClub = receiptLine("Club", 12, Enum.TextXAlignment.Center)
 	local receiptFriends = receiptLine("Friends", 12, Enum.TextXAlignment.Center)
 	local receiptMember = receiptLine("Member", 12, Enum.TextXAlignment.Center)
 	local receiptJoin = button(receipt, UDim2.new(1, -32, 0, 28), UDim2.fromOffset(16, 0), "SEE MEMBERSHIP", GOLD)
@@ -8207,9 +8543,15 @@ do
 		receipt.Visible = false
 	end
 	receiptKeep.MouseButton1Click:Connect(hideReceipt)
+	-- The one button offers the Welcome Pack until it is bought, then membership.
+	local receiptOffer = "member"
 	receiptJoin.MouseButton1Click:Connect(function()
 		hideReceipt()
-		toggleShop(true)
+		if receiptOffer == "starter" then
+			net:FireServer("Product", "StarterPack")
+		else
+			toggleShop(true)
+		end
 	end)
 	local RECEIPT_OUTCOMES: { [string]: string } = {
 		Escaped = "YOU WOKE UP",
@@ -8249,17 +8591,32 @@ do
 		receiptTotal.Position = UDim2.fromOffset(16, y)
 		receiptTotal.Visible = true
 		place(receiptTotalName, 4)
+		local club = info.club
+		receiptClub.Visible = type(club) == "table"
+		if type(club) == "table" then
+			receiptClub.Text = if club.tier >= club.tiers
+				then string.format("CLUB POINTS +%d - SEASON COMPLETE", club.earned)
+				else string.format("CLUB POINTS +%d - TIER %d (%d/%d)", club.earned, club.tier, club.into, club.per)
+			place(receiptClub, 2)
+		end
 		receiptFriends.Visible = info.friends == true
 		if info.friends == true then
 			receiptFriends.Text = string.format("WITH A FRIEND: +%d%% INCLUDED", math.floor((Config.FRIENDS.bonus - 1) * 100 + 0.5))
 			place(receiptFriends, 2)
 		end
 		local member = if type(info.member) == "number" then info.member else 0
-		local offer = member > (if type(info.total) == "number" then info.total else 0)
+		local starter = info.starter == true
+		local offer = starter or member > (if type(info.total) == "number" then info.total else 0)
+		receiptOffer = if starter then "starter" else "member"
 		receiptMember.Visible = offer
 		receiptJoin.Visible = offer
 		if offer then
-			receiptMember.Text = string.format("MEMBERS WOULD HAVE BEEN PAID %d", member)
+			local pack = Config.Products.StarterPack
+			receiptMember.Text = if starter
+				then string.format("%d TOKENS, %d WAKE-UPS AND MORE", pack.tokens, pack.revives)
+				else string.format("MEMBERS WOULD HAVE BEEN PAID %d", member)
+			-- This one opens Roblox's own purchase window, which shows the price.
+			receiptJoin.Text = if starter then "GET THE " .. string.upper(pack.name) else "SEE MEMBERSHIP"
 			place(receiptMember, 4)
 			place(receiptJoin, 6)
 		end
@@ -8760,7 +9117,7 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()
