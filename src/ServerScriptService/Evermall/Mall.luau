@@ -735,7 +735,7 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 				local top = photoBooth.inside * CFrame.new(0, 6.1, -0.4)
 				local sign = Build.neon(folder, "PhotoSign", Vector3.new(5.4, 1.4, 5.4), top, Color3.fromRGB(255, 236, 150))
 				sign.CanCollide = false
-				Build.label(sign, Enum.NormalId.Front, "PHOTOS", Color3.fromRGB(40, 30, 10))
+				Build.label(sign, Enum.NormalId.Front, "PHOTOS", Color3.fromRGB(255, 236, 150), Color3.fromRGB(34, 26, 12))
 				Build.light(sign, Color3.fromRGB(255, 236, 150), 1.4, 18, false).Name = "Glow"
 				local flash = Instance.new("PointLight")
 				flash.Name = "Flash"
