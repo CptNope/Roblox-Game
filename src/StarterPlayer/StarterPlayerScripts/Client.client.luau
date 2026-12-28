@@ -2300,6 +2300,43 @@ do
 		end
 	end
 end
+-- What's new: a notice for returning players, shown out in the lot until it is put away.
+local showNews: () -> ()
+do
+	local lines = Config.NEWS.lines
+	local news = panel(stage, UDim2.fromOffset(430, 98 + #lines * 24), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+	news.Name = "News"
+	news.Visible = false
+	news.BackgroundTransparency = 0.04
+	news.ZIndex = 45
+	local heading = text(news, UDim2.new(1, -32, 0, 28), UDim2.fromOffset(16, 12), Config.NEWS.title, 18, PINK)
+	heading.Font = Enum.Font.GothamBold
+	heading.ZIndex = 46
+	for i, line in lines do
+		local row = text(news, UDim2.new(1, -32, 0, 22), UDim2.fromOffset(16, 22 + i * 24), "·  " .. line, 13, INK)
+		row.Name = "Line" .. tostring(i)
+		row.ZIndex = 46
+	end
+	local gotIt = button(news, UDim2.new(1, -32, 0, 32), UDim2.new(0, 16, 1, -44), "GOT IT", GOLD)
+	gotIt.Name = "Ok"
+	gotIt.ZIndex = 46
+	local putAway = 0 -- the notice this player has just dismissed, before the server has said so
+	gotIt.MouseButton1Click:Connect(function()
+		putAway = Config.NEWS.id
+		news.Visible = false
+		net:FireServer("NewsSeen")
+	end)
+	showNews = function()
+		local seen = attr(player, "News")
+		news.Visible = Config.NEWS.enabled
+			and type(seen) == "number"
+			and seen < Config.NEWS.id
+			and putAway < Config.NEWS.id
+			and attr(player, "Status") == "Lobby"
+			and not shop.Visible
+			and not receipt.Visible
+	end
+end
 local function onTouchScreen(): boolean
 	if preview then
 		return true
@@ -2789,6 +2826,7 @@ do
 			rescale()
 			showThumbButtons()
 			showTraining()
+			showNews()
 			showScareButton()
 			showInviteButton()
 			if receipt.Visible and attr(player, "Status") == "Active" then

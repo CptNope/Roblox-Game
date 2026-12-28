@@ -2845,6 +2845,8 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		wakeEveryone(player, false)
 	elseif kind == "HoldElevator" then
 		holdElevator(player)
+	elseif kind == "NewsSeen" then
+		Data.readNews(player)
 	elseif kind == "Scratched" then
 		local won = bigWins[player]
 		bigWins[player] = nil

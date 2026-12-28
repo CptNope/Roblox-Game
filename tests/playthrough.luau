@@ -3170,6 +3170,30 @@ do
 		return state:GetAttribute("Phase") ~= "Dream"
 	end)
 	expect(ended ~= nil and toasted("Everyone is in Lost & Found", mark), "with everybody lost and no forms left, the dream ends as before")
+
+	-- What's new: a notice for players who have been here before, once per notice.
+	waitFor(60, function()
+		return state:GetAttribute("Phase") == "Intermission" and status(alice) == "Lobby"
+	end)
+	if ui("Receipt").Visible then
+		click("Receipt/Keep")
+	end
+	Mock.advance(0.5)
+	expect(alice:GetAttribute("News") == Config.NEWS.id and ui("News").Visible == false, "a player who started after the notice was written is not shown it")
+	Config.NEWS.id += 1
+	Mock.advance(0.5)
+	expect(ui("News").Visible == true and ui("News/Line1").Text == "·  " .. Config.NEWS.lines[1], "a newer notice is shown out in the lot")
+	for _, line in Config.NEWS.lines do
+		expect(#line <= 58, "a notice line fits on one row: " .. line)
+	end
+	click("Side/Wallet/ShopButton")
+	expect(ui("Shop").Visible and ui("News").Visible == false, "it gets out of the way of the shop")
+	click("Side/Wallet/ShopButton")
+	expect(ui("News").Visible == true, "and comes back until it is put away")
+	click("News/Ok")
+	expect(ui("News").Visible == false and alice:GetAttribute("News") == Config.NEWS.id, "GOT IT puts it away for good")
+	Mock.advance(1)
+	expect(ui("News").Visible == false and bob:GetAttribute("News") == Config.NEWS.id - 1, "it stays away, and everyone else still has theirs to read")
 end
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))

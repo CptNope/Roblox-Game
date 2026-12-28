@@ -47,6 +47,7 @@ export type Profile = {
 	noScares: boolean, -- true once the player has switched scares from teammates off
 	funnel: number, -- highest onboarding step already reported
 	trained: { [string]: boolean }, -- staff training steps done (see Config.TRAINING)
+	news: number, -- the last what's-new notice this player has put away (see Config.NEWS)
 	payDay: number, -- the UTC day the two below belong to
 	paySeconds: number, -- time in the game that day
 	payClaimed: number, -- pay packets handed over that day
@@ -133,6 +134,7 @@ local function defaultProfile(): Profile
 		noScares = false,
 		funnel = 0,
 		trained = {},
+		news = 0,
 		payDay = 0,
 		paySeconds = 0,
 		payClaimed = 0,
@@ -161,7 +163,7 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes", "payDay", "paySeconds", "payClaimed" } do
+	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes", "payDay", "paySeconds", "payClaimed", "news" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
@@ -357,6 +359,15 @@ function Data.scratch(player: Player, draws: { number }): (string?, number)
 	end
 	Data.sync(player)
 	return text, best
+end
+
+-- The player has put the what's-new notice away.
+function Data.readNews(player: Player)
+	local profile = profiles[player]
+	if profile and profile.news ~= Config.NEWS.id then
+		profile.news = Config.NEWS.id
+		Data.sync(player)
+	end
 end
 
 -- Staff training: tick a step off. Returns the step when it was still to do
@@ -574,6 +585,7 @@ function Data.sync(player: Player)
 	player:SetAttribute("Trail", profile.trail)
 	player:SetAttribute("Job", profile.job)
 	player:SetAttribute("Endings", profile.endings)
+	player:SetAttribute("News", profile.news)
 	-- Staff training: the steps done, in order, joined by ",".
 	local trained: { string } = {}
 	for _, step in Config.TRAINING.steps do
@@ -982,6 +994,10 @@ function Data.load(player: Player): string?
 	end
 	if not player:IsDescendantOf(Players) then
 		return nil
+	end
+	if profile.dreams == 0 then
+		-- Never been inside: the whole mall is news, so there is no notice to show.
+		profile.news = Config.NEWS.id
 	end
 	profiles[player] = profile
 	loadedFromStore[player] = loaded

@@ -818,6 +818,26 @@ function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
 
+-- What's new: a short notice shown once, out in the lot, to players who have
+-- been in the mall before. Raise `id` whenever the lines change and everyone
+-- who has not seen that number gets the notice again. Brand-new players are
+-- not shown it: the whole mall is new to them. Keep each line under 58
+-- characters so it fits on one row.
+Config.NEWS = {
+	enabled = true,
+	id = 1,
+	title = "NEW AT EVERMALL",
+	lines = {
+		"Security cameras from level B1. Keep out of the red light.",
+		"New puzzle: sit in all three lit photo booths.",
+		"Caught? Lost & Found lets you out once, after 40 seconds.",
+		"Every wake-up receipt has a scratch card on it.",
+		"Payday: Mall Tokens for the time you play each day.",
+		"Night Shift: sign up in the shop and hunt the others.",
+		"Nobody woke up? Hold the elevator to replay the level.",
+	},
+}
+
 -- The form: a shopper helped to Lost & Found is let out again by themselves
 -- after `seconds`, `perDream` times in a dream. A teammate at the desk or a
 -- Wake-Up Token is still the quick way out, and the only way after that. It is

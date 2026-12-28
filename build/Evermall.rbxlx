@@ -832,6 +832,26 @@ function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
 
+-- What's new: a short notice shown once, out in the lot, to players who have
+-- been in the mall before. Raise `id` whenever the lines change and everyone
+-- who has not seen that number gets the notice again. Brand-new players are
+-- not shown it: the whole mall is new to them. Keep each line under 58
+-- characters so it fits on one row.
+Config.NEWS = {
+	enabled = true,
+	id = 1,
+	title = "NEW AT EVERMALL",
+	lines = {
+		"Security cameras from level B1. Keep out of the red light.",
+		"New puzzle: sit in all three lit photo booths.",
+		"Caught? Lost & Found lets you out once, after 40 seconds.",
+		"Every wake-up receipt has a scratch card on it.",
+		"Payday: Mall Tokens for the time you play each day.",
+		"Night Shift: sign up in the shop and hunt the others.",
+		"Nobody woke up? Hold the elevator to replay the level.",
+	},
+}
+
 -- The form: a shopper helped to Lost & Found is let out again by themselves
 -- after `seconds`, `perDream` times in a dream. A teammate at the desk or a
 -- Wake-Up Token is still the quick way out, and the only way after that. It is
@@ -1675,6 +1695,7 @@ export type Profile = {
 	noScares: boolean, -- true once the player has switched scares from teammates off
 	funnel: number, -- highest onboarding step already reported
 	trained: { [string]: boolean }, -- staff training steps done (see Config.TRAINING)
+	news: number, -- the last what's-new notice this player has put away (see Config.NEWS)
 	payDay: number, -- the UTC day the two below belong to
 	paySeconds: number, -- time in the game that day
 	payClaimed: number, -- pay packets handed over that day
@@ -1761,6 +1782,7 @@ local function defaultProfile(): Profile
 		noScares = false,
 		funnel = 0,
 		trained = {},
+		news = 0,
 		payDay = 0,
 		paySeconds = 0,
 		payClaimed = 0,
@@ -1789,7 +1811,7 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes", "payDay", "paySeconds", "payClaimed" } do
+	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes", "payDay", "paySeconds", "payClaimed", "news" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
@@ -1985,6 +2007,15 @@ function Data.scratch(player: Player, draws: { number }): (string?, number)
 	end
 	Data.sync(player)
 	return text, best
+end
+
+-- The player has put the what's-new notice away.
+function Data.readNews(player: Player)
+	local profile = profiles[player]
+	if profile and profile.news ~= Config.NEWS.id then
+		profile.news = Config.NEWS.id
+		Data.sync(player)
+	end
 end
 
 -- Staff training: tick a step off. Returns the step when it was still to do
@@ -2202,6 +2233,7 @@ function Data.sync(player: Player)
 	player:SetAttribute("Trail", profile.trail)
 	player:SetAttribute("Job", profile.job)
 	player:SetAttribute("Endings", profile.endings)
+	player:SetAttribute("News", profile.news)
 	-- Staff training: the steps done, in order, joined by ",".
 	local trained: { string } = {}
 	for _, step in Config.TRAINING.steps do
@@ -2610,6 +2642,10 @@ function Data.load(player: Player): string?
 	end
 	if not player:IsDescendantOf(Players) then
 		return nil
+	end
+	if profile.dreams == 0 then
+		-- Never been inside: the whole mall is news, so there is no notice to show.
+		profile.news = Config.NEWS.id
 	end
 	profiles[player] = profile
 	loadedFromStore[player] = loaded
@@ -6232,6 +6268,8 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		wakeEveryone(player, false)
 	elseif kind == "HoldElevator" then
 		holdElevator(player)
+	elseif kind == "NewsSeen" then
+		Data.readNews(player)
 	elseif kind == "Scratched" then
 		local won = bigWins[player]
 		bigWins[player] = nil
@@ -10346,6 +10384,43 @@ do
 		end
 	end
 end
+-- What's new: a notice for returning players, shown out in the lot until it is put away.
+local showNews: () -> ()
+do
+	local lines = Config.NEWS.lines
+	local news = panel(stage, UDim2.fromOffset(430, 98 + #lines * 24), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5), true)
+	news.Name = "News"
+	news.Visible = false
+	news.BackgroundTransparency = 0.04
+	news.ZIndex = 45
+	local heading = text(news, UDim2.new(1, -32, 0, 28), UDim2.fromOffset(16, 12), Config.NEWS.title, 18, PINK)
+	heading.Font = Enum.Font.GothamBold
+	heading.ZIndex = 46
+	for i, line in lines do
+		local row = text(news, UDim2.new(1, -32, 0, 22), UDim2.fromOffset(16, 22 + i * 24), "·  " .. line, 13, INK)
+		row.Name = "Line" .. tostring(i)
+		row.ZIndex = 46
+	end
+	local gotIt = button(news, UDim2.new(1, -32, 0, 32), UDim2.new(0, 16, 1, -44), "GOT IT", GOLD)
+	gotIt.Name = "Ok"
+	gotIt.ZIndex = 46
+	local putAway = 0 -- the notice this player has just dismissed, before the server has said so
+	gotIt.MouseButton1Click:Connect(function()
+		putAway = Config.NEWS.id
+		news.Visible = false
+		net:FireServer("NewsSeen")
+	end)
+	showNews = function()
+		local seen = attr(player, "News")
+		news.Visible = Config.NEWS.enabled
+			and type(seen) == "number"
+			and seen < Config.NEWS.id
+			and putAway < Config.NEWS.id
+			and attr(player, "Status") == "Lobby"
+			and not shop.Visible
+			and not receipt.Visible
+	end
+end
 local function onTouchScreen(): boolean
 	if preview then
 		return true
@@ -10835,6 +10910,7 @@ do
 			rescale()
 			showThumbButtons()
 			showTraining()
+			showNews()
 			showScareButton()
 			showInviteButton()
 			if receipt.Visible and attr(player, "Status") == "Active" then
