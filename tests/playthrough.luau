@@ -594,6 +594,7 @@ Config.SCRATCH.enabled = false -- scratch cards pay on every wake-up; tested at 
 Config.CAMERAS.enabled = false -- security cameras send the Night Manager places; tested in a dream of their own at the end
 Config.PHOTOS.enabled = false -- an eighth puzzle in the draw would change every dream's card; it gets a dream of its own at the end
 Config.PAPERWORK.enabled = false -- a lost shopper walking out by themselves changes how every dream below ends; tested last
+Config.AWARD.enabled = false -- Employee of the Night pays tokens at the end of a dream; tested in one of its own
 Config.Badges.FirstEscape = 777
 Config.Badges.Rescuer = 778
 local alice, respawnAlice = addBot("Alice")
@@ -3215,6 +3216,81 @@ do
 	expect(ui("News").Visible == false and alice:GetAttribute("News") == Config.NEWS.id, "GOT IT puts it away for good")
 	Mock.advance(1)
 	expect(ui("News").Visible == false and bob:GetAttribute("News") == Config.NEWS.id - 1, "it stays away, and everyone else still has theirs to read")
+
+	-- Employee of the Night: the shopper who did the most jobs themselves.
+	Config.AWARD.enabled = true
+	Config.PAPERWORK.enabled = false
+	Config.FORCE_OBJECTIVES = { "timeclock", "fuses", "phones" }
+	send(bob, "Debug", "skip")
+	waitFor(60, function()
+		return state:GetAttribute("Phase") == "Dream" and status(alice) == "Active" and status(bob) == "Active"
+	end)
+	Mock.advance(1.5)
+	local function keepSafe(seconds)
+		for _ = 1, math.ceil(seconds / 0.25) do
+			for _, p in everyone do
+				if status(p) == "Active" then
+					p:SetAttribute("Hidden", true)
+				end
+			end
+			Mock.advance(0.25)
+		end
+	end
+	keepSafe(0.5)
+	local clocks = named("TimeClock")
+	expect(#clocks == 4, "the time clocks are in the mall: " .. #clocks)
+	use(alice, clocks[1])
+	keepSafe(0.3)
+	use(alice, clocks[2])
+	keepSafe(0.3)
+	use(bob, clocks[3])
+	keepSafe(0.3)
+	expect(state:GetAttribute("Punches") == 3, "Alice punches two clocks and Bob one: " .. tostring(state:GetAttribute("Punches")))
+	wallet = alice:GetAttribute("Tokens")
+	local bobWallet = bob:GetAttribute("Tokens")
+	local awardsBefore = alice:GetAttribute("Awards")
+	mark = #Mock.sent
+	send(bob, "Debug", "close")
+	waitFor(60, function()
+		for _, p in everyone do
+			if status(p) == "Active" then
+				p:SetAttribute("Hidden", true)
+			end
+		end
+		return state:GetAttribute("Phase") ~= "Dream"
+	end)
+	expect(toasted("Employee of the Night: Alice, with 2 jobs done", mark), "the dream ends by naming whoever did the most themselves")
+	expect(alice:GetAttribute("Tokens") >= wallet + Config.AWARD.tokens and alice:GetAttribute("Awards") == awardsBefore + 1, "she is paid for it and it is counted: " .. tostring(alice:GetAttribute("Awards")))
+	expect(bob:GetAttribute("Awards") == 0, "nobody else is")
+	-- The title comes with the fifth award.
+	local need = 0
+	for _, title in Config.Titles do
+		if title.id == Config.AWARD.title then
+			need = title.need
+		end
+	end
+	local record = Data.get(alice)
+	record.awards = need - 2
+	expect(Data.award(alice) == nil and string.find(alice:GetAttribute("Owned"), '"title_ofyear":true', 1, true) == nil, "no title one award short")
+	local earned = Data.award(alice)
+	expect(need > 0 and type(earned) == "string" and string.find(alice:GetAttribute("Owned"), '"title_ofyear":true', 1, true) ~= nil and alice:GetAttribute("Awards") == need, "the title comes with award number " .. need)
+	Config.FORCE_OBJECTIVES = {}
+
+	-- Every cosmetic and job has an id of its own (the save file goes by id), and within one list a
+	-- name of its own (a section of the shop shows them by name).
+	local ids = {}
+	local clash = ""
+	for _, list in { Config.Beams, Config.Titles, Config.Trails, Config.Jobs } do
+		local names = {}
+		for _, entry in list do
+			if ids[entry.id] or names[entry.name] then
+				clash = clash .. " " .. entry.id .. "/" .. entry.name
+			end
+			ids[entry.id] = true
+			names[entry.name] = true
+		end
+	end
+	expect(clash == "", "no two cosmetics or jobs share an id, or a name within their list:" .. clash)
 end
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))

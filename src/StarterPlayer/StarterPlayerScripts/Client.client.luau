@@ -928,6 +928,9 @@ local function rebuildShop()
 			row(name, "Finish staff training", "TRAINING", GOOD, false, function() end)
 		elseif cost == -8 then
 			row(name, "Scratch card prize", "LUCKY", GOLD, false, function() end)
+		elseif cost == -9 then
+			local awards = attr(player, "Awards")
+			row(name, string.format("Be Employee of the Night %d times (%d so far)", need, if type(awards) == "number" then awards else 0), "AWARD", GOLD, false, function() end)
 		else
 			row(name, if limited then string.format("%s  ·  %d Mall Tokens", limited, cost) else string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
 				net:FireServer("Buy", id)
@@ -2555,7 +2558,7 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed", "Awards" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()

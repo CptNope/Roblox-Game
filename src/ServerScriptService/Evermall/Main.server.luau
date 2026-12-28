@@ -61,6 +61,7 @@ type Round = {
 	depth: number,
 	entered: { [Player]: boolean },
 	sleeperUsed: { [Player]: boolean },
+	deeds: { [Player]: number }, -- jobs each shopper has done themselves (see Config.AWARD)
 	formsUsed: { [Player]: number }, -- times Lost & Found has let this shopper out by themselves
 	releaseAt: { [Player]: number }, -- server time a lost shopper's form comes through
 	immuneUntil: { [Player]: number },
@@ -517,6 +518,11 @@ end
 -- Scratch cards whose prize is worth telling the server about, until the
 -- winner has scratched and seen it for themselves.
 local bigWins: { [Player]: string } = {}
+
+-- Employee of the Night: note a job a shopper did themselves.
+local function credit(r: Round, player: Player, jobs: number)
+	r.deeds[player] = (r.deeds[player] or 0) + jobs
+end
 
 -- Staff training: pay a step the first time the player does it.
 local function train(player: Player, id: string)
@@ -1047,6 +1053,7 @@ local function checkout(player: Player, r: Round, registerPos: Vector3)
 		return
 	end
 	if count == #r.needed and correct == #r.needed then
+		credit(r, player, 1)
 		awardStamp(r, "groceries", "Pleasant Goods thanks you. Stamp: groceries.")
 		return
 	end
@@ -1168,6 +1175,7 @@ local function endArcade(r: Round, player: Player, won: boolean)
 			label.Text = "HIGH\nSCORE"
 		end
 		r.arcadeWon += 1
+		credit(r, player, 1)
 		state:SetAttribute("Arcade", r.arcadeWon)
 		toast(nil, string.format("%s got the high score on a cabinet. (%d of %d)", player.DisplayName, r.arcadeWon, #r.mall.cabinets), "good")
 		if r.arcadeWon >= #r.mall.cabinets then
@@ -1496,6 +1504,7 @@ local function startRound(): Round
 		depth = level,
 		entered = {},
 		sleeperUsed = {},
+		deeds = {},
 		formsUsed = {},
 		releaseAt = {},
 		immuneUntil = {},
@@ -1643,6 +1652,7 @@ local function startRound(): Round
 	end)
 	on(mall.stampDesk, function(player: Player)
 		if active(player) and r.unlocked then
+			credit(r, player, 1)
 			awardStamp(r, "security", "Stamp: security. Someone has been watching the cameras.")
 		end
 	end)
@@ -1658,6 +1668,7 @@ local function startRound(): Round
 				item:Destroy()
 			end
 			r.fuses += 1
+			credit(r, player, 1)
 			state:SetAttribute("Fuses", r.fuses)
 			mall.breakerLabel.Text = string.format("MAIN BREAKER\n%d / 3 FUSES", math.min(r.fuses, 3))
 			toast(nil, string.format("%s found a fuse (%d of 3).", player.DisplayName, r.fuses))
@@ -1669,6 +1680,7 @@ local function startRound(): Round
 		end
 		if r.fuses >= 3 then
 			mall.breakerLabel.Text = "MAIN BREAKER\nONLINE"
+			credit(r, player, 1)
 			awardStamp(r, "fuses", "Stamp: maintenance. Somewhere, an escalator starts moving.")
 		else
 			toast(player, string.format("The breaker needs 3 fuses. The team has %d.", r.fuses))
@@ -1689,6 +1701,7 @@ local function startRound(): Round
 			setLamp(phone, nil)
 			phone.light:SetAttribute("Ringing", false)
 			r.phonesAnswered += 1
+			credit(r, player, 1)
 			progressTask(player, "phones")
 			state:SetAttribute("Phones", r.phonesAnswered)
 			state:SetAttribute("PhoneHint", "")
@@ -1717,6 +1730,7 @@ local function startRound(): Round
 				return
 			end
 			r.punched[clock] = true
+			credit(r, player, 1)
 			setLamp(clock, Color3.fromRGB(120, 255, 150))
 			local count = 0
 			for _ in r.punched do
@@ -1789,6 +1803,7 @@ local function startRound(): Round
 			if sign and flash and open(r, "photos") and not r.photos[booth] then
 				r.photos[booth] = true
 				r.photoCount += 1
+				credit(r, player, 1)
 				state:SetAttribute("Photos", r.photoCount)
 				sign.Color = Color3.fromRGB(70, 66, 50)
 				sign.Material = Enum.Material.SmoothPlastic
@@ -1868,6 +1883,7 @@ local function startRound(): Round
 				hatch.prompt.Enabled = false
 				hatch.light.Color = Color3.fromRGB(110, 255, 150)
 				r.returned += 1
+				credit(r, player, 1)
 				state:SetAttribute("Returns", r.returned)
 				toast(nil, string.format("%s returned a parcel to %s. (%d of %d)", player.DisplayName, hatch.store, r.returned, #mall.hatches))
 				if r.returned >= #mall.hatches then
@@ -2053,6 +2069,7 @@ local function startRound(): Round
 		if carried then
 			if carried.name == r.wanted and not r.bonusDone then
 				r.bonusDone = true
+				credit(r, player, 1)
 				r.carrying[player] = nil
 				player:SetAttribute("Carrying", "")
 				state:SetAttribute("Wanted", "")
@@ -2089,6 +2106,7 @@ local function startRound(): Round
 			pay(player, Config.JOB.medicFee * freed, "RESCUE FEE")
 		end
 		if freed > 0 then
+			credit(r, player, freed * Config.AWARD.rescue)
 			Data.badge(player, "Rescuer")
 			progressTask(player, "rescue")
 			toast(nil, string.format("%s claimed %d lost shopper%s.", player.DisplayName, freed, if freed == 1 then "" else "s"), "good")
@@ -2496,6 +2514,36 @@ local function finish(r: Round, reason: string)
 	if Config.ELEVATOR.enabled and not r.anyEscaped and r.depth > 0 and Config.FORCE_DEPTH < 0 and reason ~= "error" then
 		offerElevator(r.depth)
 		toast(nil, string.format("The elevator is on its way back up. Anyone can hold it at %s for %d Mall Tokens, in the shop.", Config.levelName(r.depth), r.depth * Config.ELEVATOR.perLevel), "pa")
+	end
+
+	-- Employee of the Night: whoever did the most jobs themselves, when at least
+	-- two shoppers came into the dream. A tie names everyone on the top score.
+	if Config.AWARD.enabled then
+		local shoppers = 0
+		for _ in r.entered do
+			shoppers += 1
+		end
+		local top = 0
+		for _, jobs in r.deeds do
+			top = math.max(top, jobs)
+		end
+		if shoppers >= Config.AWARD.minShoppers and top >= Config.AWARD.minJobs then
+			local names: { string } = {}
+			local paid = 0
+			for _, player in Players:GetPlayers() do
+				if r.deeds[player] == top then
+					table.insert(names, player.DisplayName)
+					paid = Data.reward(player, Config.AWARD.tokens, "EmployeeOfTheNight")
+					local earned = Data.award(player)
+					if earned then
+						toast(player, earned, "good")
+					end
+				end
+			end
+			if #names > 0 then
+				toast(nil, string.format("Employee of the Night: %s, with %d jobs done. (+%d Mall Tokens)", table.concat(names, " and "), top, paid), "good")
+			end
+		end
 	end
 
 	local stampCount = 0

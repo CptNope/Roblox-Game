@@ -458,6 +458,7 @@ Config.Titles = {
 	{ id = "title_clerk", name = "Lost & Found Clerk", cost = -5, need = 0 },
 	{ id = "title_lastfloor", name = "Went All The Way Down", cost = -6, need = 0 }, -- the ending
 	{ id = "title_trained", name = "Passed Orientation", cost = -7, need = 0 }, -- staff training
+	{ id = "title_ofyear", name = "Employee of the Year", cost = -9, need = 5 }, -- Employee of the Night that many times
 	{ id = "title_week_latenight", name = "Late Night Shopper", cost = 500, need = 0, week = 4 },
 }
 
@@ -819,6 +820,21 @@ function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
 
+-- Employee of the Night: when a dream that two or more shoppers came into
+-- ends, whoever did the most jobs themselves is named to the server and paid.
+-- A job is a step somebody personally did: a fuse found, a phone answered, a
+-- clock punched, a parcel returned, a cabinet beaten, a photo taken, a
+-- checkout, the security desk, the breaker, the lost property handed in. A
+-- rescue counts double. A tie names everyone on the top score.
+Config.AWARD = {
+	enabled = true,
+	minShoppers = 2,
+	minJobs = 2, -- the winner has to have done at least this many
+	tokens = 25,
+	rescue = 2, -- jobs a rescue counts as, per shopper claimed
+	title = "title_ofyear", -- earned at the title's `need` awards
+}
+
 -- What's new: a short notice shown once, out in the lot, to players who have
 -- been in the mall before. Raise `id` whenever the lines change and everyone
 -- who has not seen that number gets the notice again. Brand-new players are
@@ -826,7 +842,7 @@ end
 -- characters so it fits on one row.
 Config.NEWS = {
 	enabled = true,
-	id = 1,
+	id = 2,
 	title = "NEW AT EVERMALL",
 	lines = {
 		"Security cameras from level B1. Keep out of the red light.",
@@ -836,6 +852,7 @@ Config.NEWS = {
 		"Payday: Mall Tokens for the time you play each day.",
 		"Night Shift: sign up in the shop and hunt the others.",
 		"Nobody woke up? Hold the elevator to replay the level.",
+		"Employee of the Night: do the most jobs in a dream.",
 	},
 }
 

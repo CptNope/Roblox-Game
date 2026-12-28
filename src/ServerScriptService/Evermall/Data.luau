@@ -48,6 +48,7 @@ export type Profile = {
 	funnel: number, -- highest onboarding step already reported
 	trained: { [string]: boolean }, -- staff training steps done (see Config.TRAINING)
 	news: number, -- the last what's-new notice this player has put away (see Config.NEWS)
+	awards: number, -- times named Employee of the Night
 	payDay: number, -- the UTC day the two below belong to
 	paySeconds: number, -- time in the game that day
 	payClaimed: number, -- pay packets handed over that day
@@ -135,6 +136,7 @@ local function defaultProfile(): Profile
 		funnel = 0,
 		trained = {},
 		news = 0,
+		awards = 0,
 		payDay = 0,
 		paySeconds = 0,
 		payClaimed = 0,
@@ -163,7 +165,7 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes", "payDay", "paySeconds", "payClaimed", "news" } do
+	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes", "payDay", "paySeconds", "payClaimed", "news", "awards" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
@@ -359,6 +361,24 @@ function Data.scratch(player: Player, draws: { number }): (string?, number)
 	end
 	Data.sync(player)
 	return text, best
+end
+
+-- Named Employee of the Night. Returns a line to show when that earned the title.
+function Data.award(player: Player): string?
+	local profile = profiles[player]
+	if not profile then
+		return nil
+	end
+	profile.awards += 1
+	local line: string? = nil
+	for _, title in Config.Titles do
+		if title.id == Config.AWARD.title and profile.awards >= title.need and not profile.owned[title.id] then
+			profile.owned[title.id] = true
+			line = string.format("Employee of the Night %d times: the %s title is yours.", profile.awards, title.name)
+		end
+	end
+	Data.sync(player)
+	return line
 end
 
 -- The player has put the what's-new notice away.
@@ -586,6 +606,7 @@ function Data.sync(player: Player)
 	player:SetAttribute("Job", profile.job)
 	player:SetAttribute("Endings", profile.endings)
 	player:SetAttribute("News", profile.news)
+	player:SetAttribute("Awards", profile.awards)
 	-- Staff training: the steps done, in order, joined by ",".
 	local trained: { string } = {}
 	for _, step in Config.TRAINING.steps do
@@ -1091,6 +1112,8 @@ function Data.buyCosmetic(player: Player, id: string): string
 		return "That one is for finishing staff training."
 	elseif cost == -8 then
 		return "That one is a scratch card prize."
+	elseif cost == -9 then
+		return "That one is for being Employee of the Night."
 	elseif profile.tokens < cost then
 		return "Not enough Mall Tokens."
 	end
