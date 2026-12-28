@@ -216,6 +216,18 @@ Not in Roblox Studio. It was checked two ways without it:
    reached Roblox, where the script would not have run at all). New client
    code with many names of its own goes in a `do` block or a module.
 
+5. `python3 tools/run_tests.py /path/to/luau tests/soak.luau` is the soak
+   test. The playthrough checks each feature on its own, with most of the
+   others switched off; the soak has every feature on, as it ships, and four
+   bots doing random things for twenty minutes of game time: walking anywhere,
+   using anything with a prompt, pressing every HUD button, sending the server
+   every kind of message with sensible and with nonsense arguments, getting
+   caught, leaving, coming back, respawning. It checks one thing: that no
+   script errors. It prints which features the run reached. Change `SEED` at
+   the top for a different twenty minutes; a run takes about 25 seconds. It is
+   not part of the standard check because it is random: run a handful of seeds
+   after adding a feature.
+
 What that cannot tell you: how it looks and sounds, how the character physics
 feel, whether the Night Manager is too fast or too slow for real players, and
 how the HUD is laid out on a real screen (the tests press its buttons, they do
