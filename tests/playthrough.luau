@@ -3070,6 +3070,33 @@ do
 	Mock.advance(0.5)
 	expect(string.find(ui("Side/Card/StampText" .. slot).Text, "(3 of 3)", 1, true) ~= nil, "and the card shows all three taken")
 	Config.FORCE_OBJECTIVES = {}
+
+	-- The shop's tabs: every row is still built, and the tab in front decides which show.
+	click("Side/Wallet/ShopButton")
+	if not ui("Shop").Visible then
+		click("Side/Wallet/ShopButton")
+	end
+	alice:SetAttribute("Hidden", true)
+	local function shown(name)
+		local item = ui("Shop/Items/" .. name)
+		return item ~= nil and item.Visible == true
+	end
+	local earnRow, storeRow, shiftRow, looksRow = Config.SCRATCH.prizes[2].text, Config.Products.Tokens250.name, Config.Jobs[2].name, "Passed Orientation"
+	expect(ui("Shop/TabEARN") ~= nil and ui("Shop/TabSTORE") ~= nil and ui("Shop/TabSHIFT") ~= nil and ui("Shop/TabLOOKS") ~= nil, "the shop has its four tabs")
+	click("Shop/TabEARN")
+	expect(shown(earnRow) and not shown(storeRow) and not shown(shiftRow) and not shown(looksRow), "EARN shows what playing pays, and nothing else")
+	click("Shop/TabSTORE")
+	expect(shown(storeRow) and not shown(earnRow) and not shown(shiftRow) and not shown(looksRow), "STORE shows what is for sale")
+	click("Shop/TabSHIFT")
+	expect(shown(shiftRow) and not shown(earnRow) and not shown(storeRow) and not shown(looksRow), "SHIFT shows the jobs")
+	click("Shop/TabLOOKS")
+	expect(shown(looksRow) and not shown(earnRow) and not shown(storeRow) and not shown(shiftRow), "LOOKS shows beams, titles and trails")
+	-- The tab stays put when the shop is rebuilt or reopened.
+	click("Side/Wallet/ShopButton")
+	click("Side/Wallet/ShopButton")
+	expect(ui("Shop").Visible and shown(looksRow) and not shown(earnRow), "the shop reopens on the tab it was left on")
+	click("Shop/TabEARN")
+	alice:SetAttribute("Hidden", true)
 end
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))

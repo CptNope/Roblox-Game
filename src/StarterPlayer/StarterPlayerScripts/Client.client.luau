@@ -639,8 +639,8 @@ redeemButton.MouseButton1Click:Connect(function()
 	end
 end)
 local shopList = Instance.new("ScrollingFrame")
-shopList.Size = UDim2.new(1, -24, 1, -60)
-shopList.Position = UDim2.fromOffset(12, 50)
+shopList.Size = UDim2.new(1, -24, 1, -94)
+shopList.Position = UDim2.fromOffset(12, 84)
 shopList.BackgroundTransparency = 1
 shopList.BorderSizePixel = 0
 shopList.ScrollBarThickness = 6
@@ -668,6 +668,39 @@ local function ownedSet(): { [string]: boolean }
 	return {}
 end
 
+-- The shop's tabs. Every row is built on each rebuild and carries the tab it
+-- belongs to; the tab in front decides which are shown. "ALL" shows in every tab.
+local SHOP_TABS = { "EARN", "STORE", "SHIFT", "LOOKS" }
+local shopTab = "EARN"
+local showShopTab: (name: string) -> ()
+do
+	local tabButtons: { [string]: TextButton } = {}
+	showShopTab = function(name: string)
+		shopTab = name
+		for id, b in tabButtons do
+			b.BackgroundColor3 = if id == name then PINK else Color3.fromRGB(40, 40, 48)
+			b.TextColor3 = if id == name then Color3.fromRGB(12, 12, 14) else INK
+		end
+		for _, child in shopList:GetChildren() do
+			if child:IsA("GuiObject") then
+				local tab = child:GetAttribute("Tab")
+				child.Visible = tab == "ALL" or tab == name
+			end
+		end
+		shopList.CanvasPosition = Vector2.new(0, 0)
+	end
+	for i, name in SHOP_TABS do
+		local b = button(shop, UDim2.new(0.25, -10.5, 0, 28), UDim2.new((i - 1) * 0.25, 12 - (i - 1) * 4.5, 0, 48), name, PINK)
+		b.Name = "Tab" .. name
+		b.TextSize = 13
+		tabButtons[name] = b
+		b.MouseButton1Click:Connect(function()
+			showShopTab(name)
+		end)
+	end
+	showShopTab(shopTab)
+end
+
 local function rebuildShop()
 	for _, child in shopList:GetChildren() do
 		if child:IsA("GuiObject") then
@@ -675,6 +708,10 @@ local function rebuildShop()
 		end
 	end
 	local order = 0
+	local tabNow = "EARN"
+	local function tab(name: string)
+		tabNow = name
+	end
 	local owned = ownedSet()
 	local tokens = attr(player, "Tokens")
 	local balance: number = if type(tokens) == "number" then tokens else 0
@@ -683,6 +720,8 @@ local function rebuildShop()
 		order += 1
 		local h = text(shopList, UDim2.new(1, -8, 0, 26), UDim2.new(), str, 13, DIM)
 		h.LayoutOrder = order
+		h:SetAttribute("Tab", tabNow)
+		h.Visible = tabNow == "ALL" or tabNow == shopTab
 	end
 	local function row(name: string, detail: string, action: string, color: Color3, enabled: boolean, onClick: () -> ())
 		order += 1
@@ -692,6 +731,8 @@ local function rebuildShop()
 		f.Size = UDim2.new(1, -8, 0, 46)
 		f.BackgroundColor3 = Color3.fromRGB(28, 28, 34)
 		f.BorderSizePixel = 0
+		f:SetAttribute("Tab", tabNow)
+		f.Visible = tabNow == "ALL" or tabNow == shopTab
 		round(f, 6)
 		f.Parent = shopList
 		text(f, UDim2.new(1, -170, 0, 22), UDim2.fromOffset(12, 3), name, 15, INK)
@@ -711,6 +752,7 @@ local function rebuildShop()
 	local holdDepth = attr(state, "HoldDepth")
 	local holdCost = attr(state, "HoldCost")
 	if type(holdDepth) == "number" and holdDepth > 0 and type(holdCost) == "number" then
+		tab("ALL")
 		heading("THE ELEVATOR  ·  nobody woke up, so it is going back to the ground floor")
 		row("Hold the elevator", string.format("Next dream on %s again  ·  one payment for everyone", Config.levelName(holdDepth)), string.format("HOLD  %d", holdCost), GOLD, balance >= holdCost, function()
 			net:FireServer("HoldElevator")
@@ -728,6 +770,7 @@ local function rebuildShop()
 			end
 		end
 		if left > 0 then
+			tab("EARN")
 			heading(string.format("STAFF TRAINING  ·  do all %d inside the mall for %d Mall Tokens and a title", #Config.TRAINING.steps, Config.TRAINING.bonus))
 			for _, step in Config.TRAINING.steps do
 				local done = table.find(have, step.id) ~= nil
@@ -742,6 +785,7 @@ local function rebuildShop()
 		local paid: number = if type(claimed) == "number" then claimed else 0
 		local packets = Config.PAYDAY.packets
 		local due = packets[paid + 1]
+		tab("EARN")
 		heading("PAYDAY  ·  paid for your time in the game today, in the lot or in a dream")
 		if due then
 			row(
@@ -759,6 +803,7 @@ local function rebuildShop()
 
 	local tasks = attr(player, "Tasks")
 	if type(tasks) == "string" and tasks ~= "" then
+		tab("EARN")
 		heading("TODAY'S SHIFT TASKS  ·  paid the moment you finish one")
 		for _, entry in string.split(tasks, ";") do
 			local fields = string.split(entry, "|")
@@ -777,6 +822,7 @@ local function rebuildShop()
 		local tier: number = if type(tierNow) == "number" then tierNow else 0
 		local into: number = if type(intoNow) == "number" then intoNow else 0
 		local gold = attr(player, "SeasonGold") == true
+		tab("EARN")
 		heading(string.format("REWARDS CLUB  ·  SEASON %d: %s  ·  climb it by playing", season.id, season.name))
 		if tier >= season.tiers then
 			row(string.format("Rewards Club tier %d of %d", tier, season.tiers), "Season complete. Every reward on your row is yours.", "COMPLETE", GOOD, false, function() end)
@@ -793,12 +839,14 @@ local function rebuildShop()
 
 	if attr(player, "Starter") ~= true then
 		local pack = Config.Products.StarterPack
+		tab("STORE")
 		heading("WELCOME PACK  ·  one per shopper")
 		row(pack.name, pack.desc or "Robux", if pack.id > 0 then "BUY" else "SOON", GOOD, pack.id > 0, function()
 			net:FireServer("Product", "StarterPack")
 		end)
 	end
 
+	tab("STORE")
 	heading("WAKE-UP TOKENS  ·  get back up when the Night Manager finds you")
 	row("1 Wake-Up Token", string.format("%d Mall Tokens", Config.REVIVE_TOKEN_COST), "BUY WITH TOKENS", GOLD, balance >= Config.REVIVE_TOKEN_COST, function()
 		net:FireServer("ReviveTokens")
@@ -825,6 +873,7 @@ local function rebuildShop()
 	if Config.SCARE.enabled then
 		local pocket = attr(player, "Scares")
 		local off = attr(player, "ScaresOff") == true
+		tab("STORE")
 		heading("JUMP SCARES  ·  make a teammate in your dream jump")
 		row("1 Jump Scare", string.format("%d Mall Tokens  ·  you have %d", Config.SCARE.cost, if type(pocket) == "number" then pocket else 0), "BUY WITH TOKENS", GOLD, balance >= Config.SCARE.cost, function()
 			net:FireServer("ScareBuy")
@@ -834,6 +883,7 @@ local function rebuildShop()
 		end)
 	end
 
+	tab("STORE")
 	heading("MALL TOKENS  ·  spend on beams and titles")
 	for _, key in Config.ProductOrder do
 		local product = Config.Products[key]
@@ -844,6 +894,7 @@ local function rebuildShop()
 		end
 	end
 
+	tab("STORE")
 	heading("PASSES  ·  yours forever")
 	for _, key in Config.PassOrder do
 		local pass = Config.Passes[key]
@@ -887,6 +938,7 @@ local function rebuildShop()
 	if Config.WEEKLY.enabled then
 		local week = Config.weekly()
 		local days = string.format("%d day%s left", week.daysLeft, if week.daysLeft == 1 then "" else "s")
+		tab("LOOKS")
 		heading("THIS WEEK  ·  " .. days)
 		for _, m in Config.Modifiers do
 			if m.id == week.special then
@@ -919,6 +971,7 @@ local function rebuildShop()
 				end
 			end
 		end
+		tab("EARN")
 		heading("COLLECTIONS  ·  finish a set for its reward")
 		for _, collection in Config.Collections do
 			local set = have[collection.id] or {}
@@ -938,12 +991,14 @@ local function rebuildShop()
 
 	if Config.NIGHTSHIFT.enabled then
 		local signed = attr(player, "NightShift") == true
+		tab("SHIFT")
 		heading("THE NIGHT SHIFT  ·  be the one they hide from")
 		row("Assistant Night Manager", string.format("Hunt in the next dream. %d Mall Tokens if you get the shift. Needs %d players.", Config.NIGHTSHIFT.cost, Config.NIGHTSHIFT.minPlayers), if signed then "SIGNED UP" else "SIGN UP", PINK, signed or balance >= Config.NIGHTSHIFT.cost, function()
 			net:FireServer("NightShift")
 		end)
 	end
 	if Config.JOB.enabled then
+		tab("SHIFT")
 		heading("JOBS  ·  one perk each  ·  picked in the parking lot")
 		for _, job in Config.Jobs do
 			local inUse = attr(player, "Job") == job.id
@@ -963,18 +1018,21 @@ local function rebuildShop()
 	local function listed(entry: any): boolean
 		return entry.week == nil or owned[entry.id] == true
 	end
+	tab("LOOKS")
 	heading("FLASHLIGHT BEAMS")
 	for _, beam in Config.Beams do
 		if listed(beam) then
 			cosmetic(beam.id, beam.name, beam.cost, 0, attr(player, "Beam") == beam.id)
 		end
 	end
+	tab("LOOKS")
 	heading("TITLES  ·  shown over your head")
 	for _, title in Config.Titles do
 		if listed(title) then
 			cosmetic(title.id, title.name, title.cost, title.need, attr(player, "Title") == title.id)
 		end
 	end
+	tab("LOOKS")
 	heading("TRAILS  ·  everyone in the mall sees these")
 	for _, trail in Config.Trails do
 		if listed(trail) then
@@ -983,6 +1041,7 @@ local function rebuildShop()
 	end
 	-- Scratch cards: every prize and how often it comes up.
 	if Config.SCRATCH.enabled then
+		tab("EARN")
 		heading(string.format("SCRATCH CARDS  ·  free with every wake-up  ·  drawn twice from %s down", Config.levelName(Config.SCRATCH.luckyFrom)))
 		for _, prize in Config.SCRATCH.prizes do
 			local odds = if prize.odds % 10 == 0 then string.format("%d%%", prize.odds // 10) else string.format("%.1f%%", prize.odds / 10)
@@ -991,10 +1050,13 @@ local function rebuildShop()
 	end
 end
 
-local function toggleShop(open: boolean?)
+local function toggleShop(open: boolean?, onTab: string?)
 	local show = if open == nil then not shop.Visible else open
 	shop.Visible = show
 	if show then
+		if onTab then
+			showShopTab(onTab)
+		end
 		rebuildShop()
 	end
 end
@@ -1804,7 +1866,7 @@ do
 		if receiptOffer == "starter" then
 			net:FireServer("Product", "StarterPack")
 		else
-			toggleShop(true)
+			toggleShop(true, "STORE")
 		end
 	end)
 	local RECEIPT_OUTCOMES: { [string]: string } = {
