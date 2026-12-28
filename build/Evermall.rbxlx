@@ -832,6 +832,15 @@ function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
 
+-- The photo puzzle, an eighth stamp puzzle kept out of Config.Objectives so it
+-- can be switched off on its own: three lit photo booths stand in the
+-- corridors, and the team has to have a picture taken in each. A booth hides
+-- whoever is in it as usual, but the flash brings the Night Manager to it.
+Config.PHOTOS = {
+	enabled = true,
+	booths = 3,
+}
+
 -- Security cameras: from level B1 down, a few corridor ceilings carry a camera
 -- that sweeps a red light across the floor. A shopper who stays in the light
 -- for `spotSeconds` is reported, and the Night Manager walks to that spot.
@@ -3433,6 +3442,8 @@ type Round = {
 	wanted: string,
 	objectives: { string },
 	phonesAnswered: number,
+	photos: { [Mall.Booth]: boolean }, -- lit photo booths that have taken their picture
+	photoCount: number,
 	ringing: Mall.Station?,
 	ringEnds: number,
 	nextRing: number,
@@ -4762,6 +4773,11 @@ local function startRound(): Round
 	offerElevator(0) -- too late to hold it now
 	-- Tonight's loyalty card: three of the stamp puzzles, in a fixed display order.
 	local pool = table.clone(Config.Objectives)
+	if Config.PHOTOS.enabled then
+		table.insert(pool, "photos")
+	end
+	local order = table.clone(Config.Objectives)
+	table.insert(order, "photos")
 	if #Config.FORCE_OBJECTIVES == 3 then
 		pool = table.clone(Config.FORCE_OBJECTIVES)
 	else
@@ -4769,7 +4785,7 @@ local function startRound(): Round
 	end
 	local chosen: { [string]: boolean } = { [pool[1]] = true, [pool[2]] = true, [pool[3]] = true }
 	local objectives: { string } = {}
-	for _, kind in Config.Objectives do
+	for _, kind in order do
 		if chosen[kind] then
 			table.insert(objectives, kind)
 		end
@@ -4851,6 +4867,8 @@ local function startRound(): Round
 		wanted = "",
 		objectives = objectives,
 		phonesAnswered = 0,
+		photos = {},
+		photoCount = 0,
 		ringing = nil,
 		ringEnds = 0,
 		nextRing = now + 20,
@@ -4880,6 +4898,7 @@ local function startRound(): Round
 		state:SetAttribute("Obj" .. tostring(i), kind)
 	end
 	state:SetAttribute("Phones", 0)
+	state:SetAttribute("Photos", 0)
 	state:SetAttribute("PhoneHint", "")
 	state:SetAttribute("Punches", 0)
 	state:SetAttribute("Returns", 0)
@@ -5128,6 +5147,37 @@ local function startRound(): Round
 			character:PivotTo(booth.inside)
 			root.Anchored = true
 			player:SetAttribute("Hidden", true)
+			-- The photo puzzle: a lit booth takes one picture, and the flash is noticed.
+			local sign, flash = booth.sign, booth.flash
+			if sign and flash and open(r, "photos") and not r.photos[booth] then
+				r.photos[booth] = true
+				r.photoCount += 1
+				state:SetAttribute("Photos", r.photoCount)
+				sign.Color = Color3.fromRGB(70, 66, 50)
+				sign.Material = Enum.Material.SmoothPlastic
+				local glow = sign:FindFirstChild("Glow")
+				if glow and glow:IsA("PointLight") then
+					glow.Enabled = false
+				end
+				flash.Enabled = true
+				task.delay(0.3, function()
+					flash.Enabled = false
+				end)
+				for _, manager in r.managers do
+					manager.alert(booth.outside.Position)
+				end
+				local need = 0
+				for _, other in mall.booths do
+					if other.sign then
+						need += 1
+					end
+				end
+				if r.photoCount >= need then
+					awardStamp(r, "photos", "Stamp: photos. There are four of you on the strip. You came in alone.")
+				else
+					toast(nil, string.format("%s had a photo taken (%d of %d). The flash was very bright.", player.DisplayName, r.photoCount, need))
+				end
+			end
 		end)
 	end
 
@@ -5624,6 +5674,13 @@ local function update(r: Round, dt: number): string?
 						end
 					end
 				end
+			elseif kind == "photos" then
+				for _, booth in r.mall.booths do
+					if booth.sign and not r.photos[booth] then
+						where = booth.outside.Position
+						break
+					end
+				end
 			elseif kind == "returns" then
 				-- The cart, while a parcel is still waiting on it. Finding the stores is the puzzle.
 				for _, parcel in r.mall.parcels do
@@ -6022,7 +6079,7 @@ end)
 -------------------------------------------------------------------------------
 state:SetAttribute("Studio", RunService:IsStudio())
 local skipIntermission = false
-local PUZZLE_SETS: { { string } } = { {}, { "groceries", "security", "fuses" }, { "phones", "timeclock", "returns" }, { "arcade", "returns", "phones" } }
+local PUZZLE_SETS: { { string } } = { {}, { "groceries", "security", "fuses" }, { "phones", "timeclock", "returns" }, { "arcade", "returns", "phones" }, { "photos", "fuses", "timeclock" } }
 local puzzleSet = 1
 local function testTool(player: Player, tool: string)
 	if not RunService:IsStudio() then
@@ -6284,7 +6341,8 @@ local CELL = Layout.CELL
 local HALF = CELL / 2
 local H = Config.WALL_HEIGHT
 
-export type Booth = { prompt: ProximityPrompt, inside: CFrame, outside: CFrame, occupant: Player? }
+-- `sign` and `flash` are set on the lit booths of the photo puzzle only.
+export type Booth = { prompt: ProximityPrompt, inside: CFrame, outside: CFrame, occupant: Player?, sign: Part?, flash: PointLight? }
 export type Mannequin = { model: Model, spots: { CFrame }, origin: Vector3 }
 -- A security camera: the head that sweeps, the floor point under it, its resting direction and its place in the swing.
 export type Camera = { head: Part, light: SpotLight, base: Vector3, yaw: number, phase: number }
@@ -6989,6 +7047,32 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 			local coin = Build.neon(folder, "Coin", Vector3.new(0.9, 0.16, 0.9), CFrame.new(pos), Color3.fromRGB(255, 214, 70))
 			coin.CanCollide = false
 			table.insert(coins, coin)
+		end
+
+		-- The photo puzzle: lit photo booths in corners of the corridor cells nothing
+		-- else was dealt, placed with a generator of their own.
+		if uses("photos") and Config.PHOTOS.enabled then
+			local photoRng = Random.new(seed + 4421)
+			for i = 1, math.min(Config.PHOTOS.booths, #spots) do
+				local o = originOf(spots[#spots - i + 1])
+				local photoBooth = booth(folder, o + CORNERS[photoRng:NextInteger(1, #CORNERS)], o)
+				local top = photoBooth.inside * CFrame.new(0, 6.1, -0.4)
+				local sign = Build.neon(folder, "PhotoSign", Vector3.new(5.4, 1.4, 5.4), top, Color3.fromRGB(255, 236, 150))
+				sign.CanCollide = false
+				Build.label(sign, Enum.NormalId.Front, "PHOTOS", Color3.fromRGB(40, 30, 10))
+				Build.light(sign, Color3.fromRGB(255, 236, 150), 1.4, 18, false).Name = "Glow"
+				local flash = Instance.new("PointLight")
+				flash.Name = "Flash"
+				flash.Color = Color3.new(1, 1, 1)
+				flash.Brightness = 12
+				flash.Range = 30
+				flash.Shadows = false
+				flash.Enabled = false
+				flash.Parent = sign
+				photoBooth.sign = sign
+				photoBooth.flash = flash
+				table.insert(booths, photoBooth)
+			end
 		end
 
 		-- Security cameras on corridor ceilings, more of them the further down. They
@@ -8186,6 +8270,7 @@ local GUIDE_NAMES: { [string]: string } = {
 	phones = "PHONE",
 	timeclock = "TIME CLOCK",
 	returns = "RETURNS CART",
+	photos = "PHOTO BOOTH",
 	arcade = "ARCADE",
 }
 local function guideOn(): boolean
@@ -9983,6 +10068,9 @@ local function refresh()
 					if type(beaten) == "number" then beaten else 0,
 					if type(held) == "number" then held else 0
 				)
+			elseif kind == "photos" then
+				local taken = attr(state, "Photos")
+				line = string.format("Photos: sit in every lit photo booth (%d of %d)\nThe flash brings the Night Manager.", if type(taken) == "number" then taken else 0, Config.PHOTOS.booths)
 			elseif kind == "returns" then
 				local back = attr(state, "Returns")
 				line = string.format("Returns: parcels to stores (%d of 3)\nThe parcel cart is in the atrium.", if type(back) == "number" then back else 0)

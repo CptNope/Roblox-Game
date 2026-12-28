@@ -592,6 +592,7 @@ Config.TRAINING.enabled = false
 Config.PAYDAY.enabled = false
 Config.SCRATCH.enabled = false -- scratch cards pay on every wake-up; tested at the end too
 Config.CAMERAS.enabled = false -- security cameras send the Night Manager places; tested in a dream of their own at the end
+Config.PHOTOS.enabled = false -- an eighth puzzle in the draw would change every dream's card; it gets a dream of its own at the end
 Config.Badges.FirstEscape = 777
 Config.Badges.Rescuer = 778
 local alice, respawnAlice = addBot("Alice")
@@ -2972,6 +2973,103 @@ do
 	local before = head.CFrame
 	Mock.advance(2)
 	expect(head.CFrame ~= before, "the head keeps swinging on the player's screen")
+
+	-- The photo puzzle, in one more dream with it on the card.
+	Config.CAMERAS.enabled = false
+	Config.PHOTOS.enabled = true
+	Config.FORCE_OBJECTIVES = { "photos", "fuses", "phones" }
+	send(bob, "Debug", "close")
+	waitFor(60, function()
+		for _, p in { alice, bob } do
+			p:SetAttribute("Hidden", true)
+		end
+		return state:GetAttribute("Phase") == "Intermission"
+	end)
+	send(bob, "Debug", "skip")
+	waitFor(60, function()
+		return state:GetAttribute("Phase") == "Dream" and status(alice) == "Active"
+	end)
+	Mock.advance(1.5)
+	alice:SetAttribute("Hidden", true)
+	local slot = 0
+	for i = 1, 3 do
+		if state:GetAttribute("Obj" .. i) == "photos" then
+			slot = i
+		end
+	end
+	local signs = named("PhotoSign")
+	expect(slot > 0 and #signs == Config.PHOTOS.booths and state:GetAttribute("Photos") == 0, "the photo puzzle is on the card and its lit booths are in the mall: " .. #signs)
+	Mock.advance(0.5)
+	expect(slot > 0 and string.find(ui("Side/Card/StampText" .. slot).Text, "Photos: sit in every lit photo booth (0 of " .. Config.PHOTOS.booths .. ")", 1, true) ~= nil, "the card says what to do")
+	expect(slot > 0 and typeof(state:GetAttribute("Guide" .. slot)) == "Vector3", "the guide points at a photo booth")
+	-- Each sign's own curtain is the nearest one; a booth with no sign is an ordinary hiding place.
+	local curtains = named("BoothCurtain")
+	local function curtainOf(sign)
+		local best, gap = nil, math.huge
+		for _, curtain in curtains do
+			local d = (curtain.Position - sign.Position).Magnitude
+			if d < gap then
+				best, gap = curtain, d
+			end
+		end
+		return best
+	end
+	local lit = {}
+	local photoCurtain = {}
+	for i, sign in signs do
+		lit[i] = curtainOf(sign)
+		photoCurtain[lit[i]] = true
+	end
+	local plain = nil
+	for _, curtain in curtains do
+		if not photoCurtain[curtain] then
+			plain = curtain
+			break
+		end
+	end
+	expect(#curtains >= Config.PHOTOS.booths + 1 and plain ~= nil, "the mall still has its ordinary photo booths too: " .. #curtains)
+	local function sit(curtain)
+		use(alice, curtain)
+		Mock.advance(0.5)
+		use(alice, curtain)
+		alice:SetAttribute("Hidden", true)
+		Mock.advance(0.2)
+	end
+	if plain then
+		sit(plain)
+	end
+	expect(state:GetAttribute("Photos") == 0, "an ordinary booth takes no picture")
+	-- The Night Manager stands still for the first seconds of a dream: wait until he is walking.
+	for _ = 1, 90 do
+		for _, p in { alice, bob } do
+			p:SetAttribute("Hidden", true)
+		end
+		Mock.advance(0.1)
+	end
+	local warden = named("NightManager")[1]
+	local ring = warden:FindFirstChild("Keys") and warden.Keys:FindFirstChild("KeysJingle")
+	expect(ring ~= nil and ring.PlaybackSpeed ~= Config.SOUND.keysChaseSpeed, "the Night Manager is on his round")
+	mark = #Mock.sent
+	wallet = alice:GetAttribute("Tokens")
+	use(alice, lit[1])
+	local flash = signs[1]:FindFirstChild("Flash")
+	expect(state:GetAttribute("Photos") == 1 and alice:GetAttribute("Hidden") == true and toasted("Alice had a photo taken (1 of " .. Config.PHOTOS.booths .. ")", mark), "sitting in a lit booth takes its picture, and hides the shopper as any booth does")
+	expect(flash ~= nil and flash.Enabled == true and signs[1]:FindFirstChild("Glow").Enabled == false, "the flash goes off and that booth's sign goes dark")
+	Mock.advance(0.6)
+	expect(flash ~= nil and flash.Enabled == false and ring ~= nil and ring.PlaybackSpeed == Config.SOUND.keysChaseSpeed, "the flash is over in a moment, and the Night Manager is on his way to it")
+	use(alice, lit[1])
+	alice:SetAttribute("Hidden", true)
+	sit(lit[1])
+	expect(state:GetAttribute("Photos") == 1, "a booth takes one picture only")
+	sit(lit[2])
+	expect(state:GetAttribute("Photos") == 2 and state:GetAttribute("Stamp" .. slot) ~= true, "the second booth is the second picture")
+	mark = #Mock.sent
+	sit(lit[3])
+	expect(state:GetAttribute("Photos") == 3 and state:GetAttribute("Stamp" .. slot) == true and toasted("Stamp: photos", mark), "the last booth stamps the card")
+	expect(alice:GetAttribute("Tokens") > wallet and state:GetAttribute("Guide" .. slot) == nil, "the stamp pays, and the guide moves on")
+	Mock.advance(0.5)
+	expect(string.find(ui("Side/Card/StampText" .. slot).Text, "(3 of 3)", 1, true) ~= nil, "and the card shows all three taken")
+	Config.FORCE_OBJECTIVES = {}
 end
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))

@@ -280,6 +280,7 @@ local GUIDE_NAMES: { [string]: string } = {
 	phones = "PHONE",
 	timeclock = "TIME CLOCK",
 	returns = "RETURNS CART",
+	photos = "PHOTO BOOTH",
 	arcade = "ARCADE",
 }
 local function guideOn(): boolean
@@ -2077,6 +2078,9 @@ local function refresh()
 					if type(beaten) == "number" then beaten else 0,
 					if type(held) == "number" then held else 0
 				)
+			elseif kind == "photos" then
+				local taken = attr(state, "Photos")
+				line = string.format("Photos: sit in every lit photo booth (%d of %d)\nThe flash brings the Night Manager.", if type(taken) == "number" then taken else 0, Config.PHOTOS.booths)
 			elseif kind == "returns" then
 				local back = attr(state, "Returns")
 				line = string.format("Returns: parcels to stores (%d of 3)\nThe parcel cart is in the atrium.", if type(back) == "number" then back else 0)

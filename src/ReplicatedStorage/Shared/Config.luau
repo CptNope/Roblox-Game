@@ -818,6 +818,15 @@ function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
 
+-- The photo puzzle, an eighth stamp puzzle kept out of Config.Objectives so it
+-- can be switched off on its own: three lit photo booths stand in the
+-- corridors, and the team has to have a picture taken in each. A booth hides
+-- whoever is in it as usual, but the flash brings the Night Manager to it.
+Config.PHOTOS = {
+	enabled = true,
+	booths = 3,
+}
+
 -- Security cameras: from level B1 down, a few corridor ceilings carry a camera
 -- that sweeps a red light across the floor. A shopper who stays in the light
 -- for `spotSeconds` is reported, and the Night Manager walks to that spot.

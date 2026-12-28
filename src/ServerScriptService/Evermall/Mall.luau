@@ -17,7 +17,8 @@ local CELL = Layout.CELL
 local HALF = CELL / 2
 local H = Config.WALL_HEIGHT
 
-export type Booth = { prompt: ProximityPrompt, inside: CFrame, outside: CFrame, occupant: Player? }
+-- `sign` and `flash` are set on the lit booths of the photo puzzle only.
+export type Booth = { prompt: ProximityPrompt, inside: CFrame, outside: CFrame, occupant: Player?, sign: Part?, flash: PointLight? }
 export type Mannequin = { model: Model, spots: { CFrame }, origin: Vector3 }
 -- A security camera: the head that sweeps, the floor point under it, its resting direction and its place in the swing.
 export type Camera = { head: Part, light: SpotLight, base: Vector3, yaw: number, phase: number }
@@ -722,6 +723,32 @@ function Mall.build(seed: number, active: { [string]: boolean }?, depth: number?
 			local coin = Build.neon(folder, "Coin", Vector3.new(0.9, 0.16, 0.9), CFrame.new(pos), Color3.fromRGB(255, 214, 70))
 			coin.CanCollide = false
 			table.insert(coins, coin)
+		end
+
+		-- The photo puzzle: lit photo booths in corners of the corridor cells nothing
+		-- else was dealt, placed with a generator of their own.
+		if uses("photos") and Config.PHOTOS.enabled then
+			local photoRng = Random.new(seed + 4421)
+			for i = 1, math.min(Config.PHOTOS.booths, #spots) do
+				local o = originOf(spots[#spots - i + 1])
+				local photoBooth = booth(folder, o + CORNERS[photoRng:NextInteger(1, #CORNERS)], o)
+				local top = photoBooth.inside * CFrame.new(0, 6.1, -0.4)
+				local sign = Build.neon(folder, "PhotoSign", Vector3.new(5.4, 1.4, 5.4), top, Color3.fromRGB(255, 236, 150))
+				sign.CanCollide = false
+				Build.label(sign, Enum.NormalId.Front, "PHOTOS", Color3.fromRGB(40, 30, 10))
+				Build.light(sign, Color3.fromRGB(255, 236, 150), 1.4, 18, false).Name = "Glow"
+				local flash = Instance.new("PointLight")
+				flash.Name = "Flash"
+				flash.Color = Color3.new(1, 1, 1)
+				flash.Brightness = 12
+				flash.Range = 30
+				flash.Shadows = false
+				flash.Enabled = false
+				flash.Parent = sign
+				photoBooth.sign = sign
+				photoBooth.flash = flash
+				table.insert(booths, photoBooth)
+			end
 		end
 
 		-- Security cameras on corridor ceilings, more of them the further down. They

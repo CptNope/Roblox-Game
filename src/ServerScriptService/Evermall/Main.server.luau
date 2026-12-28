@@ -67,6 +67,8 @@ type Round = {
 	wanted: string,
 	objectives: { string },
 	phonesAnswered: number,
+	photos: { [Mall.Booth]: boolean }, -- lit photo booths that have taken their picture
+	photoCount: number,
 	ringing: Mall.Station?,
 	ringEnds: number,
 	nextRing: number,
@@ -1396,6 +1398,11 @@ local function startRound(): Round
 	offerElevator(0) -- too late to hold it now
 	-- Tonight's loyalty card: three of the stamp puzzles, in a fixed display order.
 	local pool = table.clone(Config.Objectives)
+	if Config.PHOTOS.enabled then
+		table.insert(pool, "photos")
+	end
+	local order = table.clone(Config.Objectives)
+	table.insert(order, "photos")
 	if #Config.FORCE_OBJECTIVES == 3 then
 		pool = table.clone(Config.FORCE_OBJECTIVES)
 	else
@@ -1403,7 +1410,7 @@ local function startRound(): Round
 	end
 	local chosen: { [string]: boolean } = { [pool[1]] = true, [pool[2]] = true, [pool[3]] = true }
 	local objectives: { string } = {}
-	for _, kind in Config.Objectives do
+	for _, kind in order do
 		if chosen[kind] then
 			table.insert(objectives, kind)
 		end
@@ -1485,6 +1492,8 @@ local function startRound(): Round
 		wanted = "",
 		objectives = objectives,
 		phonesAnswered = 0,
+		photos = {},
+		photoCount = 0,
 		ringing = nil,
 		ringEnds = 0,
 		nextRing = now + 20,
@@ -1514,6 +1523,7 @@ local function startRound(): Round
 		state:SetAttribute("Obj" .. tostring(i), kind)
 	end
 	state:SetAttribute("Phones", 0)
+	state:SetAttribute("Photos", 0)
 	state:SetAttribute("PhoneHint", "")
 	state:SetAttribute("Punches", 0)
 	state:SetAttribute("Returns", 0)
@@ -1762,6 +1772,37 @@ local function startRound(): Round
 			character:PivotTo(booth.inside)
 			root.Anchored = true
 			player:SetAttribute("Hidden", true)
+			-- The photo puzzle: a lit booth takes one picture, and the flash is noticed.
+			local sign, flash = booth.sign, booth.flash
+			if sign and flash and open(r, "photos") and not r.photos[booth] then
+				r.photos[booth] = true
+				r.photoCount += 1
+				state:SetAttribute("Photos", r.photoCount)
+				sign.Color = Color3.fromRGB(70, 66, 50)
+				sign.Material = Enum.Material.SmoothPlastic
+				local glow = sign:FindFirstChild("Glow")
+				if glow and glow:IsA("PointLight") then
+					glow.Enabled = false
+				end
+				flash.Enabled = true
+				task.delay(0.3, function()
+					flash.Enabled = false
+				end)
+				for _, manager in r.managers do
+					manager.alert(booth.outside.Position)
+				end
+				local need = 0
+				for _, other in mall.booths do
+					if other.sign then
+						need += 1
+					end
+				end
+				if r.photoCount >= need then
+					awardStamp(r, "photos", "Stamp: photos. There are four of you on the strip. You came in alone.")
+				else
+					toast(nil, string.format("%s had a photo taken (%d of %d). The flash was very bright.", player.DisplayName, r.photoCount, need))
+				end
+			end
 		end)
 	end
 
@@ -2258,6 +2299,13 @@ local function update(r: Round, dt: number): string?
 						end
 					end
 				end
+			elseif kind == "photos" then
+				for _, booth in r.mall.booths do
+					if booth.sign and not r.photos[booth] then
+						where = booth.outside.Position
+						break
+					end
+				end
 			elseif kind == "returns" then
 				-- The cart, while a parcel is still waiting on it. Finding the stores is the puzzle.
 				for _, parcel in r.mall.parcels do
@@ -2656,7 +2704,7 @@ end)
 -------------------------------------------------------------------------------
 state:SetAttribute("Studio", RunService:IsStudio())
 local skipIntermission = false
-local PUZZLE_SETS: { { string } } = { {}, { "groceries", "security", "fuses" }, { "phones", "timeclock", "returns" }, { "arcade", "returns", "phones" } }
+local PUZZLE_SETS: { { string } } = { {}, { "groceries", "security", "fuses" }, { "phones", "timeclock", "returns" }, { "arcade", "returns", "phones" }, { "photos", "fuses", "timeclock" } }
 local puzzleSet = 1
 local function testTool(player: Player, tool: string)
 	if not RunService:IsStudio() then
