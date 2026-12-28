@@ -2224,7 +2224,12 @@ local function refresh()
 		if type(grace) == "number" and grace > 0 then
 			warning = string.format("\nNobody is left to claim you. The dream ends in %d s.", math.max(0, math.ceil(grace - workspace:GetServerTimeNow())))
 		end
-		lostText.Text = "You are in Lost & Found. A teammate can claim you at the desk outside, or you can wake yourself up." .. warning
+		local releaseAt = attr(player, "ReleaseAt")
+		if type(releaseAt) == "number" and releaseAt > 0 then
+			lostText.Text = string.format("You are in Lost & Found. Your form is being processed: you are let out in %d s.\nA teammate at the desk outside or a Wake-Up Token is quicker.", math.max(0, math.ceil(releaseAt - workspace:GetServerTimeNow())))
+		else
+			lostText.Text = "You are in Lost & Found. A teammate can claim you at the desk outside, or you can wake yourself up." .. warning
+		end
 		reviveButton.Text = string.format("USE WAKE-UP TOKEN (%d)", reviveCount)
 	end
 end

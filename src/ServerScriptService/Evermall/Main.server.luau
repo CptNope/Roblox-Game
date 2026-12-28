@@ -61,6 +61,8 @@ type Round = {
 	depth: number,
 	entered: { [Player]: boolean },
 	sleeperUsed: { [Player]: boolean },
+	formsUsed: { [Player]: number }, -- times Lost & Found has let this shopper out by themselves
+	releaseAt: { [Player]: number }, -- server time a lost shopper's form comes through
 	immuneUntil: { [Player]: number },
 	hiding: { [Player]: Mall.Booth },
 	carrying: { [Player]: Mall.LostItem },
@@ -636,6 +638,7 @@ local function enterDream(player: Player, r: Round)
 	r.entered[player] = true
 	r.immuneUntil[player] = os.clock() + Config.MANAGER.reviveImmunity
 	player:SetAttribute("Battery", 100)
+	player:SetAttribute("ReleaseAt", 0)
 	local profile = Data.get(player)
 	if profile then
 		profile.dreams += 1
@@ -730,6 +733,16 @@ local function loseShopper(player: Player, r: Round, moveNow: boolean)
 		teleport(player, r.mall.lostInside, 5)
 	end
 	toast(nil, player.DisplayName .. " was helped to Lost & Found.", "bad")
+	-- The form: let out again after a wait, while this dream still owes them one.
+	local settings = Config.PAPERWORK
+	if settings.enabled and (r.formsUsed[player] or 0) < settings.perDream then
+		local at = workspace:GetServerTimeNow() + settings.seconds
+		r.releaseAt[player] = at
+		player:SetAttribute("ReleaseAt", at)
+	else
+		r.releaseAt[player] = nil
+		player:SetAttribute("ReleaseAt", 0)
+	end
 end
 
 local function onCaught(player: Player)
@@ -1486,6 +1499,8 @@ local function startRound(): Round
 		depth = level,
 		entered = {},
 		sleeperUsed = {},
+		formsUsed = {},
+		releaseAt = {},
 		immuneUntil = {},
 		hiding = {},
 		carrying = {},
@@ -2320,6 +2335,26 @@ local function update(r: Round, dt: number): string?
 	end
 	state:SetAttribute("GuideExit", if r.exitOpen then r.mall.exitTrigger.Position else nil)
 
+	-- The form: a lost shopper whose wait is over walks out of Lost & Found. One
+	-- who got out another way keeps the form for next time.
+	local formsPending = false
+	for player, at in r.releaseAt do
+		if status[player] ~= "Lost" then
+			r.releaseAt[player] = nil
+			player:SetAttribute("ReleaseAt", 0)
+		elseif now >= at and player.Character then
+			r.releaseAt[player] = nil
+			r.formsUsed[player] = (r.formsUsed[player] or 0) + 1
+			player:SetAttribute("ReleaseAt", 0)
+			setStatus(player, "Active")
+			r.immuneUntil[player] = os.clock() + Config.MANAGER.reviveImmunity
+			teleport(player, r.mall.spawn, 6)
+			toast(nil, player.DisplayName .. "'s form came through. Lost & Found let them go.", "good")
+		else
+			formsPending = true
+		end
+	end
+
 	local activeCount, lostCount = 0, 0
 	for player, value in status do
 		if value == "Active" then
@@ -2351,11 +2386,19 @@ local function update(r: Round, dt: number): string?
 			end
 			return if r.anyEscaped then "escaped" else "empty"
 		end
-		local since = r.emptySince or now
-		r.emptySince = since
-		state:SetAttribute("GraceEndsAt", since + Config.EMPTY_GRACE)
-		if now - since >= Config.EMPTY_GRACE then
-			return if r.anyEscaped then "escaped" else "lost"
+		if formsPending then
+			-- Somebody will be let out shortly: the dream waits for them.
+			if r.emptySince then
+				r.emptySince = nil
+				state:SetAttribute("GraceEndsAt", 0)
+			end
+		else
+			local since = r.emptySince or now
+			r.emptySince = since
+			state:SetAttribute("GraceEndsAt", since + Config.EMPTY_GRACE)
+			if now - since >= Config.EMPTY_GRACE then
+				return if r.anyEscaped then "escaped" else "lost"
+			end
 		end
 	else
 		if r.emptySince then
@@ -2432,6 +2475,7 @@ local function finish(r: Round, reason: string)
 		stamina[player] = nil
 		player:SetAttribute("Stamina", 100)
 		player:SetAttribute("Running", false)
+		player:SetAttribute("ReleaseAt", 0)
 		refreshSpeed(player)
 	end
 	for player in coffeeUntil do

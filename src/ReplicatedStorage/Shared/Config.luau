@@ -818,6 +818,18 @@ function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
 
+-- The form: a shopper helped to Lost & Found is let out again by themselves
+-- after `seconds`, `perDream` times in a dream. A teammate at the desk or a
+-- Wake-Up Token is still the quick way out, and the only way after that. It is
+-- there for small servers: without it a player on their own gets one life and
+-- then watches the dream end. While a form is being processed the dream does
+-- not end for want of shoppers.
+Config.PAPERWORK = {
+	enabled = true,
+	seconds = 40,
+	perDream = 1,
+}
+
 -- The photo puzzle, an eighth stamp puzzle kept out of Config.Objectives so it
 -- can be switched off on its own: three lit photo booths stand in the
 -- corridors, and the team has to have a picture taken in each. A booth hides

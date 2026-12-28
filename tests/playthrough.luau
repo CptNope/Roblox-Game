@@ -593,6 +593,7 @@ Config.PAYDAY.enabled = false
 Config.SCRATCH.enabled = false -- scratch cards pay on every wake-up; tested at the end too
 Config.CAMERAS.enabled = false -- security cameras send the Night Manager places; tested in a dream of their own at the end
 Config.PHOTOS.enabled = false -- an eighth puzzle in the draw would change every dream's card; it gets a dream of its own at the end
+Config.PAPERWORK.enabled = false -- a lost shopper walking out by themselves changes how every dream below ends; tested last
 Config.Badges.FirstEscape = 777
 Config.Badges.Rescuer = 778
 local alice, respawnAlice = addBot("Alice")
@@ -3103,6 +3104,72 @@ do
 	expect(ui("Shop").Visible and shown(looksRow) and not shown(earnRow), "the shop reopens on the tab it was left on")
 	click("Shop/TabEARN")
 	alice:SetAttribute("Hidden", true)
+	click("Side/Wallet/ShopButton")
+
+	-- The form: Lost & Found lets a shopper out by themselves, once a dream.
+	Config.PAPERWORK.enabled = true
+	local wait = Config.PAPERWORK.seconds
+	local everyone = { alice, bob, dave, erin }
+	-- Catch a shopper for certain: the first catch of a Light Sleeper only sends them to the atrium.
+	local function catch(player)
+		for _ = 1, 2 do
+			if status(player) == "Active" then
+				send(player, "Debug", "caught")
+				Mock.advance(0.15)
+			end
+		end
+	end
+	local function pass(seconds)
+		for _ = 1, math.ceil(seconds / 0.25) do
+			for _, p in everyone do
+				if status(p) == "Active" then
+					p:SetAttribute("Hidden", true)
+				end
+			end
+			Mock.advance(0.25)
+		end
+	end
+	for _, p in everyone do
+		catch(p)
+	end
+	local lostNow = 0
+	for _, p in everyone do
+		if status(p) == "Lost" then
+			lostNow += 1
+		end
+	end
+	expect(status(alice) == "Lost" and lostNow == #everyone, "everybody is in Lost & Found: " .. lostNow)
+	local due = alice:GetAttribute("ReleaseAt")
+	expect(type(due) == "number" and math.abs(due - (workspace:GetServerTimeNow() + wait)) < 2, "a lost shopper's form is due in " .. wait .. " seconds: " .. tostring(due))
+	Mock.advance(0.5)
+	expect(ui("Lost").Visible and string.find(ui("Lost/LostText").Text, "you are let out in", 1, true) ~= nil, "the panel counts the wait down: " .. ui("Lost/LostText").Text)
+	-- A Wake-Up Token is still the quick way out, and it does not use the form up.
+	local hadRevives = bob:GetAttribute("Revives")
+	expect(hadRevives >= 1, "Bob has a Wake-Up Token for this")
+	send(bob, "Revive")
+	pass(0.5)
+	expect(status(bob) == "Active" and bob:GetAttribute("ReleaseAt") == 0 and bob:GetAttribute("Revives") == hadRevives - 1, "a Wake-Up Token skips the wait")
+	catch(bob)
+	expect(status(bob) == "Lost" and bob:GetAttribute("ReleaseAt") > 0, "caught again, Bob still has his form to come")
+	-- With every shopper lost the dream used to end after a short grace; now it waits for the forms.
+	pass(Config.EMPTY_GRACE + 6)
+	expect(state:GetAttribute("Phase") == "Dream" and state:GetAttribute("GraceEndsAt") == 0, "the dream does not end while forms are being processed")
+	mark = #Mock.sent
+	pass(wait - Config.EMPTY_GRACE - 6 + 1.5)
+	expect(status(alice) == "Active" and alice:GetAttribute("ReleaseAt") == 0 and toasted("Alice's form came through", mark), "when the wait is over the shopper walks out: " .. status(alice))
+	expect(ui("Lost").Visible == false, "and the Lost & Found panel closes")
+	-- The second time there is no form: the old rules apply.
+	pass(Config.PAPERWORK.seconds) -- let the others' forms come through too
+	for _, p in everyone do
+		catch(p)
+	end
+	expect(status(alice) == "Lost" and alice:GetAttribute("ReleaseAt") == 0, "one form a dream: caught again, there is no second one")
+	Mock.advance(0.5)
+	expect(string.find(ui("Lost/LostText").Text, "A teammate can claim you", 1, true) ~= nil, "the panel is back to a teammate or a Wake-Up Token")
+	local ended = waitFor(Config.PAPERWORK.seconds + Config.EMPTY_GRACE + 10, function()
+		return state:GetAttribute("Phase") ~= "Dream"
+	end)
+	expect(ended ~= nil and toasted("Everyone is in Lost & Found", mark), "with everybody lost and no forms left, the dream ends as before")
 end
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))
