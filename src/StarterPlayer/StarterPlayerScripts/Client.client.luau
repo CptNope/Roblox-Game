@@ -2288,7 +2288,7 @@ do
 				end
 			end
 		end
-		chip.Visible = todo ~= nil
+		chip.Visible = todo ~= nil and not shop.Visible -- the shop's top row sits where this line does
 		if todo then
 			local how = if thumbButtons then todo.touch else todo.key
 			label.Text = string.format("TRAINING %d/%d  ·  %s%s  ·  +%d", done + 1, #Config.TRAINING.steps, todo.text, if how then " (" .. how .. ")" else "", todo.tokens)
