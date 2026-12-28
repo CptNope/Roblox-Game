@@ -3276,6 +3276,37 @@ do
 	expect(need > 0 and type(earned) == "string" and string.find(alice:GetAttribute("Owned"), '"title_ofyear":true', 1, true) ~= nil and alice:GetAttribute("Awards") == need, "the title comes with award number " .. need)
 	Config.FORCE_OBJECTIVES = {}
 
+	-- One-tap feedback on the receipt.
+	waitFor(60, function()
+		return state:GetAttribute("Phase") == "Intermission" and status(alice) == "Lobby"
+	end)
+	net:FireClient(alice, "Receipt", { level = "GROUND FLOOR", outcome = "Lost", lines = {}, total = 0 })
+	Mock.advance(Config.RECEIPT.delay + 0.5)
+	local choices = Config.FEEDBACK.choices
+	expect(ui("Receipt").Visible and ui("Receipt/Feedback").Visible and ui("Receipt/Feedback/" .. choices[2].id).Visible and ui("Receipt/Feedback/Thanks").Visible == false, "a receipt asks how the dream was, a button per answer")
+	local events = #Mock.analytics
+	click("Receipt/Feedback/" .. choices[2].id)
+	Mock.advance(0.5)
+	local line = Data.feedbackLine()
+	expect(type(line) == "string" and string.find(line, choices[2].text .. " 1", 1, true) ~= nil and string.find(line, choices[1].text .. " 0", 1, true) ~= nil, "one tap is counted: " .. tostring(line))
+	expect(ui("Receipt/Feedback/Thanks").Visible == true and ui("Receipt/Feedback/" .. choices[2].id).Visible == false, "and the buttons give way to a thank-you")
+	local logged = false
+	for i = events + 1, #Mock.analytics do
+		local e = Mock.analytics[i]
+		if e.name == "Feedback_" .. choices[2].id then
+			logged = true
+		end
+	end
+	expect(logged, "the answer goes to analytics as its own event")
+	send(alice, "Feedback", choices[1].id)
+	send(alice, "Feedback", "nonsense")
+	send(bob, "Feedback", { 1, 2 })
+	expect(Data.feedbackLine() == line, "one answer a dream each, and only the answers on the list")
+	send(bob, "Feedback", choices[1].id)
+	expect(string.find(Data.feedbackLine() or "", choices[1].text .. " 1", 1, true) ~= nil, "another shopper's answer is counted too")
+	local kept = Mock.stores[Config.FEEDBACK.store]
+	expect(kept ~= nil, "the count is kept in a store of its own")
+
 	-- Every cosmetic and job has an id of its own (the save file goes by id), and within one list a
 	-- name of its own (a section of the shop shows them by name).
 	local ids = {}

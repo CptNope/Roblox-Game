@@ -515,6 +515,9 @@ local function pay(player: Player, base: number, label: string): number
 	return got
 end
 
+-- One-tap feedback: the dream each player last answered about.
+local feedbackGiven: { [Player]: number } = {}
+
 -- Scratch cards whose prize is worth telling the server about, until the
 -- winner has scratched and seen it for themselves.
 local bigWins: { [Player]: string } = {}
@@ -2715,6 +2718,16 @@ local function onPlayer(player: Player)
 	end
 	local daily = Data.load(player)
 	refreshLook(player)
+	-- The owner of the game is told how the feedback stands.
+	if Config.FEEDBACK.enabled and game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId then
+		task.spawn(function()
+			local line = Data.feedbackLine()
+			task.wait(9)
+			if line and player.Parent then
+				toast(player, line, "tip")
+			end
+		end)
+	end
 	if daily then
 		task.delay(4, function()
 			if player.Parent then
@@ -2732,6 +2745,7 @@ end
 Players.PlayerRemoving:Connect(function(player: Player)
 	tallies[player] = nil
 	bigWins[player] = nil
+	feedbackGiven[player] = nil
 	lastCall[player] = nil
 	callHinted[player] = nil
 	nightShift[player] = nil
@@ -2892,6 +2906,12 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		holdElevator(player)
 	elseif kind == "NewsSeen" then
 		Data.readNews(player)
+	elseif kind == "Feedback" then
+		-- One answer per player per dream.
+		if Config.FEEDBACK.enabled and feedbackGiven[player] ~= dreamsRun and Data.feedback(arg) then
+			feedbackGiven[player] = dreamsRun
+			Analytics.event(player, "Feedback_" .. tostring(arg), depth)
+		end
 	elseif kind == "Scratched" then
 		local won = bigWins[player]
 		bigWins[player] = nil

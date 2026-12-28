@@ -1855,6 +1855,37 @@ do
 	receiptCard.MouseButton1Click:Connect(function()
 		revealCard(true)
 	end)
+	-- One-tap feedback: how was that dream? A button per answer, then a thank-you.
+	local receiptAsk = Instance.new("Frame")
+	receiptAsk.Name = "Feedback"
+	receiptAsk.Size = UDim2.new(1, -32, 0, 24)
+	receiptAsk.BackgroundTransparency = 1
+	receiptAsk.ZIndex = 31
+	receiptAsk.Visible = false
+	receiptAsk.Parent = receipt
+	local askThanks = text(receiptAsk, UDim2.fromScale(1, 1), UDim2.new(), "NOTED. THANK YOU FOR SHOPPING.", 12, Color3.fromRGB(70, 66, 58), Enum.TextXAlignment.Center)
+	askThanks.Name = "Thanks"
+	askThanks.Font = Enum.Font.Code
+	askThanks.ZIndex = 32
+	askThanks.Visible = false
+	local askButtons: { TextButton } = {}
+	do
+		local choices = Config.FEEDBACK.choices
+		for i, choice in choices do
+			local b = button(receiptAsk, UDim2.new(1 / #choices, -3, 1, 0), UDim2.new((i - 1) / #choices, if i == 1 then 0 else 2, 0, 0), choice.text, Color3.fromRGB(214, 208, 194))
+			b.Name = choice.id
+			b.TextSize = 10
+			b.ZIndex = 32
+			table.insert(askButtons, b)
+			b.MouseButton1Click:Connect(function()
+				net:FireServer("Feedback", choice.id)
+				for _, other in askButtons do
+					other.Visible = false
+				end
+				askThanks.Visible = true
+			end)
+		end
+	end
 	local receiptToken = 0
 	function hideReceipt()
 		receiptToken += 1
@@ -1953,6 +1984,15 @@ do
 			place(receiptCard, 6)
 		else
 			place(receiptFoot, 6)
+		end
+		if Config.FEEDBACK.enabled then
+			for _, b in askButtons do
+				b.Visible = true
+			end
+			askThanks.Visible = false
+			place(receiptAsk, 6)
+		else
+			receiptAsk.Visible = false
 		end
 		place(receiptKeep, 0)
 		receipt.Size = UDim2.fromOffset(300, y + 14)

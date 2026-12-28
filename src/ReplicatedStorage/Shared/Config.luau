@@ -820,6 +820,23 @@ function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
 
+-- One-tap feedback: every receipt asks how the dream was, with a button for
+-- each answer and nothing to type. An answer is counted (in a data store of
+-- its own, across servers) and sent to Roblox analytics as a custom event
+-- named Feedback_<id>, valued with the level it was given on. The owner of the
+-- game is shown the running count when they join. Meant for the playtest; it
+-- can stay on after launch as a cheap read on difficulty.
+Config.FEEDBACK = {
+	enabled = true,
+	store = "Evermall_Feedback_v1",
+	choices = {
+		{ id = "fun", text = "FUN" },
+		{ id = "hard", text = "TOO HARD" },
+		{ id = "easy", text = "TOO EASY" },
+		{ id = "lost", text = "CONFUSING" },
+	},
+}
+
 -- Employee of the Night: when a dream that two or more shoppers came into
 -- ends, whoever did the most jobs themselves is named to the server and paid.
 -- A job is a step somebody personally did: a fuse found, a phone answered, a

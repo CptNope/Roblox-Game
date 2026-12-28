@@ -834,6 +834,23 @@ function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
 
+-- One-tap feedback: every receipt asks how the dream was, with a button for
+-- each answer and nothing to type. An answer is counted (in a data store of
+-- its own, across servers) and sent to Roblox analytics as a custom event
+-- named Feedback_<id>, valued with the level it was given on. The owner of the
+-- game is shown the running count when they join. Meant for the playtest; it
+-- can stay on after launch as a cheap read on difficulty.
+Config.FEEDBACK = {
+	enabled = true,
+	store = "Evermall_Feedback_v1",
+	choices = {
+		{ id = "fun", text = "FUN" },
+		{ id = "hard", text = "TOO HARD" },
+		{ id = "easy", text = "TOO EASY" },
+		{ id = "lost", text = "CONFUSING" },
+	},
+}
+
 -- Employee of the Night: when a dream that two or more shoppers came into
 -- ends, whoever did the most jobs themselves is named to the server and paid.
 -- A job is a step somebody personally did: a fuse found, a phone answered, a
@@ -2041,6 +2058,66 @@ function Data.scratch(player: Player, draws: { number }): (string?, number)
 	end
 	Data.sync(player)
 	return text, best
+end
+
+-- One-tap feedback: a count per answer, kept in a store of its own. It is read
+-- the first time it is needed, and each answer is added to the stored count
+-- in the background, so servers add to one another's totals.
+local feedbackStore: DataStore? = nil
+local feedbackCounts: { [string]: number } = {}
+local feedbackRead = false
+local function readFeedback()
+	if feedbackRead then
+		return
+	end
+	feedbackRead = true
+	local ok, result = pcall(function()
+		feedbackStore = DataStoreService:GetDataStore(Config.FEEDBACK.store)
+		return (feedbackStore :: DataStore):GetAsync("counts")
+	end)
+	if ok and type(result) == "table" then
+		for _, choice in Config.FEEDBACK.choices do
+			local n = result[choice.id]
+			feedbackCounts[choice.id] = (feedbackCounts[choice.id] or 0) + (if type(n) == "number" then n else 0)
+		end
+	end
+end
+-- Count an answer. False when `id` is not one of the answers.
+function Data.feedback(id: any): boolean
+	local known = false
+	for _, choice in Config.FEEDBACK.choices do
+		known = known or choice.id == id
+	end
+	if not known then
+		return false
+	end
+	feedbackCounts[id] = (feedbackCounts[id] or 0) + 1
+	task.spawn(function()
+		readFeedback()
+		local target = feedbackStore
+		if target then
+			pcall(function()
+				target:UpdateAsync("counts", function(old: any)
+					local counts = if type(old) == "table" then old else {}
+					counts[id] = (if type(counts[id]) == "number" then counts[id] else 0) + 1
+					return counts
+				end)
+			end)
+		end
+	end)
+	return true
+end
+-- The count so far as one line, or nil while there are no answers.
+function Data.feedbackLine(): string?
+	readFeedback()
+	local parts: { string } = {}
+	local total = 0
+	for _, choice in Config.FEEDBACK.choices do
+		local n = feedbackCounts[choice.id] or 0
+		total += n
+		table.insert(parts, string.format("%s %d", choice.text, n))
+	end
+	return if total > 0 then "Tester feedback so far: " .. table.concat(parts, "  ·  ") else nil
 end
 
 -- Named Employee of the Night. Returns a line to show when that earned the title.
@@ -3992,6 +4069,9 @@ local function pay(player: Player, base: number, label: string): number
 	end
 	return got
 end
+
+-- One-tap feedback: the dream each player last answered about.
+local feedbackGiven: { [Player]: number } = {}
 
 -- Scratch cards whose prize is worth telling the server about, until the
 -- winner has scratched and seen it for themselves.
@@ -6193,6 +6273,16 @@ local function onPlayer(player: Player)
 	end
 	local daily = Data.load(player)
 	refreshLook(player)
+	-- The owner of the game is told how the feedback stands.
+	if Config.FEEDBACK.enabled and game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId then
+		task.spawn(function()
+			local line = Data.feedbackLine()
+			task.wait(9)
+			if line and player.Parent then
+				toast(player, line, "tip")
+			end
+		end)
+	end
 	if daily then
 		task.delay(4, function()
 			if player.Parent then
@@ -6210,6 +6300,7 @@ end
 Players.PlayerRemoving:Connect(function(player: Player)
 	tallies[player] = nil
 	bigWins[player] = nil
+	feedbackGiven[player] = nil
 	lastCall[player] = nil
 	callHinted[player] = nil
 	nightShift[player] = nil
@@ -6370,6 +6461,12 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		holdElevator(player)
 	elseif kind == "NewsSeen" then
 		Data.readNews(player)
+	elseif kind == "Feedback" then
+		-- One answer per player per dream.
+		if Config.FEEDBACK.enabled and feedbackGiven[player] ~= dreamsRun and Data.feedback(arg) then
+			feedbackGiven[player] = dreamsRun
+			Analytics.event(player, "Feedback_" .. tostring(arg), depth)
+		end
 	elseif kind == "Scratched" then
 		local won = bigWins[player]
 		bigWins[player] = nil
@@ -10039,6 +10136,37 @@ do
 	receiptCard.MouseButton1Click:Connect(function()
 		revealCard(true)
 	end)
+	-- One-tap feedback: how was that dream? A button per answer, then a thank-you.
+	local receiptAsk = Instance.new("Frame")
+	receiptAsk.Name = "Feedback"
+	receiptAsk.Size = UDim2.new(1, -32, 0, 24)
+	receiptAsk.BackgroundTransparency = 1
+	receiptAsk.ZIndex = 31
+	receiptAsk.Visible = false
+	receiptAsk.Parent = receipt
+	local askThanks = text(receiptAsk, UDim2.fromScale(1, 1), UDim2.new(), "NOTED. THANK YOU FOR SHOPPING.", 12, Color3.fromRGB(70, 66, 58), Enum.TextXAlignment.Center)
+	askThanks.Name = "Thanks"
+	askThanks.Font = Enum.Font.Code
+	askThanks.ZIndex = 32
+	askThanks.Visible = false
+	local askButtons: { TextButton } = {}
+	do
+		local choices = Config.FEEDBACK.choices
+		for i, choice in choices do
+			local b = button(receiptAsk, UDim2.new(1 / #choices, -3, 1, 0), UDim2.new((i - 1) / #choices, if i == 1 then 0 else 2, 0, 0), choice.text, Color3.fromRGB(214, 208, 194))
+			b.Name = choice.id
+			b.TextSize = 10
+			b.ZIndex = 32
+			table.insert(askButtons, b)
+			b.MouseButton1Click:Connect(function()
+				net:FireServer("Feedback", choice.id)
+				for _, other in askButtons do
+					other.Visible = false
+				end
+				askThanks.Visible = true
+			end)
+		end
+	end
 	local receiptToken = 0
 	function hideReceipt()
 		receiptToken += 1
@@ -10137,6 +10265,15 @@ do
 			place(receiptCard, 6)
 		else
 			place(receiptFoot, 6)
+		end
+		if Config.FEEDBACK.enabled then
+			for _, b in askButtons do
+				b.Visible = true
+			end
+			askThanks.Visible = false
+			place(receiptAsk, 6)
+		else
+			receiptAsk.Visible = false
 		end
 		place(receiptKeep, 0)
 		receipt.Size = UDim2.fromOffset(300, y + 14)

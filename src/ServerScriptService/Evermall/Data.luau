@@ -363,6 +363,66 @@ function Data.scratch(player: Player, draws: { number }): (string?, number)
 	return text, best
 end
 
+-- One-tap feedback: a count per answer, kept in a store of its own. It is read
+-- the first time it is needed, and each answer is added to the stored count
+-- in the background, so servers add to one another's totals.
+local feedbackStore: DataStore? = nil
+local feedbackCounts: { [string]: number } = {}
+local feedbackRead = false
+local function readFeedback()
+	if feedbackRead then
+		return
+	end
+	feedbackRead = true
+	local ok, result = pcall(function()
+		feedbackStore = DataStoreService:GetDataStore(Config.FEEDBACK.store)
+		return (feedbackStore :: DataStore):GetAsync("counts")
+	end)
+	if ok and type(result) == "table" then
+		for _, choice in Config.FEEDBACK.choices do
+			local n = result[choice.id]
+			feedbackCounts[choice.id] = (feedbackCounts[choice.id] or 0) + (if type(n) == "number" then n else 0)
+		end
+	end
+end
+-- Count an answer. False when `id` is not one of the answers.
+function Data.feedback(id: any): boolean
+	local known = false
+	for _, choice in Config.FEEDBACK.choices do
+		known = known or choice.id == id
+	end
+	if not known then
+		return false
+	end
+	feedbackCounts[id] = (feedbackCounts[id] or 0) + 1
+	task.spawn(function()
+		readFeedback()
+		local target = feedbackStore
+		if target then
+			pcall(function()
+				target:UpdateAsync("counts", function(old: any)
+					local counts = if type(old) == "table" then old else {}
+					counts[id] = (if type(counts[id]) == "number" then counts[id] else 0) + 1
+					return counts
+				end)
+			end)
+		end
+	end)
+	return true
+end
+-- The count so far as one line, or nil while there are no answers.
+function Data.feedbackLine(): string?
+	readFeedback()
+	local parts: { string } = {}
+	local total = 0
+	for _, choice in Config.FEEDBACK.choices do
+		local n = feedbackCounts[choice.id] or 0
+		total += n
+		table.insert(parts, string.format("%s %d", choice.text, n))
+	end
+	return if total > 0 then "Tester feedback so far: " .. table.concat(parts, "  ·  ") else nil
+end
+
 -- Named Employee of the Night. Returns a line to show when that earned the title.
 function Data.award(player: Player): string?
 	local profile = profiles[player]
