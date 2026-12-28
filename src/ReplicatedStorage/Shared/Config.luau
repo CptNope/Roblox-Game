@@ -469,6 +469,7 @@ Config.JOB = {
 	enabled = true,
 	stamina = 1.5, -- Runner: a full stamina bar lasts this many times longer
 	battery = 0.7, -- Electrician: the flashlight drains at this fraction of the usual rate
+	cameraSlow = 2, -- Electrician: security cameras need this many times longer to report them
 	hearing = 1.4, -- Lookout: the heartbeat starts this many times further from the Night Manager
 	medicSafe = 2, -- Medic: shoppers they claim are left alone this many times longer
 	medicFee = 20, -- Medic: Mall Tokens per shopper claimed
@@ -476,7 +477,7 @@ Config.JOB = {
 Config.Jobs = {
 	{ id = "job_shopper", name = "Shopper", cost = 0, perk = "No perk. Everyone starts here." },
 	{ id = "job_runner", name = "Runner", cost = 300, perk = "Your stamina lasts half as long again." },
-	{ id = "job_electrician", name = "Electrician", cost = 300, perk = "Your flashlight battery drains 30% slower." },
+	{ id = "job_electrician", name = "Electrician", cost = 300, perk = "Battery drains 30% slower. Cameras need twice as long." },
 	{ id = "job_lookout", name = "Lookout", cost = 400, perk = "You hear the Night Manager from 40% further off." },
 	{ id = "job_medic", name = "Medic", cost = 400, perk = "Shoppers you claim are safe twice as long. Each pays you 20." },
 }
@@ -881,6 +882,20 @@ Config.CAMERAS = {
 -- Where a camera points (radians about the vertical) at server time `t`.
 function Config.cameraYaw(base: number, phase: number, t: number): number
 	return base + math.rad(Config.CAMERAS.sweep) * math.sin(t / Config.CAMERAS.period * 2 * math.pi + phase)
+end
+-- True when a camera pointing along `yaw` has the floor point `at` in its
+-- light, from the floor point `base` under it. The server reports on this and
+-- the client warns on it, so both use the one sum.
+function Config.cameraSees(base: Vector3, yaw: number, at: Vector3): boolean
+	local to = Vector3.new(at.X - base.X, 0, at.Z - base.Z)
+	if to.Magnitude > Config.CAMERAS.range then
+		return false
+	end
+	return to.Magnitude < 1 or to.Unit:Dot(Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))) >= math.cos(math.rad(Config.CAMERAS.halfAngle))
+end
+-- How long a camera needs to report a shopper doing `job`.
+function Config.cameraSeconds(job: any): number
+	return Config.CAMERAS.spotSeconds * (if job == "job_electrician" and Config.JOB.enabled then Config.JOB.cameraSlow else 1)
 end
 -- How many cameras a level has.
 function Config.cameraCount(level: number): number

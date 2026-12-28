@@ -2563,6 +2563,14 @@ for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleep
 	end)
 end
 
+-- The photo puzzle: everybody hears the shutter when a picture is taken.
+state:GetAttributeChangedSignal("Photos"):Connect(function()
+	local taken = attr(state, "Photos")
+	if type(taken) == "number" and taken > 0 then
+		play("Take", 1.7, 0.7)
+	end
+end)
+
 state:GetAttributeChangedSignal("HoldDepth"):Connect(function()
 	if shop.Visible then
 		rebuildShop()
@@ -2639,6 +2647,32 @@ do
 	local turning: { [Instance]: CFrame } = {}
 	local turnCenter: Vector3? = nil
 	local cameras: { Instance } = {} -- security camera heads, swung here from the server clock
+	-- The warning while this player stands in a camera's light: a bar that fills
+	-- as the camera makes up its mind, pinned above the messages, and a tick.
+	local onCamera = Instance.new("Frame")
+	onCamera.Name = "OnCamera"
+	onCamera.LayoutOrder = -2
+	onCamera.Size = UDim2.new(1, 0, 0, 26)
+	onCamera.BackgroundColor3 = Color3.fromRGB(70, 10, 14)
+	onCamera.BackgroundTransparency = 0.1
+	onCamera.BorderSizePixel = 0
+	onCamera.Visible = false
+	round(onCamera, 6)
+	onCamera.Parent = toasts
+	local cameraFill = Instance.new("Frame")
+	cameraFill.Name = "Fill"
+	cameraFill.Size = UDim2.fromScale(0, 1)
+	cameraFill.BackgroundColor3 = BAD
+	cameraFill.BackgroundTransparency = 0.35
+	cameraFill.BorderSizePixel = 0
+	round(cameraFill, 6)
+	cameraFill.Parent = onCamera
+	local cameraText = text(onCamera, UDim2.fromScale(1, 1), UDim2.new(), "ON CAMERA  ·  GET OUT OF THE RED LIGHT", 14, INK, Enum.TextXAlignment.Center)
+	cameraText.Font = Enum.Font.GothamBold
+	cameraText.ZIndex = 2
+	local watchedFor = 0 -- seconds this player has been in a camera's light
+	local watchedAt = os.clock()
+	local nextTick = 0
 	local dressAt = 0
 	local lowDetail = false
 	local TUBE_OFF = Color3.fromRGB(24, 24, 28)
@@ -2749,15 +2783,36 @@ do
 		-- Security cameras swing with the server clock, so the red light is exactly
 		-- where the server is looking. A camera that has just reported someone is dark.
 		local serverNow = workspace:GetServerTimeNow()
+		local character = player.Character
+		local me = if character then character:FindFirstChild("HumanoidRootPart") else nil
+		local exposed = me ~= nil and me:IsA("BasePart") and attr(player, "Status") == "Active" and attr(player, "Hidden") ~= true
+		local inLight = false
 		for _, head in cameras do
 			local yaw, phase, pitch = head:GetAttribute("Yaw"), head:GetAttribute("Phase"), head:GetAttribute("Pitch")
 			if head:IsA("BasePart") and head.Parent and type(yaw) == "number" and type(phase) == "number" and type(pitch) == "number" then
-				head.CFrame = CFrame.new(head.Position) * CFrame.Angles(0, Config.cameraYaw(yaw, phase, serverNow), 0) * CFrame.Angles(-pitch, 0, 0)
+				local facing = Config.cameraYaw(yaw, phase, serverNow)
+				head.CFrame = CFrame.new(head.Position) * CFrame.Angles(0, facing, 0) * CFrame.Angles(-pitch, 0, 0)
 				local light = head:FindFirstChild("Sweep")
 				local rest = head:GetAttribute("RestUntil")
+				local resting = type(rest) == "number" and rest > serverNow
 				if light and light:IsA("SpotLight") then
-					light.Enabled = not (type(rest) == "number" and rest > serverNow)
+					light.Enabled = not resting
 				end
+				if exposed and not resting and me and me:IsA("BasePart") and Config.cameraSees(head.Position, facing, me.Position) then
+					inLight = true
+				end
+			end
+		end
+		-- The warning: how long this player has been in a light, against how long a camera needs.
+		local step = math.clamp(now - watchedAt, 0, 0.25)
+		watchedAt = now
+		watchedFor = if inLight then watchedFor + step else 0
+		onCamera.Visible = inLight
+		if inLight then
+			cameraFill.Size = UDim2.fromScale(math.clamp(watchedFor / Config.cameraSeconds(attr(player, "Job")), 0, 1), 1)
+			if now >= nextTick then
+				nextTick = now + 0.22
+				play("Click", 2, 0.5)
 			end
 		end
 	end

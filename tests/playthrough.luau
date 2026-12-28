@@ -2958,7 +2958,10 @@ do
 	alice:SetAttribute("Hidden", false)
 	stand(alice, 9, 0, Config.CAMERAS.spotSeconds * 0.5)
 	expect(not toasted("A security camera picked you up", mark), "crossing the light quickly is safe")
+	local fill = ui("Toasts/OnCamera/Fill")
+	expect(ui("Toasts/OnCamera").Visible == true and fill ~= nil and fill.Size.X.Scale > 0.2 and fill.Size.X.Scale < 0.9, "in the light the HUD warns, with a bar filling as the camera makes up its mind: " .. tostring(fill and fill.Size.X.Scale))
 	stand(alice, 9, Config.CAMERAS.halfAngle + 12, 0.6) -- step out: the count starts over
+	expect(ui("Toasts/OnCamera").Visible == false, "out of the light the warning goes")
 	stand(alice, 9, 0, Config.CAMERAS.spotSeconds * 0.5)
 	expect(not toasted("A security camera picked you up", mark), "and stepping out starts the count again")
 	-- His keys play faster while he is hurrying somewhere, which is how the test knows he was told.
@@ -2980,6 +2983,24 @@ do
 	local before = head.CFrame
 	Mock.advance(2)
 	expect(head.CFrame ~= before, "the head keeps swinging on the player's screen")
+	expect(ui("Toasts/OnCamera").Visible == false, "hidden, or under a resting camera, there is no warning")
+
+	-- An Electrician is harder for a camera to make out. The other camera has not reported anyone yet.
+	head = heads[2]
+	local sparks = Data.get(alice)
+	local oldJob = sparks.job
+	sparks.job = "job_electrician"
+	Data.sync(alice)
+	alice:SetAttribute("Hidden", false)
+	mark = #Mock.sent
+	stand(alice, 9, 0, Config.CAMERAS.spotSeconds + 0.4)
+	expect(not toasted("A security camera picked you up", mark), "an Electrician can stand in the light for longer than anyone else")
+	expect(fill ~= nil and fill.Size.X.Scale > 0.4 and fill.Size.X.Scale < 0.95, "and their warning bar fills more slowly: " .. tostring(fill and fill.Size.X.Scale))
+	stand(alice, 9, 0, Config.CAMERAS.spotSeconds * (Config.JOB.cameraSlow - 1) + 0.4)
+	expect(toasted("A security camera picked you up", mark), "but not for ever")
+	alice:SetAttribute("Hidden", true)
+	sparks.job = oldJob
+	Data.sync(alice)
 
 	-- The photo puzzle, in one more dream with it on the card.
 	Config.CAMERAS.enabled = false

@@ -1301,26 +1301,23 @@ local function watch(r: Round, dt: number)
 		return
 	end
 	local now = workspace:GetServerTimeNow()
-	local inView = math.cos(math.rad(settings.halfAngle))
 	for _, camera in r.mall.cameras do
 		if (r.cameraRest[camera] or 0) > now then
 			continue
 		end
 		local yaw = Config.cameraYaw(camera.yaw, camera.phase, now)
-		local facing = Vector3.new(-math.sin(yaw), 0, -math.cos(yaw))
 		local seen: { [Player]: number } = r.cameraSeen[camera] or {}
 		r.cameraSeen[camera] = seen
 		for player, value in status do
 			local root = rootOf(player)
-			local to = if root then Vector3.new(root.Position.X - camera.base.X, 0, root.Position.Z - camera.base.Z) else nil
-			local lit = value == "Active" and to ~= nil and not player:GetAttribute("Hidden") and to.Magnitude <= settings.range and (to.Magnitude < 1 or to.Unit:Dot(facing) >= inView)
+			local lit = value == "Active" and root ~= nil and not player:GetAttribute("Hidden") and Config.cameraSees(camera.base, yaw, root.Position)
 			if not lit or not root then
 				seen[player] = nil
 				continue
 			end
 			local time = (seen[player] or 0) + dt
 			seen[player] = time
-			if time >= settings.spotSeconds then
+			if time >= Config.cameraSeconds(Data.job(player)) then
 				r.cameraRest[camera] = now + settings.rest
 				r.cameraSeen[camera] = {}
 				camera.head:SetAttribute("RestUntil", now + settings.rest)
