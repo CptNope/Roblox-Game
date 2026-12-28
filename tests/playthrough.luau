@@ -2738,6 +2738,8 @@ do
 		Mock.advance(0.2)
 	end
 	expect(ui("Shop/Items/" .. steps[1].text .. "/Action").Text == "TO DO" and ui("Shop/Items/Passed Orientation/Action").Text == "TRAINING", "the shop lists the steps to do and the title they earn")
+	click("Side/Wallet/ShopButton") -- shut: the pinned training line hides behind an open shop
+	expect(ui("Shop").Visible == false, "the shop closes again")
 	send(bob, "Debug", "skip")
 	waitFor(60, function()
 		return state:GetAttribute("Phase") == "Dream" and status(alice) == "Active"
@@ -2749,6 +2751,10 @@ do
 		return if ui("Toasts/Training").Visible then ui("Toasts/Training/Step").Text else ""
 	end
 	expect(chip() == string.format("TRAINING 1/%d  ·  %s (%s)  ·  +%d", #steps, steps[1].text, tostring(steps[1].key), steps[1].tokens), "inside the mall the first step is pinned above the messages: '" .. chip() .. "'")
+	click("Side/Wallet/ShopButton")
+	expect(ui("Shop").Visible and chip() == "", "with the shop open the pinned line gets out of its way")
+	click("Side/Wallet/ShopButton")
+	alice:SetAttribute("Hidden", true)
 	alice:SetAttribute("Hidden", false) -- a hidden shopper cannot use the flashlight
 	wallet = alice:GetAttribute("Tokens")
 	mark = #Mock.sent
