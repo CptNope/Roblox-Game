@@ -10272,7 +10272,7 @@ local function refresh()
 		end
 		local releaseAt = attr(player, "ReleaseAt")
 		if type(releaseAt) == "number" and releaseAt > 0 then
-			lostText.Text = string.format("You are in Lost & Found. Your form is being processed: you are let out in %d s.\nA teammate at the desk outside or a Wake-Up Token is quicker.", math.max(0, math.ceil(releaseAt - workspace:GetServerTimeNow())))
+			lostText.Text = string.format("You are in Lost & Found. Your form comes through in %d s.\nA teammate at the desk outside or a Wake-Up Token is quicker.", math.max(0, math.ceil(releaseAt - workspace:GetServerTimeNow())))
 		else
 			lostText.Text = "You are in Lost & Found. A teammate can claim you at the desk outside, or you can wake yourself up." .. warning
 		end

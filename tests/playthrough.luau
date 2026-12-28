@@ -3142,7 +3142,7 @@ do
 	local due = alice:GetAttribute("ReleaseAt")
 	expect(type(due) == "number" and math.abs(due - (workspace:GetServerTimeNow() + wait)) < 2, "a lost shopper's form is due in " .. wait .. " seconds: " .. tostring(due))
 	Mock.advance(0.5)
-	expect(ui("Lost").Visible and string.find(ui("Lost/LostText").Text, "you are let out in", 1, true) ~= nil, "the panel counts the wait down: " .. ui("Lost/LostText").Text)
+	expect(ui("Lost").Visible and string.find(ui("Lost/LostText").Text, "Your form comes through in", 1, true) ~= nil, "the panel counts the wait down: " .. ui("Lost/LostText").Text)
 	-- A Wake-Up Token is still the quick way out, and it does not use the form up.
 	local hadRevives = bob:GetAttribute("Revives")
 	expect(hadRevives >= 1, "Bob has a Wake-Up Token for this")
