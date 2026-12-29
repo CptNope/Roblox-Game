@@ -52,6 +52,10 @@ Config.BACKROOMS = {
 	carpet = Color3.fromRGB(156, 138, 88),
 	ceiling = Color3.fromRGB(216, 208, 170),
 	light = Color3.fromRGB(255, 240, 180),
+	-- Its own hazard: every so often the lights cut out, all but the atrium's,
+	-- for `seconds`. The first comes `first` seconds into the dream, the rest
+	-- `every` seconds apart. A level that needs no flashlight suddenly does.
+	outage = { enabled = true, first = { 35, 60 }, every = { 50, 90 }, seconds = 8 },
 }
 Config.FORCE_MODIFIER = "" -- put a modifier id here to run it every dream (events, testing)
 

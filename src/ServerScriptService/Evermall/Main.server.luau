@@ -83,6 +83,8 @@ type Round = {
 	arcadeWon: number,
 	nextFlood: number,
 	floodEnds: number,
+	outageAt: number, -- the Back Rooms: when the lights next cut out (math.huge in any other dream)
+	outageEnds: number, -- and when they come back, 0 while they are on
 	puddles: { BasePart },
 	mannequinRest: { [Mall.Mannequin]: number },
 	cameraRest: { [Mall.Camera]: number }, -- server time a camera wakes up again
@@ -1307,6 +1309,21 @@ local function shift(r: Round)
 	end)
 end
 
+-- The Back Rooms: the ceiling lights cut out together and come back together.
+-- The atrium's stays on, so there is somewhere to get your bearings.
+local function backLights(r: Round, on: boolean)
+	local look = Config.BACKROOMS
+	for _, d in r.mall.folder:GetDescendants() do
+		local panel = d.Parent
+		if d:IsA("PointLight") and panel and panel:IsA("BasePart") and panel.Name == "LightPanel" and (panel.Position - r.mall.spawn).Magnitude > 30 then
+			d.Enabled = on
+			d:SetAttribute("Lit", on)
+			panel.Material = if on then Enum.Material.Neon else Enum.Material.SmoothPlastic
+			panel.Color = if on then look.light else Color3.fromRGB(24, 24, 28)
+		end
+	end
+end
+
 -- Security cameras: a shopper who stays in a camera's light is reported, and
 -- the Night Manager walks to where they were seen. Called a few times a second.
 local function watch(r: Round, dt: number)
@@ -1532,6 +1549,8 @@ local function startRound(): Round
 		arcadeWon = 0,
 		nextFlood = now + rng:NextNumber(Config.FLOOD.first[1], Config.FLOOD.first[2]),
 		floodEnds = 0,
+		outageAt = if modifier.id == "backrooms" and Config.BACKROOMS.outage.enabled then now + rng:NextNumber(Config.BACKROOMS.outage.first[1], Config.BACKROOMS.outage.first[2]) else math.huge,
+		outageEnds = 0,
 		puddles = {},
 		mannequinRest = {},
 		cameraRest = {},
@@ -2282,6 +2301,17 @@ local function update(r: Round, dt: number): string?
 			player:SetAttribute("Running", fast)
 			refreshSpeed(player)
 		end
+	end
+
+	-- The Back Rooms: every so often the lights cut out for a few seconds.
+	if r.outageEnds > 0 and now >= r.outageEnds then
+		backLights(r, true)
+		r.outageEnds = 0
+		r.outageAt = now + rng:NextNumber(Config.BACKROOMS.outage.every[1], Config.BACKROOMS.outage.every[2])
+	elseif r.outageEnds == 0 and now >= r.outageAt then
+		backLights(r, false)
+		r.outageEnds = now + Config.BACKROOMS.outage.seconds
+		toast(nil, "The lights have gone out. They come back. They always come back.", "pa")
 	end
 
 	-- Flash flood: rain through the atrium roof, puddles in the corridors, wet players slowed.

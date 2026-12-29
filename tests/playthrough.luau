@@ -3499,6 +3499,55 @@ do
 	Mock.advance(0.5)
 	local gained = alice:GetAttribute("Tokens") - before
 	expect(staffRate > usualRate and gained >= staffRate, string.format("a stamp pays staff rates in the Back Rooms: %d, where the usual is %d", gained, usualRate))
+	-- Its own hazard: the lights cut out together, all but the atrium's, and come back.
+	local outage = look.outage
+	local function ceilingLights()
+		local on, off = 0, 0
+		for _, d in workspace:FindFirstChild("Mall"):GetDescendants() do
+			if d:IsA("PointLight") and d.Parent and d.Parent.Name == "LightPanel" then
+				-- Going by the server's word for it: a failing tube stutters on the client's side.
+				if d:GetAttribute("Lit") == true then
+					on += 1
+				elseif not d.Enabled and d.Parent.Material ~= Enum.Material.Neon then
+					off += 1
+				end
+			end
+		end
+		return on, off
+	end
+	local function staySafe(limit, done)
+		local waited = 0
+		while waited < limit and not done() and #Mock.failures == 0 do
+			for _, p in Players:GetPlayers() do
+				if status(p) == "Active" then
+					p:SetAttribute("Hidden", true)
+				end
+			end
+			Mock.advance(0.25)
+			waited += 0.25
+		end
+		return waited
+	end
+	backMark = #Mock.sent
+	staySafe(outage.first[2] + 5, function()
+		local _, off = ceilingLights()
+		return off > 0
+	end)
+	local stillOn, wentOut = ceilingLights()
+	expect(state:GetAttribute("Phase") == "Dream" and wentOut == lamps - 1 and stillOn == 1 and toasted("The lights have gone out", backMark), string.format("the lights cut out together, all but the atrium's: %d out, %d on", wentOut, stillOn))
+	local wentDark = Mock.now()
+	staySafe(outage.seconds + 3, function()
+		local _, off = ceilingLights()
+		return off == 0
+	end)
+	local dark = Mock.now() - wentDark
+	stillOn, wentOut = ceilingLights()
+	expect(stillOn == lamps and wentOut == 0 and dark >= outage.seconds - 0.5 and dark <= outage.seconds + 0.5, string.format("and come back together after about %d seconds: %.2f (%d on, %d out, %s)", outage.seconds, dark, stillOn, wentOut, tostring(state:GetAttribute("Phase"))))
+	staySafe(outage.every[1] - 2, function()
+		return false
+	end)
+	stillOn, wentOut = ceilingLights()
+	expect(wentOut == 0, "they stay on until the next cut is due")
 	Config.FORCE_MODIFIER = ""
 end
 
