@@ -849,7 +849,7 @@ function Config.deal(owned: { [string]: boolean }, boughtDay: number?): Deal
 		return deal
 	end
 	local pool: { { id: string, name: string, cost: number } } = {}
-	for _, group in { { Config.Beams, "%s Beam" }, { Config.Trails, "%s" }, { Config.Titles, "Title: %s" } } :: { any } do
+	for _, group in { { Config.Beams, "%s Beam" }, { Config.Trails, "%s" }, { Config.Titles, "%s Title" } } :: { any } do
 		for _, entry in group[1] do
 			if entry.cost > 0 and entry.week == nil then
 				table.insert(pool, { id = entry.id, name = string.format(group[2], entry.name), cost = entry.cost })
@@ -916,17 +916,17 @@ Config.AWARD = {
 -- characters so it fits on one row.
 Config.NEWS = {
 	enabled = true,
-	id = 2,
+	id = 3,
 	title = "NEW AT EVERMALL",
 	lines = {
+		"Today's deal: one thing in the shop is 40% off, every day.",
+		"Tell us how a dream went: one tap on your receipt.",
 		"Security cameras from level B1. Keep out of the red light.",
 		"New puzzle: sit in all three lit photo booths.",
 		"Caught? Lost & Found lets you out once, after 40 seconds.",
 		"Every wake-up receipt has a scratch card on it.",
 		"Payday: Mall Tokens for the time you play each day.",
 		"Night Shift: sign up in the shop and hunt the others.",
-		"Nobody woke up? Hold the elevator to replay the level.",
-		"Employee of the Night: do the most jobs in a dream.",
 	},
 }
 
