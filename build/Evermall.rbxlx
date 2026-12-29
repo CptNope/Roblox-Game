@@ -834,6 +834,63 @@ function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
 
+-- THE DAILY DEAL. Each day (UTC) every shopper is offered one thing at a
+-- discount, once: a beam, trail or title that is always in the shop and that
+-- they do not own yet. The order moves on with the day, so two shoppers who
+-- own the same things see the same deal. Someone who owns the lot is offered a
+-- Wake-Up Token instead. Bought through the deal only: the server checks the
+-- deal it is asked for is still today's, so nobody pays a price they were not
+-- shown. `shift` moves the calendar on by whole days (events, testing).
+Config.DEAL = {
+	enabled = true,
+	off = 40, -- per cent off
+	fallback = "wakeup", -- the id of the Wake-Up Token deal
+	shift = 0,
+}
+export type Deal = { day: number, id: string, name: string, was: number, cost: number, left: number, sold: boolean }
+-- A price with the deal's discount taken off, to the nearest 5 Mall Tokens.
+function Config.dealPrice(cost: number): number
+	return math.max(5, math.floor(cost * (100 - Config.DEAL.off) / 500 + 0.5) * 5)
+end
+-- Today's deal for a shopper who owns `owned` and last bought a deal on day
+-- `boughtDay`. `sold` is true (and `id` empty) once today's has been bought;
+-- `left` is the number of seconds until the next one.
+function Config.deal(owned: { [string]: boolean }, boughtDay: number?): Deal
+	local seconds = os.time() + Config.DEAL.shift * 86400
+	local day = math.floor(seconds / 86400)
+	local deal: Deal = { day = day, id = "", name = "", was = 0, cost = 0, left = (day + 1) * 86400 - seconds, sold = boughtDay == day }
+	if deal.sold then
+		return deal
+	end
+	local pool: { { id: string, name: string, cost: number } } = {}
+	for _, group in { { Config.Beams, "%s Beam" }, { Config.Trails, "%s" }, { Config.Titles, "Title: %s" } } :: { any } do
+		for _, entry in group[1] do
+			if entry.cost > 0 and entry.week == nil then
+				table.insert(pool, { id = entry.id, name = string.format(group[2], entry.name), cost = entry.cost })
+			end
+		end
+	end
+	-- Start somewhere different each day and take the first thing not owned yet.
+	local start = (day * 2654435761) % 4294967296 % #pool
+	for i = 0, #pool - 1 do
+		local entry = pool[(start + i) % #pool + 1]
+		if not owned[entry.id] then
+			deal.id, deal.name, deal.was = entry.id, entry.name, entry.cost
+			break
+		end
+	end
+	if deal.id == "" then
+		deal.id, deal.name, deal.was = Config.DEAL.fallback, "1 Wake-Up Token", Config.REVIVE_TOKEN_COST
+	end
+	deal.cost = Config.dealPrice(deal.was)
+	return deal
+end
+-- "5 h 12 min", for the time a deal has left.
+function Config.dealEnds(left: number): string
+	local minutes = math.max(1, math.ceil(left / 60))
+	return if minutes >= 60 then string.format("%d h %02d min", minutes // 60, minutes % 60) else string.format("%d min", minutes)
+end
+
 -- One-tap feedback: every receipt asks how the dream was, with a button for
 -- each answer and nothing to type. An answer is counted (in a data store of
 -- its own, across servers) and sent to Roblox analytics as a custom event
@@ -1749,6 +1806,7 @@ export type Profile = {
 	payDay: number, -- the UTC day the two below belong to
 	paySeconds: number, -- time in the game that day
 	payClaimed: number, -- pay packets handed over that day
+	dealDay: number, -- the UTC day this player last bought the daily deal (see Config.DEAL)
 	taskDay: number,
 	taskProgress: { [string]: number },
 	taskClaimed: { [string]: boolean },
@@ -1837,6 +1895,7 @@ local function defaultProfile(): Profile
 		payDay = 0,
 		paySeconds = 0,
 		payClaimed = 0,
+		dealDay = 0,
 		taskDay = 0,
 		taskProgress = {},
 		taskClaimed = {},
@@ -1862,7 +1921,7 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes", "payDay", "paySeconds", "payClaimed", "news", "awards" } do
+	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes", "payDay", "paySeconds", "payClaimed", "news", "awards", "dealDay" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
@@ -2376,6 +2435,7 @@ function Data.sync(player: Player)
 	-- (0 when there is none). Rewritten only when it moves, to keep it quiet.
 	local packet = bankPay(player, profile)
 	player:SetAttribute("PayClaimed", profile.payClaimed)
+	player:SetAttribute("DealDay", profile.dealDay)
 	local payAt = if packet then workspace:GetServerTimeNow() + packet.minutes * 60 - profile.paySeconds else 0
 	local shown = player:GetAttribute("PayAt")
 	if type(shown) ~= "number" or math.abs(shown - payAt) > 0.5 then
@@ -2914,6 +2974,36 @@ function Data.buyReviveWithTokens(player: Player): string
 	Analytics.spent(player, Config.REVIVE_TOKEN_COST, profile.tokens, "wakeup_token")
 	Data.sync(player)
 	return "Wake-Up Token added."
+end
+
+-- The daily deal: today's offer for this player, at its marked-down price, once.
+-- `id` is the deal the player was shown; if that is no longer theirs (the day
+-- turned, or they own it now) nothing is charged.
+function Data.buyDeal(player: Player, id: string): string
+	local profile = profiles[player]
+	if not profile then
+		return "Your data is still loading."
+	elseif not Config.DEAL.enabled then
+		return "That is not for sale."
+	end
+	local deal = Config.deal(profile.owned, profile.dealDay)
+	if deal.sold then
+		return "You have had today's deal. There is a new one tomorrow."
+	elseif deal.id ~= id then
+		return "That deal has ended. Today's is in the shop."
+	elseif profile.tokens < deal.cost then
+		return "Not enough Mall Tokens."
+	end
+	profile.tokens -= deal.cost
+	if id == Config.DEAL.fallback then
+		profile.revives += 1
+	else
+		profile.owned[id] = true
+	end
+	profile.dealDay = deal.day
+	Analytics.spent(player, deal.cost, profile.tokens, "deal_" .. id)
+	Data.sync(player)
+	return string.format("Today's deal is yours: %s.", deal.name)
 end
 
 -- Jump scares: bought with Mall Tokens, one at a time.
@@ -6493,6 +6583,8 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 			submitCode(player, arg)
 		elseif kind == "Buy" then
 			toast(player, Data.buyCosmetic(player, arg))
+		elseif kind == "Deal" then
+			toast(player, Data.buyDeal(player, arg))
 		elseif kind == "Equip" then
 			-- A job is chosen for the whole dream, out in the lot.
 			if string.sub(arg, 1, 4) == "job_" and (status[player] == "Active" or status[player] == "Lost") then
@@ -8996,6 +9088,8 @@ local function rebuildShop()
 	local owned = ownedSet()
 	local tokens = attr(player, "Tokens")
 	local balance: number = if type(tokens) == "number" then tokens else 0
+	local dealDay = attr(player, "DealDay")
+	local deal: Config.Deal? = if Config.DEAL.enabled then Config.deal(owned, if type(dealDay) == "number" then dealDay else nil) else nil
 
 	local function heading(str: string)
 		order += 1
@@ -9118,6 +9212,20 @@ local function rebuildShop()
 		end)
 	end
 
+	-- Today's deal: one thing marked down, once a day.
+	if deal then
+		tab("STORE")
+		if deal.sold then
+			heading("TODAY'S DEAL  ·  one a day")
+			row("Deal: sold", string.format("You have had today's. The next one is put out in %s.", Config.dealEnds(deal.left)), "SOLD", DIM, false, function() end)
+		else
+			local dealId = deal.id
+			heading(string.format("TODAY'S DEAL  ·  %d%% off  ·  ends in %s", Config.DEAL.off, Config.dealEnds(deal.left)))
+			row("Deal: " .. deal.name, string.format("%d Mall Tokens  ·  was %d", deal.cost, deal.was), string.format("BUY  %d", deal.cost), GOLD, balance >= deal.cost, function()
+				net:FireServer("Deal", dealId)
+			end)
+		end
+	end
 	if attr(player, "Starter") ~= true then
 		local pack = Config.Products.StarterPack
 		tab("STORE")
@@ -9212,6 +9320,11 @@ local function rebuildShop()
 		elseif cost == -9 then
 			local awards = attr(player, "Awards")
 			row(name, string.format("Be Employee of the Night %d times (%d so far)", need, if type(awards) == "number" then awards else 0), "AWARD", GOLD, false, function() end)
+		elseif deal and deal.id == id then
+			-- Today's deal is marked down here too, and bought as the deal.
+			row(name, string.format("Today's deal  ·  %d Mall Tokens  ·  was %d", deal.cost, deal.was), "BUY", GOLD, balance >= deal.cost, function()
+				net:FireServer("Deal", id)
+			end)
 		else
 			row(name, if limited then string.format("%s  ·  %d Mall Tokens", limited, cost) else string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
 				net:FireServer("Buy", id)
@@ -10879,10 +10992,45 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed", "Awards" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed", "Awards", "DealDay" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()
+		end
+	end)
+end
+
+-- A DEAL tag on the shop button while today's deal is still there to be had,
+-- out in the lot only. Looked at again when the day could have turned.
+do
+	local tag = Instance.new("TextLabel")
+	tag.Name = "DealTag"
+	tag.AnchorPoint = Vector2.new(1, 0)
+	tag.Position = UDim2.new(1, 4, 0, -7)
+	tag.Size = UDim2.fromOffset(38, 15)
+	tag.BackgroundColor3 = GOLD
+	tag.BorderSizePixel = 0
+	tag.Font = Enum.Font.GothamBold
+	tag.Text = "DEAL"
+	tag.TextSize = 10
+	tag.TextColor3 = Color3.fromRGB(12, 12, 14)
+	tag.ZIndex = shopButton.ZIndex + 1
+	tag.Visible = false
+	round(tag, 4)
+	tag.Parent = shopButton
+	local function refresh()
+		local day = attr(player, "DealDay")
+		tag.Visible = Config.DEAL.enabled
+			and type(day) == "number"
+			and attr(state, "Phase") ~= "Dream"
+			and not Config.deal(ownedSet(), day).sold
+	end
+	player:GetAttributeChangedSignal("DealDay"):Connect(refresh)
+	state:GetAttributeChangedSignal("Phase"):Connect(refresh)
+	task.spawn(function()
+		while true do
+			refresh()
+			task.wait(60)
 		end
 	end)
 end

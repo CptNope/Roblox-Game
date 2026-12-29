@@ -595,6 +595,7 @@ Config.CAMERAS.enabled = false -- security cameras send the Night Manager places
 Config.PHOTOS.enabled = false -- an eighth puzzle in the draw would change every dream's card; it gets a dream of its own at the end
 Config.PAPERWORK.enabled = false -- a lost shopper walking out by themselves changes how every dream below ends; tested last
 Config.AWARD.enabled = false -- Employee of the Night pays tokens at the end of a dream; tested in one of its own
+Config.DEAL.enabled = false -- the daily deal changes what some things in the shop cost; tested at the end
 Config.Badges.FirstEscape = 777
 Config.Badges.Rescuer = 778
 local alice, respawnAlice = addBot("Alice")
@@ -3306,6 +3307,118 @@ do
 	expect(string.find(Data.feedbackLine() or "", choices[1].text .. " 1", 1, true) ~= nil, "another shopper's answer is counted too")
 	local kept = Mock.stores[Config.FEEDBACK.store]
 	expect(kept ~= nil, "the count is kept in a store of its own")
+
+	-- The daily deal: one thing marked down for each shopper, once a day.
+	Config.DEAL.enabled = true
+	local function has(p, id)
+		return Data.get(p).owned[id] == true
+	end
+	local dealer = Data.get(alice)
+	local today = Config.deal(dealer.owned, dealer.dealDay)
+	expect(not today.sold and today.id ~= "" and not dealer.owned[today.id] and today.cost == Config.dealPrice(today.was) and today.cost < today.was and today.cost % 5 == 0 and today.left > 0 and today.left <= 86400, "today's deal is something Alice does not own, marked down: " .. today.id)
+	local seenDeals, different = {}, 0
+	for shift = 0, 13 do
+		Config.DEAL.shift = shift
+		local d = Config.deal(dealer.owned, dealer.dealDay)
+		expect(d.day == today.day + shift and not dealer.owned[d.id], "day " .. shift .. " has a deal of its own")
+		if not seenDeals[d.id] then
+			seenDeals[d.id] = true
+			different += 1
+		end
+	end
+	Config.DEAL.shift = 0
+	expect(different >= 5, "the deal moves round the shop from day to day: " .. different .. " different in two weeks")
+	local dealEntry
+	for _, list in { Config.Beams, Config.Titles, Config.Trails } do
+		for _, entry in list do
+			if entry.id == today.id then
+				dealEntry = entry
+			end
+			expect(entry.cost <= 0 or (Config.dealPrice(entry.cost) < entry.cost and Config.dealPrice(entry.cost) >= entry.cost * 0.5), entry.id .. " would be cheaper on its day, and not by more than half")
+		end
+	end
+	expect(dealEntry ~= nil and dealEntry.week == nil, "the deal is one of the things always in the shop")
+	expect(Config.dealEnds(59) == "1 min" and Config.dealEnds(3600) == "1 h 00 min" and Config.dealEnds(86400) == "24 h 00 min" and Config.dealEnds(4000) == "1 h 07 min", "the time left reads in hours and minutes")
+	Data.reward(alice, 3000)
+	dealer.dealDay = -1 -- a save from before the deal existed
+	Data.sync(alice)
+	Mock.advance(0.3)
+	expect(state:GetAttribute("Phase") ~= "Dream", "the deal is looked at out in the lot: " .. tostring(state:GetAttribute("Phase")))
+	expect(ui("Side/Wallet/ShopButton/DealTag").Visible == true, "the shop button is tagged while today's deal is there to be had")
+	if not ui("Shop").Visible then
+		click("Side/Wallet/ShopButton")
+	end
+	local dealRow = "Shop/Items/Deal: " .. today.name
+	expect(ui(dealRow) ~= nil and ui(dealRow .. "/Action").Text == string.format("BUY  %d", today.cost) and string.find(ui(dealRow .. "/Detail").Text, string.format("was %d", today.was), 1, true) ~= nil and ui(dealRow):GetAttribute("Tab") == "STORE", "the store tab opens with today's deal, its price and what it was")
+	expect(string.find(ui("Shop/Items/" .. dealEntry.name .. "/Detail").Text, string.format("Today's deal  ·  %d Mall Tokens", today.cost), 1, true) ~= nil, "the same thing is marked down among the looks: " .. ui("Shop/Items/" .. dealEntry.name .. "/Detail").Text)
+	local purse = alice:GetAttribute("Tokens")
+	mark = #Mock.sent
+	send(alice, "Deal", if today.id == "beam_ice" then "beam_mint" else "beam_ice")
+	expect(alice:GetAttribute("Tokens") == purse and toasted("That deal has ended", mark), "a deal that is not today's is refused and nothing is charged")
+	send(alice, "Deal", "nonsense")
+	send(alice, "Deal", { today.id })
+	expect(alice:GetAttribute("Tokens") == purse and not has(alice, today.id), "and so is rubbish")
+	mark = #Mock.sent
+	local spends = #Mock.analytics
+	click(dealRow .. "/Action")
+	Mock.advance(0.3)
+	expect(has(alice, today.id) and alice:GetAttribute("Tokens") == purse - today.cost and alice:GetAttribute("DealDay") == today.day and toasted("Today's deal is yours: " .. today.name, mark), "the deal is bought at the marked-down price")
+	expect(ui(dealRow) == nil and ui("Shop/Items/Deal: sold/Action").Text == "SOLD" and string.find(ui("Shop/Items/Deal: sold/Detail").Text, "The next one is put out in", 1, true) ~= nil, "the row gives way to a sold notice with the time until the next: " .. ui("Shop/Items/Deal: sold/Detail").Text)
+	expect(ui("Side/Wallet/ShopButton/DealTag").Visible == false and ui("Shop/Items/" .. dealEntry.name .. "/Action").Text == "EQUIP", "the tag comes off the shop button, and the thing is there to equip")
+	purse = alice:GetAttribute("Tokens")
+	local second = Config.deal(dealer.owned, -1)
+	mark = #Mock.sent
+	send(alice, "Deal", second.id)
+	expect(alice:GetAttribute("Tokens") == purse and not has(alice, second.id) and toasted("You have had today's deal", mark), "one deal a day: the next thing along is not marked down too")
+	expect(Data.buyCosmetic(alice, second.id) == "Purchased." and alice:GetAttribute("Tokens") == purse - second.was, "bought the ordinary way it costs the ordinary price")
+	Config.DEAL.shift = 1
+	Data.sync(alice)
+	Mock.advance(0.3)
+	local tomorrow = Config.deal(dealer.owned, dealer.dealDay)
+	expect(not tomorrow.sold and tomorrow.id ~= today.id and tomorrow.id ~= second.id and ui("Shop/Items/Deal: " .. tomorrow.name) ~= nil and ui("Shop/Items/Deal: sold") == nil, "the next day there is a new deal: " .. tomorrow.id)
+	Config.DEAL.shift = 0
+	-- A shopper who owns everything is offered a Wake-Up Token.
+	local collector = Data.get(bob)
+	local kept = {}
+	for _, list in { Config.Beams, Config.Titles, Config.Trails } do
+		for _, entry in list do
+			kept[entry.id] = collector.owned[entry.id]
+			collector.owned[entry.id] = true
+		end
+	end
+	local last = Config.deal(collector.owned, collector.dealDay)
+	expect(last.id == Config.DEAL.fallback and last.was == Config.REVIVE_TOKEN_COST and last.cost == Config.dealPrice(Config.REVIVE_TOKEN_COST), "someone who owns the lot is offered a Wake-Up Token")
+	Data.reward(bob, 500)
+	local bobTokens, bobRevives = bob:GetAttribute("Tokens"), bob:GetAttribute("Revives")
+	send(bob, "Deal", Config.DEAL.fallback)
+	expect(bob:GetAttribute("Tokens") == bobTokens - last.cost and bob:GetAttribute("Revives") == bobRevives + 1 and bob:GetAttribute("DealDay") == last.day, "and gets it at the deal's price, once")
+	send(bob, "Deal", Config.DEAL.fallback)
+	expect(bob:GetAttribute("Revives") == bobRevives + 1, "not twice")
+	for id in kept do
+		collector.owned[id] = kept[id]
+	end
+	for _, list in { Config.Beams, Config.Titles, Config.Trails } do
+		for _, entry in list do
+			if kept[entry.id] == nil then
+				collector.owned[entry.id] = nil
+			end
+		end
+	end
+	Data.sync(bob)
+	local soldAs = false
+	for i = spends + 1, #Mock.analytics do
+		local e = Mock.analytics[i]
+		if e.sku == "deal_" .. today.id or e.name == "deal_" .. today.id then
+			soldAs = true
+		end
+	end
+	expect(soldAs, "a deal is reported to analytics under a name of its own")
+	Config.DEAL.enabled = false
+	Data.sync(alice)
+	Mock.advance(0.3)
+	expect(ui("Shop/Items/Deal: sold") == nil and Data.buyDeal(alice, "beam_ice") == "That is not for sale.", "switched off, the shop has no deal")
+	Config.DEAL.enabled = true
+	click("Side/Wallet/ShopButton")
 
 	-- Every cosmetic and job has an id of its own (the save file goes by id), and within one list a
 	-- name of its own (a section of the shop shows them by name).

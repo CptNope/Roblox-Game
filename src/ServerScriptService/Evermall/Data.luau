@@ -52,6 +52,7 @@ export type Profile = {
 	payDay: number, -- the UTC day the two below belong to
 	paySeconds: number, -- time in the game that day
 	payClaimed: number, -- pay packets handed over that day
+	dealDay: number, -- the UTC day this player last bought the daily deal (see Config.DEAL)
 	taskDay: number,
 	taskProgress: { [string]: number },
 	taskClaimed: { [string]: boolean },
@@ -140,6 +141,7 @@ local function defaultProfile(): Profile
 		payDay = 0,
 		paySeconds = 0,
 		payClaimed = 0,
+		dealDay = 0,
 		taskDay = 0,
 		taskProgress = {},
 		taskClaimed = {},
@@ -165,7 +167,7 @@ local function sanitize(raw: any): Profile
 			end
 		end
 	end
-	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes", "payDay", "paySeconds", "payClaimed", "news", "awards" } do
+	for _, field in { "tokens", "revives", "escapes", "dreams", "deepest", "lastDay", "streak", "funnel", "taskDay", "scares", "seasonId", "seasonPoints", "wakeAll", "endings", "weekId", "weekBest", "weekWakes", "payDay", "paySeconds", "payClaimed", "news", "awards", "dealDay" } do
 		if type(raw[field]) == "number" then
 			(p :: any)[field] = math.max(0, math.floor(raw[field]))
 		end
@@ -679,6 +681,7 @@ function Data.sync(player: Player)
 	-- (0 when there is none). Rewritten only when it moves, to keep it quiet.
 	local packet = bankPay(player, profile)
 	player:SetAttribute("PayClaimed", profile.payClaimed)
+	player:SetAttribute("DealDay", profile.dealDay)
 	local payAt = if packet then workspace:GetServerTimeNow() + packet.minutes * 60 - profile.paySeconds else 0
 	local shown = player:GetAttribute("PayAt")
 	if type(shown) ~= "number" or math.abs(shown - payAt) > 0.5 then
@@ -1217,6 +1220,36 @@ function Data.buyReviveWithTokens(player: Player): string
 	Analytics.spent(player, Config.REVIVE_TOKEN_COST, profile.tokens, "wakeup_token")
 	Data.sync(player)
 	return "Wake-Up Token added."
+end
+
+-- The daily deal: today's offer for this player, at its marked-down price, once.
+-- `id` is the deal the player was shown; if that is no longer theirs (the day
+-- turned, or they own it now) nothing is charged.
+function Data.buyDeal(player: Player, id: string): string
+	local profile = profiles[player]
+	if not profile then
+		return "Your data is still loading."
+	elseif not Config.DEAL.enabled then
+		return "That is not for sale."
+	end
+	local deal = Config.deal(profile.owned, profile.dealDay)
+	if deal.sold then
+		return "You have had today's deal. There is a new one tomorrow."
+	elseif deal.id ~= id then
+		return "That deal has ended. Today's is in the shop."
+	elseif profile.tokens < deal.cost then
+		return "Not enough Mall Tokens."
+	end
+	profile.tokens -= deal.cost
+	if id == Config.DEAL.fallback then
+		profile.revives += 1
+	else
+		profile.owned[id] = true
+	end
+	profile.dealDay = deal.day
+	Analytics.spent(player, deal.cost, profile.tokens, "deal_" .. id)
+	Data.sync(player)
+	return string.format("Today's deal is yours: %s.", deal.name)
 end
 
 -- Jump scares: bought with Mall Tokens, one at a time.

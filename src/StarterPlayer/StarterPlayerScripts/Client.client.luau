@@ -715,6 +715,8 @@ local function rebuildShop()
 	local owned = ownedSet()
 	local tokens = attr(player, "Tokens")
 	local balance: number = if type(tokens) == "number" then tokens else 0
+	local dealDay = attr(player, "DealDay")
+	local deal: Config.Deal? = if Config.DEAL.enabled then Config.deal(owned, if type(dealDay) == "number" then dealDay else nil) else nil
 
 	local function heading(str: string)
 		order += 1
@@ -837,6 +839,20 @@ local function rebuildShop()
 		end)
 	end
 
+	-- Today's deal: one thing marked down, once a day.
+	if deal then
+		tab("STORE")
+		if deal.sold then
+			heading("TODAY'S DEAL  ·  one a day")
+			row("Deal: sold", string.format("You have had today's. The next one is put out in %s.", Config.dealEnds(deal.left)), "SOLD", DIM, false, function() end)
+		else
+			local dealId = deal.id
+			heading(string.format("TODAY'S DEAL  ·  %d%% off  ·  ends in %s", Config.DEAL.off, Config.dealEnds(deal.left)))
+			row("Deal: " .. deal.name, string.format("%d Mall Tokens  ·  was %d", deal.cost, deal.was), string.format("BUY  %d", deal.cost), GOLD, balance >= deal.cost, function()
+				net:FireServer("Deal", dealId)
+			end)
+		end
+	end
 	if attr(player, "Starter") ~= true then
 		local pack = Config.Products.StarterPack
 		tab("STORE")
@@ -931,6 +947,11 @@ local function rebuildShop()
 		elseif cost == -9 then
 			local awards = attr(player, "Awards")
 			row(name, string.format("Be Employee of the Night %d times (%d so far)", need, if type(awards) == "number" then awards else 0), "AWARD", GOLD, false, function() end)
+		elseif deal and deal.id == id then
+			-- Today's deal is marked down here too, and bought as the deal.
+			row(name, string.format("Today's deal  ·  %d Mall Tokens  ·  was %d", deal.cost, deal.was), "BUY", GOLD, balance >= deal.cost, function()
+				net:FireServer("Deal", id)
+			end)
 		else
 			row(name, if limited then string.format("%s  ·  %d Mall Tokens", limited, cost) else string.format("%d Mall Tokens", cost), "BUY", GOLD, balance >= cost, function()
 				net:FireServer("Buy", id)
@@ -2598,10 +2619,44 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed", "Awards" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed", "Awards", "DealDay" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()
+		end
+	end)
+end
+
+-- A DEAL tag on the shop button while today's deal is still there to be had,
+-- out in the lot only. Looked at again when the day could have turned.
+do
+	local tag = Instance.new("TextLabel")
+	tag.Name = "DealTag"
+	tag.AnchorPoint = Vector2.new(1, 0)
+	tag.Position = UDim2.new(1, 4, 0, -7)
+	tag.Size = UDim2.fromOffset(38, 15)
+	tag.BackgroundColor3 = GOLD
+	tag.BorderSizePixel = 0
+	tag.Font = Enum.Font.GothamBold
+	tag.Text = "DEAL"
+	tag.TextSize = 10
+	tag.TextColor3 = Color3.fromRGB(12, 12, 14)
+	tag.Visible = false
+	round(tag, 4)
+	tag.Parent = shopButton
+	local function refresh()
+		local day = attr(player, "DealDay")
+		tag.Visible = Config.DEAL.enabled
+			and type(day) == "number"
+			and attr(state, "Phase") ~= "Dream"
+			and not Config.deal(ownedSet(), day).sold
+	end
+	player:GetAttributeChangedSignal("DealDay"):Connect(refresh)
+	state:GetAttributeChangedSignal("Phase"):Connect(refresh)
+	task.spawn(function()
+		while true do
+			refresh()
+			task.wait(60)
 		end
 	end)
 end

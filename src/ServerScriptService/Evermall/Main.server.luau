@@ -2938,6 +2938,8 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 			submitCode(player, arg)
 		elseif kind == "Buy" then
 			toast(player, Data.buyCosmetic(player, arg))
+		elseif kind == "Deal" then
+			toast(player, Data.buyDeal(player, arg))
 		elseif kind == "Equip" then
 			-- A job is chosen for the whole dream, out in the lot.
 			if string.sub(arg, 1, 4) == "job_" and (status[player] == "Active" or status[player] == "Lost") then

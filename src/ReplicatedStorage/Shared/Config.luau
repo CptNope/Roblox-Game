@@ -820,6 +820,63 @@ function Config.onSale(entry: { week: number? }): boolean
 	return entry.week == nil or (Config.WEEKLY.enabled and entry.week == Config.weekly().slot)
 end
 
+-- THE DAILY DEAL. Each day (UTC) every shopper is offered one thing at a
+-- discount, once: a beam, trail or title that is always in the shop and that
+-- they do not own yet. The order moves on with the day, so two shoppers who
+-- own the same things see the same deal. Someone who owns the lot is offered a
+-- Wake-Up Token instead. Bought through the deal only: the server checks the
+-- deal it is asked for is still today's, so nobody pays a price they were not
+-- shown. `shift` moves the calendar on by whole days (events, testing).
+Config.DEAL = {
+	enabled = true,
+	off = 40, -- per cent off
+	fallback = "wakeup", -- the id of the Wake-Up Token deal
+	shift = 0,
+}
+export type Deal = { day: number, id: string, name: string, was: number, cost: number, left: number, sold: boolean }
+-- A price with the deal's discount taken off, to the nearest 5 Mall Tokens.
+function Config.dealPrice(cost: number): number
+	return math.max(5, math.floor(cost * (100 - Config.DEAL.off) / 500 + 0.5) * 5)
+end
+-- Today's deal for a shopper who owns `owned` and last bought a deal on day
+-- `boughtDay`. `sold` is true (and `id` empty) once today's has been bought;
+-- `left` is the number of seconds until the next one.
+function Config.deal(owned: { [string]: boolean }, boughtDay: number?): Deal
+	local seconds = os.time() + Config.DEAL.shift * 86400
+	local day = math.floor(seconds / 86400)
+	local deal: Deal = { day = day, id = "", name = "", was = 0, cost = 0, left = (day + 1) * 86400 - seconds, sold = boughtDay == day }
+	if deal.sold then
+		return deal
+	end
+	local pool: { { id: string, name: string, cost: number } } = {}
+	for _, group in { { Config.Beams, "%s Beam" }, { Config.Trails, "%s" }, { Config.Titles, "Title: %s" } } :: { any } do
+		for _, entry in group[1] do
+			if entry.cost > 0 and entry.week == nil then
+				table.insert(pool, { id = entry.id, name = string.format(group[2], entry.name), cost = entry.cost })
+			end
+		end
+	end
+	-- Start somewhere different each day and take the first thing not owned yet.
+	local start = (day * 2654435761) % 4294967296 % #pool
+	for i = 0, #pool - 1 do
+		local entry = pool[(start + i) % #pool + 1]
+		if not owned[entry.id] then
+			deal.id, deal.name, deal.was = entry.id, entry.name, entry.cost
+			break
+		end
+	end
+	if deal.id == "" then
+		deal.id, deal.name, deal.was = Config.DEAL.fallback, "1 Wake-Up Token", Config.REVIVE_TOKEN_COST
+	end
+	deal.cost = Config.dealPrice(deal.was)
+	return deal
+end
+-- "5 h 12 min", for the time a deal has left.
+function Config.dealEnds(left: number): string
+	local minutes = math.max(1, math.ceil(left / 60))
+	return if minutes >= 60 then string.format("%d h %02d min", minutes // 60, minutes % 60) else string.format("%d min", minutes)
+end
+
 -- One-tap feedback: every receipt asks how the dream was, with a button for
 -- each answer and nothing to type. An answer is counted (in a data store of
 -- its own, across servers) and sent to Roblox analytics as a custom event

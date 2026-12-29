@@ -135,6 +135,7 @@ end
 for _, choice in Config.FEEDBACK.choices do
 	table.insert(ids, choice.id)
 end
+table.insert(ids, Config.DEAL.fallback)
 local rubbish = { false, true, 0, -1, 3, 1e9, 0 / 0, math.huge, "", "x", "title_nope", string.rep("A", 400), {}, { 1, 2 }, { id = "beam_classic" }, Vector3.new(1, 2, 3) }
 local function argument()
 	local roll = rng:NextNumber()
@@ -147,7 +148,7 @@ local function argument()
 	end
 	return pick(rubbish)
 end
-local kinds = { "ArcadeHit", "Buy", "Call", "Code", "Equip", "Feedback", "Flash", "HoldElevator", "Map", "NewsSeen", "NightShift", "Pass", "Product", "Promo", "Revive", "ReviveTokens", "Scare", "ScareBuy", "ScareToggle", "Scratched", "Sprint", "WakeAll", "NotAKind" }
+local kinds = { "ArcadeHit", "Buy", "Call", "Code", "Deal", "Equip", "Feedback", "Flash", "HoldElevator", "Map", "NewsSeen", "NightShift", "Pass", "Product", "Promo", "Revive", "ReviveTokens", "Scare", "ScareBuy", "ScareToggle", "Scratched", "Sprint", "WakeAll", "NotAKind" }
 local tools = { "caught", "close", "deeper", "flood", "manager", "modifier", "puzzles", "skip", "stamp", "stamp", "stamp", "tokens" }
 
 local function everything(className)
