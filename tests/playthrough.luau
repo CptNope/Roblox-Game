@@ -596,6 +596,7 @@ Config.PHOTOS.enabled = false -- an eighth puzzle in the draw would change every
 Config.PAPERWORK.enabled = false -- a lost shopper walking out by themselves changes how every dream below ends; tested last
 Config.AWARD.enabled = false -- Employee of the Night pays tokens at the end of a dream; tested in one of its own
 Config.DEAL.enabled = false -- the daily deal changes what some things in the shop cost; tested at the end
+Config.BACKROOMS.enabled = false -- one more special in the draw; it gets a dream of its own at the very end
 Config.Badges.FirstEscape = 777
 Config.Badges.Rescuer = 778
 local alice, respawnAlice = addBot("Alice")
@@ -3435,6 +3436,70 @@ do
 		end
 	end
 	expect(clash == "", "no two cosmetics or jobs share an id, or a name within their list:" .. clash)
+
+	-- The Back Rooms: a special that makes the whole level one staff corridor.
+	local special
+	for _, m in Config.Modifiers do
+		if m.id == "backrooms" then
+			special = m
+		end
+	end
+	expect(special ~= nil and special.weight > 0 and #special.desc <= 70, "the Back Rooms is one of tonight's specials")
+	Config.BACKROOMS.enabled = true
+	Config.FORCE_MODIFIER = "backrooms"
+	waitFor(60, function()
+		return state:GetAttribute("Phase") == "Intermission"
+	end)
+	send(bob, "Debug", "skip")
+	waitFor(60, function()
+		return state:GetAttribute("Phase") == "Dream" and status(alice) == "Active"
+	end)
+	local backMark = #Mock.sent
+	expect(state:GetAttribute("Modifier") == special.name and string.find(ui("Top/Tonight").Text, "TONIGHT: BACK ROOMS", 1, true) ~= nil, "the HUD names the special: " .. ui("Top/Tonight").Text)
+	local look = Config.BACKROOMS
+	local walls, floors, panels, lamps, odd = 0, 0, 0, 0, ""
+	for _, d in workspace:FindFirstChild("Mall"):GetDescendants() do
+		if d.Name == "Wall" then
+			walls += 1
+			if d.Color ~= look.wall then
+				odd = "a wall"
+			end
+		elseif d.Name == "Floor" then
+			floors += 1
+			if d.Color ~= look.carpet or d.Material ~= Enum.Material.Fabric then
+				odd = "a floor"
+			end
+		elseif d.Name == "LightPanel" then
+			panels += 1
+			if d.Color ~= look.light or d.Material ~= Enum.Material.Neon then
+				odd = "a light panel"
+			end
+		elseif d:IsA("PointLight") and d.Parent and d.Parent.Name == "LightPanel" then
+			lamps += 1
+			if not d.Enabled or d:GetAttribute("Lit") ~= true or d.Color ~= look.light then
+				odd = "a ceiling light"
+			end
+		end
+	end
+	expect(walls > 50 and floors > 30 and panels > 10 and lamps == panels and odd == "", string.format("every wall is the wallpaper, every floor the carpet and every ceiling light is on (%d walls, %d floors, %d lights): %s", walls, floors, lamps, odd))
+	expect(#named("StoreSign") + #named("Sign") + #named("SignGlow") > 0, "the store signs are still up to steer by")
+	for _ = 1, 24 do
+		for _, p in Players:GetPlayers() do
+			if status(p) == "Active" then
+				p:SetAttribute("Hidden", true)
+			end
+		end
+		Mock.advance(0.25)
+	end
+	expect(toasted("Tonight: Back Rooms", backMark), "the special is announced over the PA")
+	local before = alice:GetAttribute("Tokens")
+	local staffRate = Data.quote(alice, Config.REWARD.stamp * look.pay * (1 + state:GetAttribute("Depth") * Config.DEPTH.rewardPerLevel))
+	local usualRate = Data.quote(alice, Config.REWARD.stamp * (1 + state:GetAttribute("Depth") * Config.DEPTH.rewardPerLevel))
+	send(alice, "Debug", "stamp")
+	Mock.advance(0.5)
+	local gained = alice:GetAttribute("Tokens") - before
+	expect(staffRate > usualRate and gained >= staffRate, string.format("a stamp pays staff rates in the Back Rooms: %d, where the usual is %d", gained, usualRate))
+	Config.FORCE_MODIFIER = ""
 end
 
 print(string.format("%d checks, %d failed, %.0f s of simulated play", checks, #Mock.failures, Mock.now()))

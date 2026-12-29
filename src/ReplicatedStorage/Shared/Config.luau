@@ -35,8 +35,24 @@ local modifiers: { Modifier } = {
 	{ id = "doubleshift", name = "Double Shift", desc = "Two Night Managers are on the floor.", weight = 1 },
 	{ id = "clearance", name = "Clearance Event", desc = "The mall closes early and everything pays double.", weight = 1 },
 	{ id = "stocktake", name = "Stock Take", desc = "The shutters move twice as often.", weight = 1 },
+	{ id = "backrooms", name = "Back Rooms", desc = "Wrong door. Every corridor looks the same. Staff rates apply.", weight = 1 },
 }
 Config.Modifiers = modifiers
+-- The Back Rooms (Chloe's): a special that turns the whole level into the
+-- mall's staff corridors. Every wall is the same yellowed wallpaper, every
+-- floor the same damp carpet, and every ceiling light is on and the same
+-- colour, so there is nothing to tell one corridor from the next but the store
+-- signs. It pays `pay` times the usual Mall Tokens. With `enabled` false it
+-- never comes up by itself (Config.FORCE_MODIFIER still runs it).
+Config.BACKROOMS = {
+	enabled = true,
+	pay = 1.25,
+	wall = Color3.fromRGB(200, 180, 92),
+	trim = Color3.fromRGB(150, 132, 66),
+	carpet = Color3.fromRGB(148, 130, 82),
+	ceiling = Color3.fromRGB(216, 208, 170),
+	light = Color3.fromRGB(255, 236, 150),
+}
 Config.FORCE_MODIFIER = "" -- put a modifier id here to run it every dream (events, testing)
 
 -- Stamp puzzles. Each dream draws three of these, so the loyalty card changes.
@@ -925,7 +941,7 @@ Config.NEWS = {
 		"New puzzle: sit in all three lit photo booths.",
 		"Caught? Lost & Found lets you out once, after 40 seconds.",
 		"Every wake-up receipt has a scratch card on it.",
-		"Payday: Mall Tokens for the time you play each day.",
+		"New special: the Back Rooms. Wrong door, better pay.",
 		"Night Shift: sign up in the shop and hunt the others.",
 	},
 }

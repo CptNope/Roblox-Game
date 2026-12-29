@@ -138,6 +138,9 @@ local function pickModifier(): Config.Modifier
 	-- This week's featured special comes up more often.
 	local featured = if Config.WEEKLY.enabled then Config.weekly().special else ""
 	local function weightOf(m: Config.Modifier): number
+		if m.id == "backrooms" and not Config.BACKROOMS.enabled then
+			return 0
+		end
 		return if m.id == featured then math.max(m.weight, Config.WEEKLY.weight) else m.weight
 	end
 	total = 0
@@ -1498,7 +1501,7 @@ local function startRound(): Round
 		endsAt = now + Config.ROUND_LENGTH * (if modifier.id == "clearance" then 0.75 else 1),
 		startedAt = now,
 		modifier = modifier.id,
-		rewardScale = (if modifier.id == "clearance" then 2 else 1) * (1 + level * deep.rewardPerLevel),
+		rewardScale = (if modifier.id == "clearance" then 2 elseif modifier.id == "backrooms" then Config.BACKROOMS.pay else 1) * (1 + level * deep.rewardPerLevel),
 		assistant = nil,
 		assistantBody = nil,
 		shiftStart = 0,
@@ -1585,6 +1588,36 @@ local function startRound(): Round
 				toast(nil, "Security cameras are running on this level. Keep out of the red light.", "pa")
 			end
 		end)
+	end
+	if modifier.id == "backrooms" then
+		-- The Back Rooms (Chloe's): one wallpaper, one carpet, and every ceiling
+		-- light on and the same colour. Store signs and stock are left alone.
+		local look = Config.BACKROOMS
+		for _, d in mall.folder:GetDescendants() do
+			if d:IsA("BasePart") then
+				if d.Name == "Wall" then
+					d.Color = look.wall
+					d.Material = Enum.Material.Fabric
+				elseif d.Name == "Pilaster" or d.Name == "FloorJoint" then
+					d.Color = look.trim
+				elseif d.Name == "Floor" or d.Name == "FloorInlay" then
+					d.Color = look.carpet
+					d.Material = Enum.Material.Fabric
+				elseif d.Name == "Ceiling" then
+					d.Color = look.ceiling
+				elseif d.Name == "LightPanel" then
+					d.Color = look.light
+					d.Material = Enum.Material.Neon
+				end
+			elseif d:IsA("PointLight") then
+				local panel = d.Parent
+				if panel and panel.Name == "LightPanel" then
+					d.Color = look.light
+					d.Enabled = true
+					d:SetAttribute("Lit", true)
+				end
+			end
+		end
 	end
 	if modifier.id == "blackout" then
 		-- Every corridor light goes dark except the atrium's, so players can get their bearings.
