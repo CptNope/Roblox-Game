@@ -41,17 +41,17 @@ Config.Modifiers = modifiers
 -- The Back Rooms (Chloe's): a special that turns the whole level into the
 -- mall's staff corridors. Every wall is the same yellowed wallpaper, every
 -- floor the same damp carpet, and every ceiling light is on and the same
--- colour, so there is nothing to tell one corridor from the next but the store
--- signs. It pays `pay` times the usual Mall Tokens. With `enabled` false it
+-- colour (the neon trim round the doors and the atrium too), so there is
+-- nothing to tell one corridor from the next but the store signs. It pays `pay` times the usual Mall Tokens. With `enabled` false it
 -- never comes up by itself (Config.FORCE_MODIFIER still runs it).
 Config.BACKROOMS = {
 	enabled = true,
 	pay = 1.25,
-	wall = Color3.fromRGB(200, 180, 92),
-	trim = Color3.fromRGB(150, 132, 66),
-	carpet = Color3.fromRGB(148, 130, 82),
+	wall = Color3.fromRGB(214, 196, 112),
+	trim = Color3.fromRGB(186, 166, 88),
+	carpet = Color3.fromRGB(156, 138, 88),
 	ceiling = Color3.fromRGB(216, 208, 170),
-	light = Color3.fromRGB(255, 236, 150),
+	light = Color3.fromRGB(255, 240, 180),
 }
 Config.FORCE_MODIFIER = "" -- put a modifier id here to run it every dream (events, testing)
 

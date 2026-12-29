@@ -1597,17 +1597,19 @@ local function startRound(): Round
 			if d:IsA("BasePart") then
 				if d.Name == "Wall" then
 					d.Color = look.wall
-					d.Material = Enum.Material.Fabric
-				elseif d.Name == "Pilaster" or d.Name == "FloorJoint" then
+					d.Material = Enum.Material.SmoothPlastic
+				elseif d.Name == "Pilaster" then
 					d.Color = look.trim
-				elseif d.Name == "Floor" or d.Name == "FloorInlay" then
+				elseif d.Name == "Floor" or d.Name == "FloorInlay" or d.Name == "FloorJoint" then
 					d.Color = look.carpet
-					d.Material = Enum.Material.Fabric
+					d.Material = Enum.Material.Carpet
 				elseif d.Name == "Ceiling" then
 					d.Color = look.ceiling
 				elseif d.Name == "LightPanel" then
 					d.Color = look.light
 					d.Material = Enum.Material.Neon
+				elseif d.Name == "CoveLight" or d.Name == "AtriumTrim" or d.Name == "DoorTrim" then
+					d.Color = look.light
 				end
 			elseif d:IsA("PointLight") then
 				local panel = d.Parent

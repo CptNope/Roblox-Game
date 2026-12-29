@@ -3466,7 +3466,7 @@ do
 			end
 		elseif d.Name == "Floor" then
 			floors += 1
-			if d.Color ~= look.carpet or d.Material ~= Enum.Material.Fabric then
+			if d.Color ~= look.carpet or d.Material ~= Enum.Material.Carpet then
 				odd = "a floor"
 			end
 		elseif d.Name == "LightPanel" then
