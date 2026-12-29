@@ -3437,6 +3437,60 @@ do
 	end
 	expect(clash == "", "no two cosmetics or jobs share an id, or a name within their list:" .. clash)
 
+	-- Sitting out: a shopper can stay in the lot when the doors open.
+	waitFor(90, function()
+		return state:GetAttribute("Phase") == "Intermission" and status(alice) == "Lobby" and status(bob) == "Lobby"
+	end)
+	if not ui("Shop").Visible then
+		click("Side/Wallet/ShopButton")
+	end
+	local sitRow = "Shop/Items/Sit this one out"
+	local backMark = #Mock.sent
+	expect(ui(sitRow) ~= nil and ui(sitRow .. "/Action").Text == "SIT OUT" and ui(sitRow):GetAttribute("Tab") == "SHIFT", "out in the lot the shop offers to sit a dream out")
+	backMark = #Mock.sent
+	click(sitRow .. "/Action")
+	Mock.advance(0.3)
+	expect(alice:GetAttribute("SitOut") == true and ui(sitRow .. "/Action").Text == "JOIN IN" and toasted("You will stay out here", backMark) and string.find(ui("Top/Tonight").Text, "SITTING OUT", 1, true) ~= nil, "one press and Alice is sitting out, and her HUD says so: " .. ui("Top/Tonight").Text)
+	click("Side/Wallet/ShopButton")
+	send(bob, "Debug", "skip")
+	waitFor(60, function()
+		return state:GetAttribute("Phase") == "Dream" and status(bob) == "Active"
+	end)
+	Mock.advance(1)
+	expect(status(alice) == "Lobby" and status(bob) == "Active" and toasted("You are sitting this one out", backMark), "the doors open and Alice stays in the lot while Bob goes in: " .. status(alice))
+	send(alice, "SitOut")
+	expect(alice:GetAttribute("SitOut") == false and status(alice) == "Lobby", "asking to join in again does not pull her into a dream already under way")
+	-- With everybody sitting out, no dream starts.
+	for _, p in Players:GetPlayers() do
+		p:SetAttribute("Hidden", status(p) == "Active")
+	end
+	send(bob, "Debug", "close")
+	waitFor(90, function()
+		for _, p in Players:GetPlayers() do
+			if status(p) ~= "Lobby" then
+				return false
+			end
+		end
+		return state:GetAttribute("Phase") == "Intermission"
+	end)
+	for _, p in Players:GetPlayers() do
+		p:SetAttribute("Hidden", false)
+		if p:GetAttribute("SitOut") ~= true then
+			send(p, "SitOut")
+		end
+	end
+	send(bob, "Debug", "skip")
+	Mock.advance(6)
+	local allOut = true
+	for _, p in Players:GetPlayers() do
+		allOut = allOut and p:GetAttribute("SitOut") == true and status(p) == "Lobby"
+	end
+	expect(allOut and state:GetAttribute("Phase") == "Intermission" and workspace:FindFirstChild("Mall") == nil, "with everybody sitting out the doors stay shut and no dream is built")
+	for _, p in Players:GetPlayers() do
+		send(p, "SitOut")
+	end
+	expect(alice:GetAttribute("SitOut") == false and bob:GetAttribute("SitOut") == false, "and everyone can join in again")
+
 	-- Private servers: the owner is the host and picks tonight's special.
 	local hostRow = "Shop/Items/Tonight's special"
 	Config.HOST.studio = false
@@ -3497,7 +3551,8 @@ do
 	waitFor(60, function()
 		return state:GetAttribute("Phase") == "Dream" and status(alice) == "Active"
 	end)
-	local backMark = #Mock.sent
+	backMark = #Mock.sent
+	Mock.advance(1) -- a moment for the HUD to catch up with the new dream
 	expect(state:GetAttribute("Modifier") == special.name and string.find(ui("Top/Tonight").Text, "TONIGHT: BACK ROOMS", 1, true) ~= nil, "the dream runs the host's special and the HUD names it: " .. ui("Top/Tonight").Text)
 	local look = Config.BACKROOMS
 	local walls, floors, panels, lamps, odd = 0, 0, 0, 0, ""

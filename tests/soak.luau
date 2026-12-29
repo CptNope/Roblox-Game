@@ -148,7 +148,7 @@ local function argument()
 	end
 	return pick(rubbish)
 end
-local kinds = { "ArcadeHit", "Buy", "Call", "Code", "Deal", "Equip", "Feedback", "Flash", "HoldElevator", "HostSpecial", "Map", "NewsSeen", "NightShift", "Pass", "Product", "Promo", "Revive", "ReviveTokens", "Scare", "ScareBuy", "ScareToggle", "Scratched", "Sprint", "WakeAll", "NotAKind" }
+local kinds = { "ArcadeHit", "Buy", "Call", "Code", "Deal", "Equip", "Feedback", "Flash", "HoldElevator", "HostSpecial", "Map", "NewsSeen", "NightShift", "Pass", "Product", "Promo", "Revive", "ReviveTokens", "Scare", "ScareBuy", "ScareToggle", "Scratched", "SitOut", "Sprint", "WakeAll", "NotAKind" }
 local tools = { "caught", "close", "deeper", "flood", "manager", "modifier", "puzzles", "skip", "stamp", "stamp", "stamp", "tokens" }
 
 local function everything(className)

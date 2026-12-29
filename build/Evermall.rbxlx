@@ -929,6 +929,13 @@ function Config.dealEnds(left: number): string
 	return if minutes >= 60 then string.format("%d h %02d min", minutes // 60, minutes % 60) else string.format("%d min", minutes)
 end
 
+-- Sitting out: a player in the lot can ask to stay there when the doors open,
+-- to shop, change jobs or wait for a friend. They can still walk in through
+-- the doors while the dream is young, as anyone arriving late can. If
+-- everybody is sitting out, no dream starts. Not saved: it ends when they
+-- press JOIN IN or leave.
+Config.SITOUT = { enabled = true }
+
 -- PRIVATE SERVERS. The owner of a private server is its host, and picks
 -- tonight's special for everyone on it from the shop: any of them, regular
 -- hours, or back to the usual draw. It only applies while the host is on the
@@ -5968,7 +5975,9 @@ local function startRound(): Round
 		toast(assistant, string.format("You are the Assistant Night Manager. Walk into shoppers to help them to Lost & Found. You can move in %d seconds.", Config.NIGHTSHIFT.headStart), "pa")
 	end
 	for _, player in Players:GetPlayers() do
-		if status[player] == "Lobby" then
+		if status[player] == "Lobby" and Config.SITOUT.enabled and player:GetAttribute("SitOut") == true then
+			toast(player, "You are sitting this one out. Walk through the doors if you change your mind.")
+		elseif status[player] == "Lobby" then
 			enterDream(player, r)
 			if assistant then
 				toast(player, string.format("%s is on shift as Assistant Night Manager. Hazard pay: +%d%% Mall Tokens.", assistant.DisplayName, math.floor((Config.NIGHTSHIFT.hazardPay - 1) * 100 + 0.5)), "bad")
@@ -6722,6 +6731,13 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		holdElevator(player)
 	elseif kind == "NewsSeen" then
 		Data.readNews(player)
+	elseif kind == "SitOut" then
+		-- Asked for out in the lot; it holds until they ask to join in again.
+		if Config.SITOUT.enabled and status[player] == "Lobby" then
+			local out = player:GetAttribute("SitOut") ~= true
+			player:SetAttribute("SitOut", out)
+			toast(player, if out then "You will stay out here when the doors open. Walk through them if you change your mind." else "You are back in: you go in with everyone else when the doors open.")
+		end
 	elseif kind == "HostSpecial" then
 		-- The host steps through the specials: the usual draw, then each in turn.
 		local host = isHost(player)
@@ -6855,6 +6871,21 @@ while true do
 	end
 
 	skipIntermission = false
+
+	-- If everybody out here has asked to sit out, there is nobody to open for.
+	if Config.SITOUT.enabled and #Players:GetPlayers() > 0 then
+		local going = 0
+		for _, player in Players:GetPlayers() do
+			if player:GetAttribute("SitOut") ~= true then
+				going += 1
+			end
+		end
+		if going == 0 then
+			lobby.status.Text = "EVERYONE IS SITTING OUT"
+			task.wait(2)
+			continue
+		end
+	end
 
 	if #Players:GetPlayers() > 0 then
 		local started, r = xpcall(startRound, report)
@@ -9576,6 +9607,15 @@ local function rebuildShop()
 		end
 	end
 
+	-- Sitting out: stay in the lot when the doors open.
+	if Config.SITOUT.enabled and attr(player, "Status") == "Lobby" then
+		local out = attr(player, "SitOut") == true
+		tab("SHIFT")
+		heading("TAKING A BREAK  ·  stay out here when the doors open")
+		row("Sit this one out", if out then "You are staying in the lot. Walk through the doors to join in." else "Shop, change jobs or wait for a friend. No dream is missed for good.", if out then "JOIN IN" else "SIT OUT", if out then GOOD else INK, true, function()
+			net:FireServer("SitOut")
+		end)
+	end
 	if Config.NIGHTSHIFT.enabled then
 		local signed = attr(player, "NightShift") == true
 		tab("SHIFT")
@@ -10733,6 +10773,9 @@ local function refresh()
 	if payLine then
 		table.insert(lines, payLine)
 	end
+	if status == "Lobby" and attr(player, "SitOut") == true then
+		table.insert(lines, "SITTING OUT")
+	end
 	if phase == "Dream" and type(tonight) == "string" and tonight ~= "" then
 		table.insert(lines, "TONIGHT: " .. string.upper(tonight))
 	end
@@ -11198,7 +11241,7 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed", "Awards", "DealDay", "Host" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed", "Awards", "DealDay", "Host", "SitOut", "Status" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()

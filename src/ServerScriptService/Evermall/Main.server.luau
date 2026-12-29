@@ -2272,7 +2272,9 @@ local function startRound(): Round
 		toast(assistant, string.format("You are the Assistant Night Manager. Walk into shoppers to help them to Lost & Found. You can move in %d seconds.", Config.NIGHTSHIFT.headStart), "pa")
 	end
 	for _, player in Players:GetPlayers() do
-		if status[player] == "Lobby" then
+		if status[player] == "Lobby" and Config.SITOUT.enabled and player:GetAttribute("SitOut") == true then
+			toast(player, "You are sitting this one out. Walk through the doors if you change your mind.")
+		elseif status[player] == "Lobby" then
 			enterDream(player, r)
 			if assistant then
 				toast(player, string.format("%s is on shift as Assistant Night Manager. Hazard pay: +%d%% Mall Tokens.", assistant.DisplayName, math.floor((Config.NIGHTSHIFT.hazardPay - 1) * 100 + 0.5)), "bad")
@@ -3026,6 +3028,13 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		holdElevator(player)
 	elseif kind == "NewsSeen" then
 		Data.readNews(player)
+	elseif kind == "SitOut" then
+		-- Asked for out in the lot; it holds until they ask to join in again.
+		if Config.SITOUT.enabled and status[player] == "Lobby" then
+			local out = player:GetAttribute("SitOut") ~= true
+			player:SetAttribute("SitOut", out)
+			toast(player, if out then "You will stay out here when the doors open. Walk through them if you change your mind." else "You are back in: you go in with everyone else when the doors open.")
+		end
 	elseif kind == "HostSpecial" then
 		-- The host steps through the specials: the usual draw, then each in turn.
 		local host = isHost(player)
@@ -3159,6 +3168,21 @@ while true do
 	end
 
 	skipIntermission = false
+
+	-- If everybody out here has asked to sit out, there is nobody to open for.
+	if Config.SITOUT.enabled and #Players:GetPlayers() > 0 then
+		local going = 0
+		for _, player in Players:GetPlayers() do
+			if player:GetAttribute("SitOut") ~= true then
+				going += 1
+			end
+		end
+		if going == 0 then
+			lobby.status.Text = "EVERYONE IS SITTING OUT"
+			task.wait(2)
+			continue
+		end
+	end
 
 	if #Players:GetPlayers() > 0 then
 		local started, r = xpcall(startRound, report)

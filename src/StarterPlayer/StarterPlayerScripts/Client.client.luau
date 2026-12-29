@@ -1013,6 +1013,15 @@ local function rebuildShop()
 		end
 	end
 
+	-- Sitting out: stay in the lot when the doors open.
+	if Config.SITOUT.enabled and attr(player, "Status") == "Lobby" then
+		local out = attr(player, "SitOut") == true
+		tab("SHIFT")
+		heading("TAKING A BREAK  ·  stay out here when the doors open")
+		row("Sit this one out", if out then "You are staying in the lot. Walk through the doors to join in." else "Shop, change jobs or wait for a friend. No dream is missed for good.", if out then "JOIN IN" else "SIT OUT", if out then GOOD else INK, true, function()
+			net:FireServer("SitOut")
+		end)
+	end
 	if Config.NIGHTSHIFT.enabled then
 		local signed = attr(player, "NightShift") == true
 		tab("SHIFT")
@@ -2170,6 +2179,9 @@ local function refresh()
 	if payLine then
 		table.insert(lines, payLine)
 	end
+	if status == "Lobby" and attr(player, "SitOut") == true then
+		table.insert(lines, "SITTING OUT")
+	end
 	if phase == "Dream" and type(tonight) == "string" and tonight ~= "" then
 		table.insert(lines, "TONIGHT: " .. string.upper(tonight))
 	end
@@ -2635,7 +2647,7 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed", "Awards", "DealDay", "Host" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed", "Awards", "DealDay", "Host", "SitOut", "Status" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()

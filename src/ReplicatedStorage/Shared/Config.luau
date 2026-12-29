@@ -915,6 +915,13 @@ function Config.dealEnds(left: number): string
 	return if minutes >= 60 then string.format("%d h %02d min", minutes // 60, minutes % 60) else string.format("%d min", minutes)
 end
 
+-- Sitting out: a player in the lot can ask to stay there when the doors open,
+-- to shop, change jobs or wait for a friend. They can still walk in through
+-- the doors while the dream is young, as anyone arriving late can. If
+-- everybody is sitting out, no dream starts. Not saved: it ends when they
+-- press JOIN IN or leave.
+Config.SITOUT = { enabled = true }
+
 -- PRIVATE SERVERS. The owner of a private server is its host, and picks
 -- tonight's special for everyone on it from the shop: any of them, regular
 -- hours, or back to the usual draw. It only applies while the host is on the
