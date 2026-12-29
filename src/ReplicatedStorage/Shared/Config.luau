@@ -915,6 +915,19 @@ function Config.dealEnds(left: number): string
 	return if minutes >= 60 then string.format("%d h %02d min", minutes // 60, minutes % 60) else string.format("%d min", minutes)
 end
 
+-- PRIVATE SERVERS. The owner of a private server is its host, and picks
+-- tonight's special for everyone on it from the shop: any of them, regular
+-- hours, or back to the usual draw. It only applies while the host is on the
+-- server. Private servers themselves are switched on, and priced, in Creator
+-- Hub; this is what makes one worth having. `studio` lets the player in a
+-- Studio playtest try the host's row. Set `advertise` once private servers are
+-- on, and everyone else is shown a line about them in the shop.
+Config.HOST = {
+	enabled = true,
+	studio = true,
+	advertise = false,
+}
+
 -- One-tap feedback: every receipt asks how the dream was, with a button for
 -- each answer and nothing to type. An answer is counted (in a data store of
 -- its own, across servers) and sent to Roblox analytics as a custom event

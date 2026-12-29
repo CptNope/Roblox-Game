@@ -3437,6 +3437,50 @@ do
 	end
 	expect(clash == "", "no two cosmetics or jobs share an id, or a name within their list:" .. clash)
 
+	-- Private servers: the owner is the host and picks tonight's special.
+	local hostRow = "Shop/Items/Tonight's special"
+	Config.HOST.studio = false
+	send(alice, "HostSpecial")
+	expect(alice:GetAttribute("Host") == false and (state:GetAttribute("HostSpecial") or "") == "", "on a public server nobody is the host")
+	game.PrivateServerId = "a-private-server"
+	game.PrivateServerOwnerId = alice.UserId
+	backMark = #Mock.sent
+	send(bob, "HostSpecial")
+	expect(bob:GetAttribute("Host") == false and (state:GetAttribute("HostSpecial") or "") == "" and not toasted("The host has set", backMark), "on a private server a guest cannot pick the special")
+	send(alice, "HostSpecial")
+	expect(alice:GetAttribute("Host") == true and state:GetAttribute("HostSpecial") == "Regular Hours" and toasted("The host has set tonight's special: Regular Hours", backMark), "the owner can: the first step is regular hours")
+	if not ui("Shop").Visible then
+		click("Side/Wallet/ShopButton")
+	end
+	Mock.advance(0.3)
+	expect(ui(hostRow) ~= nil and ui(hostRow):GetAttribute("Tab") == "SHIFT" and string.find(ui(hostRow .. "/Detail").Text, "Regular Hours", 1, true) ~= nil, "the host's shop has the row, showing what is picked")
+	local steps = 0
+	while (state:GetAttribute("HostSpecial") or "") ~= "" and steps < 10 do
+		click(hostRow .. "/Action")
+		steps += 1
+	end
+	expect(steps == #Config.Modifiers and toasted("the usual draw", backMark) and string.find(ui(hostRow .. "/Detail").Text, "The usual draw", 1, true) ~= nil, "CHANGE steps through every special and back to the usual draw: " .. steps .. " steps")
+	game.PrivateServerId = ""
+	game.PrivateServerOwnerId = 0
+	Config.HOST.studio = true
+	send(bob, "HostSpecial")
+	expect(bob:GetAttribute("Host") == true and state:GetAttribute("HostSpecial") == "Regular Hours", "in a Studio playtest the player can try the host's row")
+	for _ = 1, #Config.Modifiers do
+		send(bob, "HostSpecial")
+	end
+	expect((state:GetAttribute("HostSpecial") or "") == "", "and put it back")
+	Config.HOST.studio = false
+	-- The host asks for the Back Rooms; the dream below is run by that choice, not by a test switch.
+	game.PrivateServerId = "a-private-server"
+	game.PrivateServerOwnerId = alice.UserId
+	steps = 0
+	while state:GetAttribute("HostSpecial") ~= "Back Rooms" and steps < 10 do
+		click(hostRow .. "/Action")
+		steps += 1
+	end
+	expect(state:GetAttribute("HostSpecial") == "Back Rooms" and string.find(ui(hostRow .. "/Detail").Text, "Back Rooms", 1, true) ~= nil, "the host picks the Back Rooms")
+	click("Side/Wallet/ShopButton")
+
 	-- The Back Rooms: a special that makes the whole level one staff corridor.
 	local special
 	for _, m in Config.Modifiers do
@@ -3446,7 +3490,6 @@ do
 	end
 	expect(special ~= nil and special.weight > 0 and #special.desc <= 70, "the Back Rooms is one of tonight's specials")
 	Config.BACKROOMS.enabled = true
-	Config.FORCE_MODIFIER = "backrooms"
 	waitFor(60, function()
 		return state:GetAttribute("Phase") == "Intermission"
 	end)
@@ -3455,7 +3498,7 @@ do
 		return state:GetAttribute("Phase") == "Dream" and status(alice) == "Active"
 	end)
 	local backMark = #Mock.sent
-	expect(state:GetAttribute("Modifier") == special.name and string.find(ui("Top/Tonight").Text, "TONIGHT: BACK ROOMS", 1, true) ~= nil, "the HUD names the special: " .. ui("Top/Tonight").Text)
+	expect(state:GetAttribute("Modifier") == special.name and string.find(ui("Top/Tonight").Text, "TONIGHT: BACK ROOMS", 1, true) ~= nil, "the dream runs the host's special and the HUD names it: " .. ui("Top/Tonight").Text)
 	local look = Config.BACKROOMS
 	local walls, floors, panels, lamps, odd = 0, 0, 0, 0, ""
 	for _, d in workspace:FindFirstChild("Mall"):GetDescendants() do
@@ -3563,6 +3606,8 @@ do
 	end)
 	stillOn, wentOut = ceilingLights()
 	expect(wentOut == 0, "they stay on until the next cut is due")
+	game.PrivateServerId = ""
+	game.PrivateServerOwnerId = 0
 	Config.FORCE_MODIFIER = ""
 end
 

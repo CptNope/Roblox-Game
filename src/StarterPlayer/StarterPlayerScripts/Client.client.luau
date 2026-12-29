@@ -1021,6 +1021,22 @@ local function rebuildShop()
 			net:FireServer("NightShift")
 		end)
 	end
+	-- Private servers: the host picks tonight's special for everyone.
+	if Config.HOST.enabled then
+		local picked = attr(state, "HostSpecial")
+		local showing: string = if type(picked) == "string" and picked ~= "" then picked else "The usual draw"
+		if attr(player, "Host") == true then
+			tab("SHIFT")
+			heading("PRIVATE SERVER  ·  you are the host")
+			row("Tonight's special", showing .. "  ·  for everyone, from the next dream", "CHANGE", PINK, true, function()
+				net:FireServer("HostSpecial")
+			end)
+		elseif Config.HOST.advertise then
+			tab("SHIFT")
+			heading("PRIVATE SERVERS  ·  from the game's page")
+			row("Host your own mall", "On a private server the owner picks tonight's special.", "HOST PICKS", DIM, false, function() end)
+		end
+	end
 	if Config.JOB.enabled then
 		tab("SHIFT")
 		heading("JOBS  ·  one perk each  ·  picked in the parking lot")
@@ -2619,7 +2635,7 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed", "Awards", "DealDay" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed", "Awards", "DealDay", "Host" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()
@@ -2670,6 +2686,11 @@ state:GetAttributeChangedSignal("Photos"):Connect(function()
 end)
 
 state:GetAttributeChangedSignal("HoldDepth"):Connect(function()
+	if shop.Visible then
+		rebuildShop()
+	end
+end)
+state:GetAttributeChangedSignal("HostSpecial"):Connect(function()
 	if shop.Visible then
 		rebuildShop()
 	end

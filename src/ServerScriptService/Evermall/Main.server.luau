@@ -121,11 +121,35 @@ local TIPS = {
 	"Tip: photo booths are hiding places. If a teammate is caught, claim them at the Lost & Found desk.",
 }
 
+-- Private servers: the owner is the host, and picks tonight's special.
+local hostSpecial = "" -- a modifier id, or "" for the usual draw
+local function isHost(player: Player): boolean
+	if not Config.HOST.enabled then
+		return false
+	end
+	local owner = game.PrivateServerOwnerId
+	if game.PrivateServerId ~= "" and owner ~= 0 then
+		return player.UserId == owner
+	end
+	return Config.HOST.studio and state:GetAttribute("Studio") == true
+end
+
 local function pickModifier(): Config.Modifier
 	local list = Config.Modifiers
 	if Config.FORCE_MODIFIER ~= "" then
 		for _, m in list do
 			if m.id == Config.FORCE_MODIFIER then
+				return m
+			end
+		end
+	end
+	if hostSpecial ~= "" then
+		local hostHere = false
+		for _, p in Players:GetPlayers() do
+			hostHere = hostHere or isHost(p)
+		end
+		for _, m in list do
+			if hostHere and m.id == hostSpecial then
 				return m
 			end
 		end
@@ -2813,6 +2837,7 @@ local function onPlayer(player: Player)
 	end
 	local daily = Data.load(player)
 	refreshLook(player)
+	player:SetAttribute("Host", isHost(player))
 	-- The owner of the game is told how the feedback stands.
 	if Config.FEEDBACK.enabled and game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId then
 		task.spawn(function()
@@ -3001,6 +3026,25 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		holdElevator(player)
 	elseif kind == "NewsSeen" then
 		Data.readNews(player)
+	elseif kind == "HostSpecial" then
+		-- The host steps through the specials: the usual draw, then each in turn.
+		local host = isHost(player)
+		player:SetAttribute("Host", host)
+		if host then
+			local ids = { "" }
+			for _, m in Config.Modifiers do
+				table.insert(ids, m.id)
+			end
+			hostSpecial = ids[(table.find(ids, hostSpecial) or 1) % #ids + 1]
+			local name = "the usual draw"
+			for _, m in Config.Modifiers do
+				if m.id == hostSpecial then
+					name = if m.name == "" then "Regular Hours" else m.name
+				end
+			end
+			state:SetAttribute("HostSpecial", if hostSpecial == "" then "" else name)
+			toast(nil, string.format("The host has set tonight's special: %s. It starts with the next dream.", name), "pa")
+		end
 	elseif kind == "Feedback" then
 		-- One answer per player per dream.
 		if Config.FEEDBACK.enabled and feedbackGiven[player] ~= dreamsRun and Data.feedback(arg) then

@@ -929,6 +929,19 @@ function Config.dealEnds(left: number): string
 	return if minutes >= 60 then string.format("%d h %02d min", minutes // 60, minutes % 60) else string.format("%d min", minutes)
 end
 
+-- PRIVATE SERVERS. The owner of a private server is its host, and picks
+-- tonight's special for everyone on it from the shop: any of them, regular
+-- hours, or back to the usual draw. It only applies while the host is on the
+-- server. Private servers themselves are switched on, and priced, in Creator
+-- Hub; this is what makes one worth having. `studio` lets the player in a
+-- Studio playtest try the host's row. Set `advertise` once private servers are
+-- on, and everyone else is shown a line about them in the shop.
+Config.HOST = {
+	enabled = true,
+	studio = true,
+	advertise = false,
+}
+
 -- One-tap feedback: every receipt asks how the dream was, with a button for
 -- each answer and nothing to type. An answer is counted (in a data store of
 -- its own, across servers) and sent to Roblox analytics as a custom event
@@ -3804,11 +3817,35 @@ local TIPS = {
 	"Tip: photo booths are hiding places. If a teammate is caught, claim them at the Lost & Found desk.",
 }
 
+-- Private servers: the owner is the host, and picks tonight's special.
+local hostSpecial = "" -- a modifier id, or "" for the usual draw
+local function isHost(player: Player): boolean
+	if not Config.HOST.enabled then
+		return false
+	end
+	local owner = game.PrivateServerOwnerId
+	if game.PrivateServerId ~= "" and owner ~= 0 then
+		return player.UserId == owner
+	end
+	return Config.HOST.studio and state:GetAttribute("Studio") == true
+end
+
 local function pickModifier(): Config.Modifier
 	local list = Config.Modifiers
 	if Config.FORCE_MODIFIER ~= "" then
 		for _, m in list do
 			if m.id == Config.FORCE_MODIFIER then
+				return m
+			end
+		end
+	end
+	if hostSpecial ~= "" then
+		local hostHere = false
+		for _, p in Players:GetPlayers() do
+			hostHere = hostHere or isHost(p)
+		end
+		for _, m in list do
+			if hostHere and m.id == hostSpecial then
 				return m
 			end
 		end
@@ -6496,6 +6533,7 @@ local function onPlayer(player: Player)
 	end
 	local daily = Data.load(player)
 	refreshLook(player)
+	player:SetAttribute("Host", isHost(player))
 	-- The owner of the game is told how the feedback stands.
 	if Config.FEEDBACK.enabled and game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId then
 		task.spawn(function()
@@ -6684,6 +6722,25 @@ net.OnServerEvent:Connect(function(player: Player, kind: unknown, arg: unknown)
 		holdElevator(player)
 	elseif kind == "NewsSeen" then
 		Data.readNews(player)
+	elseif kind == "HostSpecial" then
+		-- The host steps through the specials: the usual draw, then each in turn.
+		local host = isHost(player)
+		player:SetAttribute("Host", host)
+		if host then
+			local ids = { "" }
+			for _, m in Config.Modifiers do
+				table.insert(ids, m.id)
+			end
+			hostSpecial = ids[(table.find(ids, hostSpecial) or 1) % #ids + 1]
+			local name = "the usual draw"
+			for _, m in Config.Modifiers do
+				if m.id == hostSpecial then
+					name = if m.name == "" then "Regular Hours" else m.name
+				end
+			end
+			state:SetAttribute("HostSpecial", if hostSpecial == "" then "" else name)
+			toast(nil, string.format("The host has set tonight's special: %s. It starts with the next dream.", name), "pa")
+		end
 	elseif kind == "Feedback" then
 		-- One answer per player per dream.
 		if Config.FEEDBACK.enabled and feedbackGiven[player] ~= dreamsRun and Data.feedback(arg) then
@@ -9527,6 +9584,22 @@ local function rebuildShop()
 			net:FireServer("NightShift")
 		end)
 	end
+	-- Private servers: the host picks tonight's special for everyone.
+	if Config.HOST.enabled then
+		local picked = attr(state, "HostSpecial")
+		local showing: string = if type(picked) == "string" and picked ~= "" then picked else "The usual draw"
+		if attr(player, "Host") == true then
+			tab("SHIFT")
+			heading("PRIVATE SERVER  ·  you are the host")
+			row("Tonight's special", showing .. "  ·  for everyone, from the next dream", "CHANGE", PINK, true, function()
+				net:FireServer("HostSpecial")
+			end)
+		elseif Config.HOST.advertise then
+			tab("SHIFT")
+			heading("PRIVATE SERVERS  ·  from the game's page")
+			row("Host your own mall", "On a private server the owner picks tonight's special.", "HOST PICKS", DIM, false, function() end)
+		end
+	end
 	if Config.JOB.enabled then
 		tab("SHIFT")
 		heading("JOBS  ·  one perk each  ·  picked in the parking lot")
@@ -11125,7 +11198,7 @@ state:GetAttributeChangedSignal("LastError"):Connect(function()
 	end
 end)
 
-for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed", "Awards", "DealDay" } do
+for _, name in { "Tokens", "Owned", "Beam", "Title", "Trail", "VIP", "LightSleeper", "Tasks", "SeasonTier", "SeasonInto", "SeasonGold", "WakeAll", "Starter", "Job", "Collected", "NightShift", "Training", "PayClaimed", "Awards", "DealDay", "Host" } do
 	player:GetAttributeChangedSignal(name):Connect(function()
 		if shop.Visible then
 			rebuildShop()
@@ -11176,6 +11249,11 @@ state:GetAttributeChangedSignal("Photos"):Connect(function()
 end)
 
 state:GetAttributeChangedSignal("HoldDepth"):Connect(function()
+	if shop.Visible then
+		rebuildShop()
+	end
+end)
+state:GetAttributeChangedSignal("HostSpecial"):Connect(function()
 	if shop.Visible then
 		rebuildShop()
 	end
