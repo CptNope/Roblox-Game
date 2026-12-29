@@ -3483,6 +3483,21 @@ do
 	end
 	expect(walls > 50 and floors > 30 and panels > 10 and lamps == panels and odd == "", string.format("every wall is the wallpaper, every floor the carpet and every ceiling light is on (%d walls, %d floors, %d lights): %s", walls, floors, lamps, odd))
 	expect(#named("StoreSign") + #named("Sign") + #named("SignGlow") > 0, "the store signs are still up to steer by")
+	local scrawls, known, hosts = named("Scrawl"), true, {}
+	for _, gui in scrawls do
+		local label = gui:FindFirstChild("Text")
+		known = known and label ~= nil and table.find(look.scrawls.lines, label.Text) ~= nil and gui.Parent.Name == "Wall"
+		hosts[gui.Parent] = (hosts[gui.Parent] or 0) + 1
+	end
+	local wallsWritten = 0
+	for _, sides in hosts do
+		wallsWritten += 1
+		known = known and sides == 2
+	end
+	expect(#scrawls == look.scrawls.count * 2 and wallsWritten == look.scrawls.count and known, string.format("somebody has written on %d of the walls, both sides of each: %d", look.scrawls.count, #scrawls))
+	for _, line in look.scrawls.lines do
+		expect(#line <= 48, "a scrawl is short enough to read in passing: " .. line)
+	end
 	for _ = 1, 24 do
 		for _, p in Players:GetPlayers() do
 			if status(p) == "Active" then

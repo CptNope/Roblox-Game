@@ -1612,11 +1612,15 @@ local function startRound(): Round
 		-- The Back Rooms (Chloe's): one wallpaper, one carpet, and every ceiling
 		-- light on and the same colour. Store signs and stock are left alone.
 		local look = Config.BACKROOMS
+		local fullWalls: { BasePart } = {}
 		for _, d in mall.folder:GetDescendants() do
 			if d:IsA("BasePart") then
 				if d.Name == "Wall" then
 					d.Color = look.wall
 					d.Material = Enum.Material.SmoothPlastic
+					if d.Size.X >= Layout.CELL - 0.5 then
+						table.insert(fullWalls, d)
+					end
 				elseif d.Name == "Pilaster" then
 					d.Color = look.trim
 				elseif d.Name == "Floor" or d.Name == "FloorInlay" or d.Name == "FloorJoint" then
@@ -1637,6 +1641,32 @@ local function startRound(): Round
 					d.Enabled = true
 					d:SetAttribute("Lit", true)
 				end
+			end
+		end
+		-- Writing on some of the walls, the same on both sides of each.
+		for i = 1, math.min(look.scrawls.count, #fullWalls) do
+			local wall = table.remove(fullWalls, rng:NextInteger(1, #fullWalls)) :: BasePart
+			local line = look.scrawls.lines[(i - 1) % #look.scrawls.lines + 1]
+			local across, down, tilt = rng:NextNumber(0.08, 0.58), rng:NextNumber(0.3, 0.5), rng:NextNumber(-5, 5)
+			for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+				local gui = Instance.new("SurfaceGui")
+				gui.Name = "Scrawl"
+				gui.Face = face
+				gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+				gui.PixelsPerStud = 24
+				gui.LightInfluence = 1
+				local label = Instance.new("TextLabel")
+				label.Name = "Text"
+				label.Size = UDim2.fromScale(0.34, 0.26)
+				label.Position = UDim2.fromScale(across, down)
+				label.Rotation = tilt
+				label.BackgroundTransparency = 1
+				label.Text = line
+				label.TextColor3 = look.scrawls.ink
+				label.TextScaled = true
+				label.Font = Enum.Font.PermanentMarker
+				label.Parent = gui
+				gui.Parent = wall
 			end
 		end
 	end

@@ -56,6 +56,24 @@ Config.BACKROOMS = {
 	-- for `seconds`. The first comes `first` seconds into the dream, the rest
 	-- `every` seconds apart. A level that needs no flashlight suddenly does.
 	outage = { enabled = true, first = { 35, 60 }, every = { 50, 90 }, seconds = 8 },
+	-- Writing on the walls: `count` walls carry one of these, in marker pen, on
+	-- both sides. Somebody was down here before the shoppers were.
+	scrawls = {
+		count = 10,
+		ink = Color3.fromRGB(58, 44, 30),
+		lines = {
+			"STAFF ONLY\nyou are staff now",
+			"THIS IS NOT\nTHE WAY BACK",
+			"BREAK ROOM THIS WAY\nthere is no break room",
+			"DAY 1 OF 1",
+			"it hums when\nit is thinking",
+			"DO NOT FOLLOW\nTHE CARPET",
+			"CLOCK OUT\nplease let us clock out",
+			"SAME WALL\nAS BEFORE",
+			"the signs are lying\nexcept this one",
+			"HE COUNTS THE LIGHTS",
+		},
+	},
 }
 Config.FORCE_MODIFIER = "" -- put a modifier id here to run it every dream (events, testing)
 
